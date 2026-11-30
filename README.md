@@ -3,7 +3,8 @@
 [![ci](https://github.com/noppu-labs/orca-phpantom/actions/workflows/ci.yml/badge.svg)](https://github.com/noppu-labs/orca-phpantom/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/noppu-labs/orca-phpantom)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/noppu-labs/orca-phpantom/badge)](https://scorecard.dev/viewer/?uri=github.com/noppu-labs/orca-phpantom)
-<!-- OpenSSF Best Practices and Baseline badges go here once the project is registered -->
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17318/badge)](https://www.bestpractices.dev/projects/17318)
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/17318/baseline)](https://www.bestpractices.dev/projects/17318/baseline-2)
 
 This plugin opens PHP files, Blade templates and Drupal's PHP files (`.module`, `.theme` and the
 rest) in [Orca](https://github.com/stablyai/orca) with an editor backed by the
