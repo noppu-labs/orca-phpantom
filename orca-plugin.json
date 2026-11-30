@@ -8,6 +8,32 @@
   "description": "Errors as you type, completion, go to definition and quick fixes for PHP. Understands Laravel, Symfony, WordPress, Drupal, Yii 3, Tempest, PHPUnit and Pest with nothing to switch on. Powered by PHPantom.",
   "license": "MIT",
   "repository": "https://github.com/noppu-labs/orca-phpantom",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "A Blade template in the PHPantom editor, with its directives, echoes and PHP coloured"
+  },
+  "screenshots": [
+    {
+      "path": "images/completion.png",
+      "alt": "Completion list after $product-> in a Laravel controller, listing the Product model's properties with their types",
+      "caption": "Completion knows an Eloquent model's properties and their types"
+    },
+    {
+      "path": "images/hover.png",
+      "alt": "Hover over a call to the available() scope, showing its description and its return type, Builder<Product>",
+      "caption": "Hover on a model scope shows its description and what it returns"
+    },
+    {
+      "path": "images/peek-definition.png",
+      "alt": "Peek view opened from a Blade template, showing the formattedPrice() method of the Product model",
+      "caption": "Peek a model's method without leaving the Blade template"
+    },
+    {
+      "path": "images/diagnostics.png",
+      "alt": "A PHP class with a misspelled method and an unknown class underlined, and parameter names shown as inlay hints",
+      "caption": "Mistakes are underlined as you type, and inlay hints name the parameters"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.259"
   },
