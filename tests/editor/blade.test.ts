@@ -149,7 +149,12 @@ test('tokenizes bound component attributes in both quotes', () => {
     assert.deepEqual(tokenTypes(g, line), ['tag.blade', 'attribute.name', 'variable']);
   }
 });
-test('scans a 5,000-character bound attribute name in linear time', () => {
+// A run of colons with no `=` after it is what made the unanchored rule quadratic: about 3 s for 40,000 of them, against a fifth of a millisecond once anchored.
+const COLON_RUN = 40_000;
+// Far from both figures, so neither a busy machine nor a fast one moves a result across it. A limit near the slow figure (50 ms for 5,000 colons) failed on a loaded machine.
+const SCAN_LIMIT_MS = 500;
+const SCAN_ATTEMPTS = 3;
+test('a bound attribute rule scans a long run of colons in time that grows with its length, not its square', () => {
   const g = bladeGrammar(fakeHtml());
   const tokenizer: MonarchLanguage['tokenizer'] = g.language.tokenizer;
   const bound = tokenizer.bladeComponent.filter(
@@ -157,14 +162,23 @@ test('scans a 5,000-character bound attribute name in linear time', () => {
       Array.isArray(rule) && Array.isArray(rule[1]) && rule[1][0] === 'attribute.name'
   );
   assert.equal(bound.length, 2);
-  const name = 'a'.repeat(5000);
-  const run = ':'.repeat(5000);
-  const started = performance.now();
+  const run = `${':'.repeat(COLON_RUN)} `;
   for (const [regex] of bound) {
     // A leading `^` would make Monarch try the rule only at the start of a line.
     assert.ok(!regex.source.startsWith('^'), regex.source);
-    assert.ok(!regex.test(`${run} `));
+    // The fastest of a few scans: one stalled by other work says nothing about the rule, and a quadratic one is slow every time.
+    let fastest = Number.POSITIVE_INFINITY;
+    for (let attempt = 0; attempt < SCAN_ATTEMPTS && fastest >= SCAN_LIMIT_MS; attempt += 1) {
+      const started = performance.now();
+      assert.ok(!regex.test(run));
+      fastest = Math.min(fastest, performance.now() - started);
+    }
+    assert.ok(fastest < SCAN_LIMIT_MS, `took ${fastest} ms`);
   }
+});
+test('tokenizes a 5,000-character bound attribute name, with a value and without', () => {
+  const g = bladeGrammar(fakeHtml());
+  const name = 'a'.repeat(5000);
   assert.deepEqual(tokenTypes(g, `<x-alert :${name}="$u" :${name}='$u' />`), [
     'tag.blade',
     'attribute.name',
@@ -173,8 +187,6 @@ test('scans a 5,000-character bound attribute name in linear time', () => {
     'variable',
   ]);
   assert.deepEqual(tokenTypes(g, `<x-alert :${name} />`), ['tag.blade', 'attribute.name']);
-  const elapsed = performance.now() - started;
-  assert.ok(elapsed < 50, `took ${elapsed} ms`);
 });
 test('the walker compiles `@@` to a literal `@`', () => {
   const endphp = firstRuleRegex(bladeGrammar(fakeHtml()), 'bladePhp');
