@@ -273,7 +273,9 @@ against, and [docs/GOVERNANCE.md](docs/GOVERNANCE.md) who maintains it.
 - The Blade grammar for Orca's own editor is Laravel's (MIT), and the grammars it embeds come from
   VS Code (MIT), all through [tm-grammars](https://github.com/shikijs/textmate-grammars-themes) (MIT).
   Their licences are in `syntaxes/tm-grammars/NOTICE`.
+- The icon is the PHP logo by Colin Viebrock (CC BY-SA 4.0), on a dark tile.
 
 ## License
 
-MIT. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+MIT, except the icon (`images/icon.png` and its source), which is CC BY-SA 4.0. See `LICENSE` and
+`THIRD_PARTY_NOTICES.md`.

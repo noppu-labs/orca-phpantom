@@ -36,6 +36,7 @@ interface ListingImage {
 interface Manifest {
   version: string;
   main?: string;
+  icon?: string;
   cover?: ListingImage;
   screenshots?: ListingImage[];
   contributes?: {
@@ -54,11 +55,12 @@ test('the plugin folder stays inside Orca install limits', () => {
 // Our own budget, below Orca's limits: Orca's directory holds a plugin for review in its size category, and the threshold is unpublished.
 // Raise a budget on purpose, in the change that needs the room, not to make a build pass.
 // 0.3.2 raised the tree from 6 MiB: 5.53 MiB tracked before it, 6.08 MiB with the Blade grammar and its helpers, 6.77 MiB with the listing images.
+// 0.3.3 raised images from 1 MiB: the 1600x1000 cover is 502 KiB and the icon 40 KiB, 1.05 MiB with the screenshots.
 const KiB = 1024;
 const TRACKED_BUDGET_BYTES = 7.25 * MiB;
 const EDITOR_DIST_BUDGET_BYTES = 5 * MiB;
 const SYNTAXES_BUDGET_BYTES = 768 * KiB;
-const IMAGES_BUDGET_BYTES = MiB;
+const IMAGES_BUDGET_BYTES = 1.25 * MiB;
 
 test('the plugin stays inside its size budget', () => {
   const under = (prefix: string): number =>
@@ -162,7 +164,8 @@ test('every path the manifest names exists', () => {
   const images = [manifest.cover, ...(manifest.screenshots ?? [])].flatMap((image) =>
     image === undefined ? [] : [image.path]
   );
-  for (const path of [manifest.main, ...entries, ...syntaxes, ...images]) {
+  const icon = manifest.icon === undefined ? [] : [manifest.icon];
+  for (const path of [manifest.main, ...entries, ...syntaxes, ...images, ...icon]) {
     assert.ok(existsSync(root + path), `${path} is missing`);
     assert.ok(paths.includes(path), `${path} is not tracked`);
   }
@@ -187,6 +190,7 @@ const MAX_CAPTION = 120;
 const SCREENSHOT = { maxBytes: 1536 * 1024, minHeight: 800, minWidth: 1280 };
 const COVER = { maxBytes: 1024 * 1024, minHeight: 500, minWidth: 800 };
 const LISTING_IMAGES_MAX_BYTES = 8 * MiB;
+const ICON = { maxBytes: 256 * 1024, minSide: 128 };
 
 function assertListingImage(image: ListingImage, rule: typeof SCREENSHOT): void {
   const bytes = head(image.path);
@@ -211,6 +215,18 @@ test('the listing images fit what the plugin directory accepts', () => {
   const total = images.reduce((sum, image) => sum + sizeOf(image.path), 0);
   assert.ok(total <= LISTING_IMAGES_MAX_BYTES, `${total} bytes of listing images`);
   assert.equal(new Set(images.map((image) => image.path)).size, images.length);
+});
+
+test('the icon is a square PNG the plugin directory accepts', () => {
+  const { icon } = json('orca-plugin.json');
+  assert.ok(icon !== undefined, 'the manifest names no icon');
+  const bytes = head(icon);
+  assert.deepEqual([...bytes.subarray(0, PNG_SIGNATURE.length)], PNG_SIGNATURE, icon);
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  assert.equal(width, height, `${icon} is ${width}x${height}, needs a square`);
+  assert.ok(width >= ICON.minSide, `${icon} is ${width}px, needs ${ICON.minSide}px`);
+  assert.ok(sizeOf(icon) <= ICON.maxBytes, `${icon} is over ${ICON.maxBytes} bytes`);
 });
 
 test('orca-plugin.json and package.json carry the same version', () => {
