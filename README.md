@@ -194,11 +194,11 @@ mode = "full"
 
 The plugin also ships a TextMate grammar for Blade, so a `.blade.php` file keeps its colours when
 Orca's own editor shows it: in the Source view beside PHPantom's editor, and in a client that can't
-run PHPantom's editor, such as Orca in a browser. Directives, `{{ }}`, `{!! !!}`, `{{-- --}}`,
-`@php` blocks, `<?php ?>` and the HTML, CSS and JavaScript around them are coloured. Blade inside an
-HTML tag is not yet: in `class="{{ $x }}"` the echo takes the string's colour, and a directive
-written inside a tag, such as `@class([...])`, is read as an HTML attribute, so parts of it are
-marked invalid. See [Known gaps](#known-gaps).
+run PHPantom's editor, such as Orca in a browser. Directives, `{{ }}`, `{!! !!}`, `{{-- --}}`, the
+PHP inside `@php` blocks and `<?php ?>` tags, and the HTML, CSS and JavaScript around them are
+coloured. Blade inside an HTML tag is not yet: in `class="{{ $x }}"` the echo takes the string's
+colour, and a directive written inside a tag, such as `@class([...])`, is read as an HTML
+attribute, so parts of it are marked invalid. See [Known gaps](#known-gaps).
 
 The grammar is Laravel's own, from the [Laravel VS Code extension](https://github.com/laravel/vs-code-extension),
 copied from the [tm-grammars](https://github.com/shikijs/textmate-grammars-themes) package with the
