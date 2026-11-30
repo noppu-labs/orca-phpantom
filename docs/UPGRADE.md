@@ -23,11 +23,11 @@ The changes under [From 0.3.x](#from-03x) apply to you too.
 Since 0.2.1, the plugin writes a global PHPantom config that turns full colouring on, but only
 right after it downloads PHPantom and only if you have no global config yet. The folder it
 downloads to and the PHPantom version it downloads (1.1.0) are the same as in 0.2.0, so a copy that
-0.2.0 downloaded is reused and the file is never written.
+0.2.0 downloaded is reused and the file is not written.
 
 If 0.2.0 downloaded PHPantom for you and `~/.config/phpantom_lsp/.phpantom.toml` does not exist,
-add these two lines to it, or to `.phpantom.toml` at a project's root. [Colouring](../README.md#colouring)
-gives the path under `$XDG_CONFIG_HOME` and on Windows.
+create it with these two lines, or add them to `.phpantom.toml` at a project's root.
+[Colouring](../README.md#colouring) gives the path under `$XDG_CONFIG_HOME` and on Windows.
 
 ```toml
 [semantic-tokens]
