@@ -26,6 +26,7 @@ orca plugin install noppu-labs/orca-phpantom
 
 Orca shows what the plugin may do and prints an `--approve` flag; run the command again with it.
 To try a branch, add it after an `@`, as in `orca plugin install noppu-labs/orca-phpantom@<branch>`.
+Upgrading from an earlier version? See [docs/UPGRADE.md](docs/UPGRADE.md).
 
 ## Requirements
 
@@ -262,8 +263,9 @@ privately, as [SECURITY.md](SECURITY.md) describes. Changes come in as pull requ
 
 See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the local setup, the checks CI runs and how
 releases are cut. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes how the plugin works and
-its interfaces, [docs/SECURITY_ASSESSMENT.md](docs/SECURITY_ASSESSMENT.md) the risks it guards
-against, and [docs/GOVERNANCE.md](docs/GOVERNANCE.md) who maintains it.
+its interfaces, [docs/UPGRADE.md](docs/UPGRADE.md) what to do when you update,
+[docs/SECURITY_ASSESSMENT.md](docs/SECURITY_ASSESSMENT.md) the risks it guards against, and
+[docs/GOVERNANCE.md](docs/GOVERNANCE.md) who maintains it.
 
 ## Credits
 
