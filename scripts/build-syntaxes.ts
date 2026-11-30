@@ -88,21 +88,18 @@ for (const file of unlicensed) {
   problems.push(`the NOTICE of tm-grammars names no licence for ${file}`);
 }
 
-writeFileSync(
-  join(outDir, 'NOTICE'),
-  [
-    `TextMate grammars copied from tm-grammars ${packageVersion}\n` +
-      '(https://github.com/shikijs/textmate-grammars-themes) by scripts/build-syntaxes.ts.\n' +
-      'blade.json is changed: its injected rules are moved into its top-level patterns.\n\n' +
-      'tm-grammars itself is released under this licence:\n\n' +
-      `${text(join(packageDir, 'LICENSE')).trimEnd()}\n\n` +
-      'Each grammar keeps the licence of the project it comes from, as recorded in the NOTICE file\n' +
-      'of tm-grammars:\n\n',
-    ...sections,
-  ]
-    .join(SECTION_RULE)
-    .replace(/\n+$/u, '\n')
-);
+const notice = [
+  `TextMate grammars copied from tm-grammars ${packageVersion}\n` +
+    '(https://github.com/shikijs/textmate-grammars-themes) by scripts/build-syntaxes.ts.\n' +
+    'blade.json is changed: its injected rules are moved into its top-level patterns.\n\n' +
+    'tm-grammars itself is released under this licence:\n\n' +
+    `${text(join(packageDir, 'LICENSE')).trimEnd()}\n\n` +
+    'Each grammar keeps the licence of the project it comes from, as recorded in the NOTICE file\n' +
+    'of tm-grammars:\n\n',
+  ...sections,
+].join(SECTION_RULE);
+// Why trimEnd: the last section ends with the blank line that separates sections, and the file ends with one newline.
+writeFileSync(join(outDir, 'NOTICE'), `${notice.trimEnd()}\n`);
 
 // oxlint-disable-next-line eslint/no-console -- the build script reports the grammar size to the terminal that ran it
 console.log(
