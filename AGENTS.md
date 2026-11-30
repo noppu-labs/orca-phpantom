@@ -11,7 +11,7 @@ npm test                # orca plugin test . (tests/**/*.test.ts)
 npm run test:property   # fast-check properties in tests/property/, under node --test
 npm run fuzz            # the same properties, FC_NUM_RUNS times each (default 1000)
 npm run typecheck       # tsc -p . over src/, editor/src/, tests/ and scripts/
-npm run build           # bundles editor/src and Monaco into editor/dist with esbuild
+npm run build           # bundles editor/src and Monaco into editor/dist with esbuild, copies the grammars into syntaxes/tm-grammars
 npm run lint            # oxlint, all five categories, type-aware
 npm run fmt             # oxfmt, rewrites files in place
 npm run fmt:check       # oxfmt --check, what CI runs
@@ -23,7 +23,7 @@ Node 24.3 or newer runs `scripts/build-editor.ts` directly. `@types/node` stays 
 ## Layout
 
 ```
-orca-plugin.json               # manifest: main src/main.ts, the php and blade editors, settings, commands, status bar item
+orca-plugin.json               # manifest: main src/main.ts, the php and blade editors, the Blade syntax and its helpers, settings, commands, status bar item, listing images
 src/
 ├── main.ts                    # worker entry: builds the Router, registers the phpantom.* handlers, commands and the settings listener
 ├── protocol.ts                # the editor <-> worker requests and events (declare module 'orca'), types only
@@ -89,14 +89,23 @@ editor/
 │   ├── env.d.ts               # the __PHPANTOM_LANGUAGE__ global the pages set
 │   └── monaco-modules.d.ts    # types for Monaco's HTML language definition
 └── dist/                      # build output, committed
-scripts/build-editor.ts        # esbuild bundle into editor/dist, drops chunk CSS no page loads, checks Orca's 10 MiB and 200-file limits
+syntaxes/
+├── blade.configuration.json   # Blade comment, brackets and auto-closing pairs for Orca's own editor, written by hand
+└── tm-grammars/               # build output, committed: the grammars the manifest names, and NOTICE with their licences
+images/                        # screenshots and cover for the listing in Orca's plugin directory, named in the manifest
+scripts/
+├── build-editor.ts            # esbuild bundle into editor/dist, drops chunk CSS no page loads, checks Orca's 10 MiB and 200-file limits
+├── build-syntaxes.ts          # copies the manifest's grammars from node_modules/tm-grammars, lifts Blade's injections, writes NOTICE
+└── lift-injections.ts         # liftInjections and parseGrammar, pure, so tests/scripts/ can test them
 tests/
 ├── worker/                    # mirrors src/ (tests/worker/services/lsp/server.test.ts tests src/services/lsp/server.ts)
 ├── editor/                    # mirrors editor/src/
 ├── property/                  # *.property.ts fast-check properties; setup.ts applies FC_NUM_RUNS
 ├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-source.ts, monarch-walk.ts
 ├── fixtures/fake-server.mjs   # a tiny language server for the server and router tests
-├── ship-set.test.ts           # what Orca's plugin indexer would refuse, install limits, matching versions
+├── scripts/                   # tests for the pure parts of scripts/
+├── ship-set.test.ts           # what Orca's plugin indexer would refuse, install limits, matching versions, listing image limits
+├── syntaxes.test.ts           # only Blade claims files, includes resolve, grammar limits, licences present
 └── release-workflow.test.ts   # structural checks on release.yml
 ```
 
@@ -115,8 +124,9 @@ Where new code goes:
 
 - Worker code imports only `orca` modules, Node builtins and relative files: Orca loads it without a bundler, and `orca plugin test` refuses any other bare import. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`.
 - `editor/dist` is committed and must match a fresh `npm run build`; CI fails on any difference. Rebuild and commit it after changing `editor/src` or bumping `monaco-editor` or `esbuild`.
+- `syntaxes/tm-grammars` is committed build output too: never edit it by hand. Rebuild and commit it after bumping `tm-grammars` or changing the manifest's `syntaxes`. Only the `blade` syntax declares `extensions`; a helper grammar with an extension or file name would take over files Orca colours itself.
 - No symlinks, archives, files with the executable bit, native modules, bytecode or TTF/OTF fonts in the repo. Orca refuses a plugin that holds one; `tests/ship-set.test.ts` checks every tracked file. That is why `AGENTS.md` and `CLAUDE.md` are two files.
-- Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).
+- Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file, 1 MiB per grammar and 16 syntaxes. Listing images: at most 6 screenshots of 1280x800 or more and 1536 KB each, a cover of 800x500 or more and 1024 KB, 8 MB together. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).
 - `orca-plugin.json` keeps `main` at `src/main.ts` and the two `entry` paths as they are. Its `version` and `package.json`'s must match.
 - `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README.
 - The frame drops an answer that edits text (formatting, rename, a resolved code action) when the text moved while it waited, and refuses an edit that reaches another file.

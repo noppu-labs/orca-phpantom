@@ -4,19 +4,99 @@
   "execution": "trusted-worker",
   "id": "phpantom",
   "name": "PHP, Laravel, Symfony, WP",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Errors as you type, completion, go to definition and quick fixes for PHP. Understands Laravel, Symfony, WordPress, Drupal, Yii 3, Tempest, PHPUnit and Pest with nothing to switch on. Powered by PHPantom.",
   "license": "MIT",
   "repository": "https://github.com/noppu-labs/orca-phpantom",
-  "engines": { "orca": ">=1.4.259" },
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "A Blade template in the PHPantom editor, with its directives, echoes and PHP coloured"
+  },
+  "screenshots": [
+    {
+      "path": "images/completion.png",
+      "alt": "Completion list after $product-> in a Laravel controller, listing the Product model's properties with their types",
+      "caption": "Completion knows an Eloquent model's properties and their types"
+    },
+    {
+      "path": "images/hover.png",
+      "alt": "Hover over a call to the available() scope, showing its description and its return type, Builder<Product>",
+      "caption": "Hover on a model scope shows its description and what it returns"
+    },
+    {
+      "path": "images/peek-definition.png",
+      "alt": "Peek view opened from a Blade template, showing the formattedPrice() method of the Product model",
+      "caption": "Peek a model's method without leaving the Blade template"
+    },
+    {
+      "path": "images/diagnostics.png",
+      "alt": "A PHP class with a misspelled method and an unknown class underlined, and parameter names shown as inlay hints",
+      "caption": "Mistakes are underlined as you type, and inlay hints name the parameters"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.259"
+  },
   "pluginApi": 1,
   "main": "src/main.ts",
   "capabilities": [
-    { "kind": "settings:own" },
-    { "kind": "workspace:read" },
-    { "kind": "workspace:write" }
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    }
   ],
   "contributes": {
+    "syntaxes": [
+      {
+        "id": "blade",
+        "title": "Blade",
+        "scopeName": "text.html.php.blade",
+        "path": "syntaxes/tm-grammars/blade.json",
+        "configuration": "syntaxes/blade.configuration.json",
+        "extensions": [".blade.php"]
+      },
+      {
+        "id": "html",
+        "title": "HTML (in Blade)",
+        "scopeName": "text.html.basic",
+        "path": "syntaxes/tm-grammars/html.json"
+      },
+      {
+        "id": "html-derivative",
+        "title": "HTML tags (in Blade)",
+        "scopeName": "text.html.derivative",
+        "path": "syntaxes/tm-grammars/html-derivative.json"
+      },
+      {
+        "id": "css",
+        "title": "CSS (in Blade)",
+        "scopeName": "source.css",
+        "path": "syntaxes/tm-grammars/css.json"
+      },
+      {
+        "id": "javascript",
+        "title": "JavaScript (in Blade)",
+        "scopeName": "source.js",
+        "path": "syntaxes/tm-grammars/javascript.json"
+      },
+      {
+        "id": "json",
+        "title": "JSON (in Blade)",
+        "scopeName": "source.json",
+        "path": "syntaxes/tm-grammars/json.json"
+      },
+      {
+        "id": "sql",
+        "title": "SQL (in Blade)",
+        "scopeName": "source.sql",
+        "path": "syntaxes/tm-grammars/sql.json"
+      }
+    ],
     "customEditors": [
       {
         "id": "blade",
@@ -53,8 +133,14 @@
       }
     ],
     "commands": [
-      { "id": "phpantom.status", "title": "PHPantom: Show status" },
-      { "id": "phpantom.restart", "title": "PHPantom: Restart language servers" }
+      {
+        "id": "phpantom.status",
+        "title": "PHPantom: Show status"
+      },
+      {
+        "id": "phpantom.restart",
+        "title": "PHPantom: Restart language servers"
+      }
     ],
     "statusBarItems": [
       {

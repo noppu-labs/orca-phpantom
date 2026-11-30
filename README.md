@@ -16,6 +16,8 @@ behaviour, and adds:
 - hover, signature help, inlay hints, go to definition (also into `vendor/`), find references
 - quick fixes, code actions, formatting, rename within the file, colouring and an outline
 
+![Completion after $product-> in a Laravel controller, listing the Product model's properties with their types](images/completion.png)
+
 ## Install
 
 ```
@@ -134,7 +136,7 @@ All the keys are in [PHPantom's configuration reference](https://phpantom-dev.gi
 | Files                                                          | Opens in                | Notes                                                                                                                                                                                                                                 |
 | -------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.php`                                                         | PHPantom's editor       | Includes Tempest's `.view.php` views                                                                                                                                                                                                  |
-| `.blade.php`                                                   | PHPantom's Blade editor |                                                                                                                                                                                                                                       |
+| `.blade.php`                                                   | PHPantom's Blade editor | In Source, and where the Blade editor can't run, Orca colours the file with the Blade grammar this plugin ships                                                                                                                       |
 | `.module`, `.install`, `.theme`, `.profile`, `.inc`, `.engine` | PHPantom's editor       | Drupal's PHP files, opened here in every project. One that isn't PHP (a Debian `.install`, say) shows as plain text, and PHPCS, if present, reports `Internal.NoCodeFound` on it; pick Source in the view toggle to use Orca's editor |
 | `.twig`                                                        | Orca's editor           | Not supported yet, see [issue #3](https://github.com/noppu-labs/orca-phpantom/issues/3)                                                                                                                                               |
 | `.yaml`, `.yml`, `.xml`, `.env`                                | Orca's editor           | This plugin doesn't open them                                                                                                                                                                                                         |
@@ -188,6 +190,22 @@ file, or to `.phpantom.toml` at a project's root:
 mode = "full"
 ```
 
+### Blade in Orca's own editor
+
+The plugin also ships a TextMate grammar for Blade, so a `.blade.php` file keeps its colours when
+Orca's own editor shows it: in the Source view beside PHPantom's editor, and in a client that can't
+run PHPantom's editor, such as Orca in a browser. Directives, `{{ }}`, `{!! !!}`, `{{-- --}}`, the
+PHP inside `@php` blocks and `<?php ?>` tags, and the HTML, CSS and JavaScript around them are
+coloured. Blade inside an HTML tag is not yet: in `class="{{ $x }}"` the echo takes the string's
+colour, and a directive written inside a tag, such as `@class([...])`, is read as an HTML
+attribute, so parts of it are marked invalid. See [Known gaps](#known-gaps).
+
+The grammar is Laravel's own, from the [Laravel VS Code extension](https://github.com/laravel/vs-code-extension),
+copied from the [tm-grammars](https://github.com/shikijs/textmate-grammars-themes) package with the
+HTML, CSS, JavaScript, JSON and SQL grammars it embeds. Those helper grammars colour only what a
+Blade file embeds. They claim no file of their own, so your `.html`, `.css` and `.js` files open as
+before.
+
 ## Using it with Autocomplete
 
 [Autocomplete](https://github.com/actus7/orca-autocomplete) also opens `.php` files, so with both on
@@ -216,6 +234,10 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
   change has no effect, run `PHPantom: Restart language servers`.
 - Rename works within the open file only. A rename or quick fix that would touch other files is refused.
 - Inlay hints are off in Blade files, where PHPantom 1.1.0 adds stray ones such as `value:` after `{{`.
+- In Orca's own editor (Source), Blade written inside an HTML tag is not coloured as Blade. Laravel's
+  grammar adds those rules through TextMate injections, which Orca's plugin grammars don't load yet,
+  so the plugin moves them to where Orca reads them and that covers Blade outside tags only.
+  PHPantom's Blade editor is not affected.
 - The outline can come up empty for a very large class, such as one with 5,820 methods.
 - A tab whose file the plugin can't identify gets highlighting only and tries again after you save.
 - A `vendor/` tab opened by go to definition gets highlighting only when you switch back to it
@@ -248,6 +270,9 @@ against, and [docs/GOVERNANCE.md](docs/GOVERNANCE.md) who maintains it.
 - [PHPantom](https://github.com/PHPantom-dev/phpantom_lsp) does all the PHP and framework work.
 - Parts of the language server plumbing, the binary lookup and the editor come from
   [Autocomplete](https://github.com/actus7/orca-autocomplete) by actus7 (MIT), see `THIRD_PARTY_NOTICES.md`.
+- The Blade grammar for Orca's own editor is Laravel's (MIT), and the grammars it embeds come from
+  VS Code (MIT), all through [tm-grammars](https://github.com/shikijs/textmate-grammars-themes) (MIT).
+  Their licences are in `syntaxes/tm-grammars/NOTICE`.
 
 ## License
 

@@ -13,6 +13,10 @@ updates:
         patterns:
           - 'esbuild'
           - 'monaco-editor'
+      # A bump here changes syntaxes/tm-grammars. Check out the branch, run npm run build, commit the result.
+      syntaxes:
+        patterns:
+          - 'tm-grammars'
       dev-dependencies:
         dependency-type: development
         update-types:
@@ -21,6 +25,7 @@ updates:
         exclude-patterns:
           - 'esbuild'
           - 'monaco-editor'
+          - 'tm-grammars'
     ignore:
       # @types/node follows the Node that Orca runs plugins on, 24 in Orca 1.4.278.
       - dependency-name: '@types/node'

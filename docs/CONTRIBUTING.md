@@ -37,14 +37,14 @@ orca plugin types .
 npm run fmt:check       # oxfmt --check (npm run fmt rewrites in place)
 npm run lint            # oxlint, type-aware, all five rule categories
 npm run typecheck       # tsc -p . over src/, editor/src/, tests/ and scripts/
-npm run build           # rebuilds editor/dist; commit what changes
+npm run build           # rebuilds editor/dist and syntaxes/tm-grammars; commit what changes
 orca plugin validate .
 orca plugin check .
 npm test                # orca plugin test .
 npm run test:property   # the fast-check properties
 ```
 
-CI fails when `editor/dist` differs from a fresh build, new files included. It also runs `PHPANTOM_INTEGRATION=1 orca plugin test .`, which downloads the real PHPantom release and checks it against its SHA-256 pin.
+CI fails when `editor/dist` or `syntaxes/tm-grammars` differs from a fresh build, new files included. It also runs `PHPANTOM_INTEGRATION=1 orca plugin test .`, which downloads the real PHPantom release and checks it against its SHA-256 pin.
 
 Fix a lint finding rather than silence it. When a rule can't apply to one line, use `// oxlint-disable-next-line <plugin>/<rule> -- <reason>`. Turning a rule off, everywhere or for `tests/**`, is a change to `.oxlintrc.json`.
 
@@ -58,11 +58,11 @@ A failure prints a seed, a path and the smallest failing input. Reproduce it by 
 
 ## Dependencies
 
-The plugin has no runtime dependencies. Orca loads the worker without a bundler, so worker code imports only `orca` modules, Node builtins and relative files. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`. `editor/src/vendor/diff3.mjs` is a copied file for that reason (see `THIRD_PARTY_NOTICES.md`). Everything in `package.json` is under `devDependencies`: `monaco-editor` ends up in `editor/dist`, `esbuild` builds it, and the rest is tooling.
+The plugin has no runtime dependencies. Orca loads the worker without a bundler, so worker code imports only `orca` modules, Node builtins and relative files. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`. `editor/src/vendor/diff3.mjs` is a copied file for that reason (see `THIRD_PARTY_NOTICES.md`). Everything in `package.json` is under `devDependencies`: `monaco-editor` ends up in `editor/dist`, `esbuild` builds it, `tm-grammars` supplies the grammars copied into `syntaxes/tm-grammars`, and the rest is tooling.
 
 A dependency is added or changed only in a pull request, where it is reviewed like any other change. `package-lock.json` pins the whole tree and is committed. CI installs with `npm ci --ignore-scripts`, so it uses the locked versions and runs no install script. GitHub Actions are pinned to a commit SHA.
 
-Dependabot opens weekly pull requests for npm packages and GitHub Actions (`.github/dependabot.yml`). `esbuild` and `monaco-editor` come in their own group, because a bump there changes the bundle: check out the branch, run `npm run build` and commit `editor/dist`.
+Dependabot opens weekly pull requests for npm packages and GitHub Actions (`.github/dependabot.yml`). `esbuild` and `monaco-editor` come in their own group, because a bump there changes the bundle: check out the branch, run `npm run build` and commit `editor/dist`. `tm-grammars` has its own group for the same reason: a bump changes `syntaxes/tm-grammars`, so run `npm run build` and commit that folder.
 
 ## Layout
 
@@ -104,6 +104,16 @@ Where things go:
 ## The editor build
 
 Orca installs a plugin as the files in its repository and runs no build step, and an editor frame loads only the plugin's own files, with no `node_modules`. So `scripts/build-editor.ts` bundles Monaco and `editor/src` into `editor/dist` with esbuild, and that output is committed. The build deletes the CSS esbuild writes beside a split chunk, which no page loads, and fails if that CSS holds a rule `main.css` lacks. It checks Orca's limits: no file over 10 MiB, at most 200 files. `tests/ship-set.test.ts` keeps a size budget below those limits, 6 MiB for the tracked tree and 5 MiB for `editor/dist`. CI rebuilds it on every pull request and fails on any difference.
+
+## The grammars
+
+Orca's own editor colours a file with a TextMate grammar, and a plugin can contribute one. `scripts/build-syntaxes.ts` copies the grammars that `orca-plugin.json` names under `syntaxes/tm-grammars/` from the `tm-grammars` package, and writes `NOTICE` beside them with the licence of each one. The manifest is the list: to add a grammar, add its `syntaxes` entry with the package's file name and run `npm run build`. The output is committed for the same reason as `editor/dist`, and CI fails on any difference.
+
+Only `blade` declares `extensions`. The others are there because Orca resolves an `include` of another scope only to a syntax in the same plugin, and they must keep no `extensions` and no `filenames`, or they would take over files Orca colours itself. `tests/syntaxes.test.ts` checks that, and that every include resolves to a shipped grammar or is listed there as a scope that stays plain.
+
+Every grammar but Blade's is copied byte for byte. Orca loads only `scopeName`, `patterns` and `repository` from a plugin grammar, and Laravel's Blade grammar keeps all of its rules in `injections`, so `scripts/lift-injections.ts` appends them to the top-level patterns. That colours Blade everywhere outside HTML tags. The build fails when the package changes the selector those rules are injected under: read what the new selector targets, update `BLADE_INJECTION_SELECTOR`, and check a template in Orca's Source view. If Orca starts loading `injections`, drop the lift.
+
+`syntaxes/blade.configuration.json` is written by hand, after the one in Laravel's VS Code extension.
 
 ## Releases
 

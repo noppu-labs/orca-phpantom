@@ -28,10 +28,20 @@ const tracked = listTracked();
 const paths = tracked.map((file) => file.path);
 const read = (path: string): string => readFileSync(root + path, 'utf8');
 const sizeOf = (path: string): number => statSync(root + path).size;
+interface ListingImage {
+  alt: string;
+  caption?: string;
+  path: string;
+}
 interface Manifest {
   version: string;
   main?: string;
-  contributes?: { customEditors: { entry: string }[] };
+  cover?: ListingImage;
+  screenshots?: ListingImage[];
+  contributes?: {
+    customEditors: { entry: string }[];
+    syntaxes: { configuration?: string; path: string }[];
+  };
 }
 const json = (path: string): Manifest => JSON.parse(read(path));
 
@@ -43,21 +53,35 @@ test('the plugin folder stays inside Orca install limits', () => {
 
 // Our own budget, below Orca's limits: Orca's directory holds a plugin for review in its size category, and the threshold is unpublished.
 // Raise a budget on purpose, in the change that needs the room, not to make a build pass.
-const TRACKED_BUDGET_BYTES = 6 * MiB;
+// 0.3.2 raised the tree from 6 MiB: 5.53 MiB tracked before it, 6.08 MiB with the Blade grammar and its helpers, 6.77 MiB with the listing images.
+const KiB = 1024;
+const TRACKED_BUDGET_BYTES = 7.25 * MiB;
 const EDITOR_DIST_BUDGET_BYTES = 5 * MiB;
+const SYNTAXES_BUDGET_BYTES = 768 * KiB;
+const IMAGES_BUDGET_BYTES = MiB;
 
 test('the plugin stays inside its size budget', () => {
-  const total = paths.reduce((sum, path) => sum + sizeOf(path), 0);
+  const under = (prefix: string): number =>
+    paths.filter((path) => path.startsWith(prefix)).reduce((sum, path) => sum + sizeOf(path), 0);
+  const total = under('');
   assert.ok(
     total <= TRACKED_BUDGET_BYTES,
     `${total} bytes tracked, budget ${TRACKED_BUDGET_BYTES}`
   );
-  const dist = paths
-    .filter((path) => path.startsWith('editor/dist/'))
-    .reduce((sum, path) => sum + sizeOf(path), 0);
+  const dist = under('editor/dist/');
   assert.ok(
     dist <= EDITOR_DIST_BUDGET_BYTES,
     `editor/dist is ${dist} bytes, budget ${EDITOR_DIST_BUDGET_BYTES}`
+  );
+  const syntaxes = under('syntaxes/');
+  assert.ok(
+    syntaxes <= SYNTAXES_BUDGET_BYTES,
+    `syntaxes is ${syntaxes} bytes, budget ${SYNTAXES_BUDGET_BYTES}`
+  );
+  const images = under('images/');
+  assert.ok(
+    images <= IMAGES_BUDGET_BYTES,
+    `images is ${images} bytes, budget ${IMAGES_BUDGET_BYTES}`
   );
 });
 
@@ -131,7 +155,14 @@ test('every path the manifest names exists', () => {
   assert.equal(manifest.main, 'src/main.ts');
   const entries = (manifest.contributes?.customEditors ?? []).map((editor) => editor.entry);
   assert.ok(entries.length > 0, 'no custom editor entries');
-  for (const path of [manifest.main, ...entries]) {
+  const syntaxes = (manifest.contributes?.syntaxes ?? []).flatMap((syntax) =>
+    syntax.configuration === undefined ? [syntax.path] : [syntax.path, syntax.configuration]
+  );
+  assert.ok(syntaxes.length > 0, 'no syntaxes');
+  const images = [manifest.cover, ...(manifest.screenshots ?? [])].flatMap((image) =>
+    image === undefined ? [] : [image.path]
+  );
+  for (const path of [manifest.main, ...entries, ...syntaxes, ...images]) {
     assert.ok(existsSync(root + path), `${path} is missing`);
     assert.ok(paths.includes(path), `${path} is not tracked`);
   }
@@ -146,6 +177,40 @@ test('editor entries and the files they load stay under 10 MiB, transpiled sourc
   for (const path of under(['src/', 'editor/src/']).filter((p) => /\.m?ts$/u.test(p))) {
     assert.ok(sizeOf(path) <= MiB, `${path} is over 1 MiB`);
   }
+});
+
+// What Orca's plugin directory accepts for a listing: PNG, JPEG or WEBP, and the sizes below. Only PNG is read here.
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const MAX_SCREENSHOTS = 6;
+const MAX_ALT = 160;
+const MAX_CAPTION = 120;
+const SCREENSHOT = { maxBytes: 1536 * 1024, minHeight: 800, minWidth: 1280 };
+const COVER = { maxBytes: 1024 * 1024, minHeight: 500, minWidth: 800 };
+const LISTING_IMAGES_MAX_BYTES = 8 * MiB;
+
+function assertListingImage(image: ListingImage, rule: typeof SCREENSHOT): void {
+  const bytes = head(image.path);
+  assert.deepEqual([...bytes.subarray(0, PNG_SIGNATURE.length)], PNG_SIGNATURE, image.path);
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  assert.ok(
+    width >= rule.minWidth && height >= rule.minHeight,
+    `${image.path} is ${width}x${height}, needs ${rule.minWidth}x${rule.minHeight}`
+  );
+  assert.ok(sizeOf(image.path) <= rule.maxBytes, `${image.path} is over ${rule.maxBytes} bytes`);
+  assert.ok(image.alt.length > 0 && image.alt.length <= MAX_ALT, `${image.path} alt text`);
+  assert.ok((image.caption?.length ?? 1) <= MAX_CAPTION, `${image.path} caption`);
+}
+
+test('the listing images fit what the plugin directory accepts', () => {
+  const { cover, screenshots = [] } = json('orca-plugin.json');
+  assert.ok(screenshots.length > 0 && screenshots.length <= MAX_SCREENSHOTS);
+  for (const screenshot of screenshots) assertListingImage(screenshot, SCREENSHOT);
+  if (cover !== undefined) assertListingImage(cover, COVER);
+  const images = [...screenshots, ...(cover === undefined ? [] : [cover])];
+  const total = images.reduce((sum, image) => sum + sizeOf(image.path), 0);
+  assert.ok(total <= LISTING_IMAGES_MAX_BYTES, `${total} bytes of listing images`);
+  assert.equal(new Set(images.map((image) => image.path)).size, images.length);
 });
 
 test('orca-plugin.json and package.json carry the same version', () => {
