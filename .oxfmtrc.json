@@ -14,6 +14,7 @@
     "editor/dist/**",
     "editor/src/vendor/**",
     "editor/pages/**",
+    "syntaxes/tm-grammars/**",
     ".orca/**",
     "docs/superpowers/**",
     ".superpowers/**",

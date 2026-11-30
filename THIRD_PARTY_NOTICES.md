@@ -57,6 +57,42 @@ because plugin code cannot import npm packages. The diff function derives from P
     CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
+## TextMate grammars
+
+`syntaxes/tm-grammars/` holds TextMate grammars copied from the
+[tm-grammars](https://github.com/shikijs/textmate-grammars-themes) package (MIT) by
+`scripts/build-syntaxes.ts`: Laravel's Blade grammar, from the
+[Laravel VS Code extension](https://github.com/laravel/vs-code-extension) (MIT), and the HTML, CSS,
+JavaScript, JSON and SQL grammars it embeds, from [VS Code](https://github.com/microsoft/vscode) (MIT).
+`blade.json` is changed: its injected rules are moved into its top-level patterns. The others are
+copied as they are. The build writes the licence of tm-grammars and of each grammar to
+`syntaxes/tm-grammars/NOTICE`, taken from the NOTICE file of the package.
+
+`syntaxes/blade.configuration.json` is adapted from `blade.configuration.json` in the Laravel VS
+Code extension, which is released under the MIT License:
+
+    The MIT License (MIT)
+
+    Copyright (c) Taylor Otwell
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
+
 ## Monaco Editor
 
 `editor/dist` bundles [Monaco Editor](https://github.com/microsoft/monaco-editor) 0.58.0, released under

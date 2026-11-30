@@ -26,11 +26,11 @@ jobs:
       - run: npm run fmt:check
       - run: npm run lint
       - run: npm run typecheck
-      - name: Check editor/dist matches a fresh build (new files included)
+      - name: Check editor/dist and syntaxes/tm-grammars match a fresh build (new files included)
         run: |
           npm run build
-          git status --porcelain -- editor/dist
-          test -z "$(git status --porcelain -- editor/dist)"
+          git status --porcelain -- editor/dist syntaxes/tm-grammars
+          test -z "$(git status --porcelain -- editor/dist syntaxes/tm-grammars)"
       - run: orca-ide plugin validate .
       - run: orca-ide plugin check .
       - run: orca-ide plugin test .

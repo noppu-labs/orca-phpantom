@@ -31,7 +31,10 @@ const sizeOf = (path: string): number => statSync(root + path).size;
 interface Manifest {
   version: string;
   main?: string;
-  contributes?: { customEditors: { entry: string }[] };
+  contributes?: {
+    customEditors: { entry: string }[];
+    syntaxes: { configuration?: string; path: string }[];
+  };
 }
 const json = (path: string): Manifest => JSON.parse(read(path));
 
@@ -43,21 +46,29 @@ test('the plugin folder stays inside Orca install limits', () => {
 
 // Our own budget, below Orca's limits: Orca's directory holds a plugin for review in its size category, and the threshold is unpublished.
 // Raise a budget on purpose, in the change that needs the room, not to make a build pass.
-const TRACKED_BUDGET_BYTES = 6 * MiB;
+// 0.3.2 raised the tree from 6 MiB for the Blade grammar and its helpers: 5.53 MiB tracked before them, 6.08 MiB after.
+const KiB = 1024;
+const TRACKED_BUDGET_BYTES = 6.5 * MiB;
 const EDITOR_DIST_BUDGET_BYTES = 5 * MiB;
+const SYNTAXES_BUDGET_BYTES = 768 * KiB;
 
 test('the plugin stays inside its size budget', () => {
-  const total = paths.reduce((sum, path) => sum + sizeOf(path), 0);
+  const under = (prefix: string): number =>
+    paths.filter((path) => path.startsWith(prefix)).reduce((sum, path) => sum + sizeOf(path), 0);
+  const total = under('');
   assert.ok(
     total <= TRACKED_BUDGET_BYTES,
     `${total} bytes tracked, budget ${TRACKED_BUDGET_BYTES}`
   );
-  const dist = paths
-    .filter((path) => path.startsWith('editor/dist/'))
-    .reduce((sum, path) => sum + sizeOf(path), 0);
+  const dist = under('editor/dist/');
   assert.ok(
     dist <= EDITOR_DIST_BUDGET_BYTES,
     `editor/dist is ${dist} bytes, budget ${EDITOR_DIST_BUDGET_BYTES}`
+  );
+  const syntaxes = under('syntaxes/');
+  assert.ok(
+    syntaxes <= SYNTAXES_BUDGET_BYTES,
+    `syntaxes is ${syntaxes} bytes, budget ${SYNTAXES_BUDGET_BYTES}`
   );
 });
 
@@ -131,7 +142,11 @@ test('every path the manifest names exists', () => {
   assert.equal(manifest.main, 'src/main.ts');
   const entries = (manifest.contributes?.customEditors ?? []).map((editor) => editor.entry);
   assert.ok(entries.length > 0, 'no custom editor entries');
-  for (const path of [manifest.main, ...entries]) {
+  const syntaxes = (manifest.contributes?.syntaxes ?? []).flatMap((syntax) =>
+    syntax.configuration === undefined ? [syntax.path] : [syntax.path, syntax.configuration]
+  );
+  assert.ok(syntaxes.length > 0, 'no syntaxes');
+  for (const path of [manifest.main, ...entries, ...syntaxes]) {
     assert.ok(existsSync(root + path), `${path} is missing`);
     assert.ok(paths.includes(path), `${path} is not tracked`);
   }

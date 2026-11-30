@@ -66,6 +66,10 @@ After a download the plugin writes a global `.phpantom.toml` that turns on full 
 
 `orca-plugin.json` declares the `settings:own`, `workspace:read` and `workspace:write` capabilities, two custom editors (`php` for `.php`, `.module`, `.install`, `.theme`, `.profile`, `.inc` and `.engine`; `blade` for `.blade.php`), both with an isolated frame, two settings, two commands and one status bar item.
 
+It also declares seven syntaxes, which are data and run no plugin code. `blade` claims `.blade.php` with the grammar `syntaxes/tm-grammars/blade.json` and the editing rules in `syntaxes/blade.configuration.json` (the `{{-- --}}` comment, brackets and auto-closing pairs). Orca's own editor uses it wherever it shows a Blade file itself: the Source view, and clients where the isolated frame can't run. The other six (`html`, `html-derivative`, `css`, `javascript`, `json`, `sql`) declare no extensions and no file names, so they never colour a file of their own; they exist because Orca resolves a grammar's `include` of another scope only to a syntax in the same plugin. The grammars include `text.xml` too, which the plugin does not ship, so an XML region stays plain. `scripts/build-syntaxes.ts` copies the grammars from the `tm-grammars` package and moves the Blade grammar's injected rules into its top-level patterns, because Orca loads only `scopeName`, `patterns` and `repository` from a plugin grammar. Blade inside an HTML tag came through the part of the injection that can't be moved, so it is not coloured as Blade.
+
+The manifest's `screenshots` and `cover` name the images in `images/` that Orca's plugin directory shows on the listing. The plugin itself never reads them.
+
 ### Panel requests and events
 
 Declared in `src/protocol.ts`. Every request but `open` and `close` carries the worker's `session`. For a stale session or a document the worker no longer holds, `change`, `request` and `ping` answer `detached`, `navigate` answers `failed`, and `peek` returns no files.

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/build-editor.ts",
+    "build": "node scripts/build-editor.ts && node scripts/build-syntaxes.ts",
     "test": "orca plugin test .",
     "test:property": "node --test \"tests/property/*.property.ts\"",
     "fuzz": "FC_NUM_RUNS=${FC_NUM_RUNS:-1000} node --test \"tests/property/*.property.ts\"",
@@ -22,6 +22,7 @@
     "oxfmt": "^0.80.0",
     "oxlint": "^1.95.0",
     "oxlint-tsgolint": "^7.0.2009",
+    "tm-grammars": "1.32.22",
     "typescript": "^7.0.2"
   },
   "engines": {
