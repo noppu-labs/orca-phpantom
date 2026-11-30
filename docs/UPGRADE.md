@@ -1,13 +1,18 @@
 # Upgrading
 
-Every version from 0.2.0 to 0.3.3 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
-has the same settings and commands. If you are more than one version behind, read each section
-from yours up.
+Every version from 0.2.0 to 0.4.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
+has the same commands. The settings are the same too, except that 0.4.0 adds `codeLenses`. If you
+are more than one version behind, read each section from yours up.
 
 ## From 0.3.x
 
 Nothing to do. Behaviour you may notice, by the version that brought it:
 
+- **Code lenses** (0.4.0). PHP files gain a line above each class and method that counts its
+  references. In a Laravel project a controller action also names the routes that reach it, and a
+  model links to its factory, policy and migrations. A lens with one target opens it; one with
+  several opens the peek. They add lines to every PHP file, so if you would rather not have them,
+  turn the new `codeLenses` setting off. Blade files show none.
 - **Blade in Orca's own editor** (0.3.2). The plugin ships Laravel's Blade grammar, so a
   `.blade.php` file keeps its colours in the Source view and in a client that can't run PHPantom's
   editor. Blade written inside an HTML tag is not coloured yet. See

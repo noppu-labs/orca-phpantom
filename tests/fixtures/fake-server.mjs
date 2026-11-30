@@ -187,6 +187,47 @@ const handlers = new Map([
     },
   ],
   [
+    'textDocument/codeLens',
+    ({ id }) => {
+      const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 0 } };
+      const places = Array.from({ length: 3 }, (_, i) => ({ uri: `file:///w/F${i}.php`, range }));
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: Array.from({ length: 2000 }, (_, i) => ({
+          range,
+          command: {
+            title: `lens${i}`,
+            command: 'editor.action.showReferences',
+            arguments: [uri, range.start, places],
+          },
+        })),
+      });
+    },
+  ],
+  [
+    'codeLens/resolve',
+    ({ id, params }) => {
+      const range = { start: { line: 1, character: 2 }, end: { line: 1, character: 9 } };
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          ...params,
+          command: {
+            title: '6000 references',
+            command: 'editor.action.showReferences',
+            arguments: [
+              uri,
+              range.start,
+              Array.from({ length: 6000 }, (_, i) => ({ uri: `file:///w/F${i}.php`, range })),
+            ],
+          },
+        },
+      });
+    },
+  ],
+  [
     'textDocument/formatting',
     ({ id }) => {
       send({

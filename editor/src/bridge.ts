@@ -70,7 +70,7 @@ interface DocumentSource {
  * waits out a short hold and is retried once, then says the editor is busy. `passive`: Monaco asked on
  * its own (hover, completion as you type); dropped while Orca holds calls back or past this editor's
  * share. `background`: whole-document answers Monaco asks again after every change (colouring, inlay
- * hints, the outline, the lightbulb); as passive, and it first waits for a pause in typing.
+ * hints, code lenses, the outline, the lightbulb); as passive, and it first waits for a pause in typing.
  */
 type RequestKind = 'user' | 'passive' | 'background';
 
@@ -999,14 +999,14 @@ class LspBridge {
     }
   }
 
-  /** Asks Monaco for colouring and hints again once the hold ends (or the share frees), once. */
+  /** Asks Monaco for colouring, hints and lenses again once the hold ends (or the share frees), once. */
   private refreshLater(): void {
     if (this.refreshTimer !== undefined || this.disposed) return;
     this.refreshTimer = setTimeout(
       () => {
         this.refreshTimer = undefined;
         if (!this.disposed && this.attachedTo) {
-          this.emit('refresh', ['semanticTokens', 'inlayHints']);
+          this.emit('refresh', ['semanticTokens', 'inlayHints', 'codeLens']);
         }
       },
       Math.max(this.pacer.wait(), REFRESH_MIN_DELAY_MS)

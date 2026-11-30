@@ -4,8 +4,8 @@
   "execution": "trusted-worker",
   "id": "phpantom",
   "name": "PHP, Laravel, Symfony, WP",
-  "version": "0.3.3",
-  "description": "Errors as you type, completion, go to definition and quick fixes for PHP. Understands Laravel, Symfony, WordPress, Drupal, Yii 3, Tempest, PHPUnit and Pest with nothing to switch on. Powered by PHPantom.",
+  "version": "0.4.0",
+  "description": "Syntax highlighting, context and quick fixes on hover, completion and errors as you type, and go to definition for PHP and Blade. Understands Laravel, Symfony, WordPress, Drupal, Yii 3, Tempest, PHPUnit and Pest with nothing to switch on. Powered by PHPantom.",
   "license": "MIT",
   "repository": "https://github.com/noppu-labs/orca-phpantom",
   "icon": "images/icon.png",
@@ -129,6 +129,13 @@
         "key": "allowDownload",
         "title": "Download PHPantom when missing",
         "description": "Fetch the pinned PHPantom release from GitHub and check its SHA-256 when none is installed.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "codeLenses",
+        "title": "Code lenses",
+        "description": "Show reference counts, routes and links to related classes above classes and methods in PHP files.",
         "type": "boolean",
         "default": true
       }

@@ -1,5 +1,6 @@
 // What this client tells PHPantom it can do. Pull diagnostics are deliberately absent: with
 // `textDocument.diagnostic` missing the server pushes `textDocument/publishDiagnostics` instead.
+// `window.showDocument` is absent too: with it PHPantom 1.1.0 sends code lenses that run a command on the server, and without it ones that list their places, which the editor can show.
 
 const SEMANTIC_TOKEN_TYPES = [
   'namespace',
@@ -40,6 +41,7 @@ const CLIENT_CAPABILITIES = {
       isPreferredSupport: true,
       resolveSupport: { properties: ['edit'] },
     },
+    codeLens: {},
     completion: {
       completionItem: {
         deprecatedSupport: true,
@@ -80,6 +82,8 @@ const CLIENT_CAPABILITIES = {
   window: { workDoneProgress: true },
   workspace: {
     applyEdit: false,
+    // Why: PHPantom then sends a member's reference count from its cache, or a placeholder and a refresh once it is counted, instead of leaving each lens to a resolve request.
+    codeLens: { refreshSupport: true },
     configuration: true,
     inlayHint: { refreshSupport: true },
     semanticTokens: { refreshSupport: true },

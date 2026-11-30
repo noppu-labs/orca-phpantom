@@ -123,7 +123,37 @@ const CUTTABLE_LISTS = new Set([
   'textDocument/documentSymbol',
   'textDocument/inlayHint',
   'textDocument/codeAction',
+  'textDocument/codeLens',
 ]);
+// Where a code lens command carries the places it leads to: `editor.action.showReferences` takes a document, a position and these.
+const LENS_PLACES_ARGUMENT = 2;
+
+/**
+ * A resolved code lens with the places its command lists cut to the leading ones Orca accepts, or
+ * null when it lists none. The title keeps the full count.
+ */
+function cutLensPlaces(lens: unknown): { result: unknown; truncated: number } | null {
+  const command = isRecord(lens) ? lens.command : undefined;
+  const listed: unknown = isRecord(command) ? command.arguments : undefined;
+  if (!isRecord(lens) || !isRecord(command) || !Array.isArray(listed)) return null;
+  const args: unknown[] = listed;
+  const places = args[LENS_PLACES_ARGUMENT];
+  if (!Array.isArray(places)) return null;
+  const withPlaces = (kept: unknown[]): unknown => ({
+    ...lens,
+    command: {
+      ...command,
+      arguments: args.map((argument, index) => (index === LENS_PLACES_ARGUMENT ? kept : argument)),
+    },
+  });
+  const kept = leadingThatFit<unknown>(
+    places,
+    orcaSize({ result: withPlaces([]), truncated: places.length }),
+    ANSWER_LIMIT
+  );
+  return { result: withPlaces(kept), truncated: places.length - kept.length };
+}
+
 const PEEK_MAX_FILES = 25;
 // Files attached before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
 const REMEMBERED_FILES = 50;
@@ -1063,6 +1093,10 @@ class Router {
         ANSWER_LIMIT
       );
       return { result: kept, truncated: result.length - kept.length };
+    }
+    if (method === 'codeLens/resolve') {
+      const cut = cutLensPlaces(result);
+      if (cut) return cut;
     }
     const tokens =
       method === 'textDocument/semanticTokens/full' && isRecord(result) ? result.data : undefined;

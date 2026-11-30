@@ -7,3 +7,8 @@ declare module 'monaco-editor/languages/definitions/html/html' {
   const language: languages.IMonarchLanguage;
   export { conf, language };
 }
+// Monaco ships no declarations for its services either; this is the id its accessor gives the command service for.
+// No export statement: a module declared this way exports what it declares.
+declare module 'monaco-editor/platform/commands/common/commands' {
+  const ICommandService: unknown;
+}

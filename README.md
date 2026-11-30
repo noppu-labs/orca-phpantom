@@ -16,6 +16,8 @@ behaviour, and adds:
 - errors and warnings as you type, and completion that adds the `use` line for a class
 - hover, signature help, inlay hints, go to definition (also into `vendor/`), find references
 - quick fixes, code actions, formatting, rename within the file, colouring and an outline
+- code lenses above classes and methods: how many references each has, and links to a class's
+  tests and to the method a method overrides (the `codeLenses` setting turns them off)
 
 ![Completion after $product-> in a Laravel controller, listing the Product model's properties with their types](images/completion.png)
 
@@ -49,6 +51,10 @@ Nothing needs switching on. Open a file in the project and try these.
 - `<livewire:class-counter />` goes to `app/Livewire/ClassCounter.php` for a class component (made
   with `make:livewire --class`). `route('posts.index')` for a Folio page goes to
   `resources/views/pages/posts/index.blade.php` and is not flagged as an unknown route.
+
+- Above a controller action, a code lens names each route that reaches it, such as
+  `GET /invitations · invitations.index`, and goes to where the route is registered. Above a model,
+  lenses go to its factory, policy and migrations.
 
 More in [PHPantom's Laravel example](https://github.com/PHPantom-dev/phpantom_lsp/tree/1.1.0/examples/laravel).
 
@@ -170,6 +176,8 @@ macOS, `~/Library/Caches/noppu-labs.phpantom`); hover the status bar item for th
 
 - `phpantomPath`: full path to `phpantom_lsp`. Leave it empty to use `PATH` or the download.
 - `allowDownload`: whether the plugin may download PHPantom when none is installed. On by default.
+- `codeLenses`: whether PHP files show code lenses above classes and methods. On by default. Open
+  tabs follow a change at once.
 
 ## Colouring
 
@@ -219,7 +227,12 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
 - Twig templates ([issue #3](https://github.com/noppu-labs/orca-phpantom/issues/3)), Symfony's YAML and
   XML files, Drupal's `.yml` files and `.env` open in Orca's editor without PHPantom's completion and
   navigation. Go to definition from PHP still opens a Twig template or a Drupal `.services.yml` file.
-- Code lenses and workspace symbol search are not shown.
+- Workspace symbol search is not shown.
+- Code lenses are off in Blade files, where PHPantom 1.1.0 puts a stray one such as `0 references`
+  on a line of the template's HTML.
+- A class referenced thousands of times lists only the first references that fit in one answer from
+  the plugin, and a note says how many were left out. In a file whose lenses together list
+  thousands of places, the last lenses are missing, with no note.
 - Livewire 4's single-file components (the `make:livewire` default) don't resolve or complete in a
   `<livewire:...>` tag, a gap PHPantom 1.1.0 lists itself. Class components work.
 - In a Drupal site, opening a file under `web/core` (say, by going to `ControllerBase`) starts a
