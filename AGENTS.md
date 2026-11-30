@@ -92,7 +92,7 @@ editor/
 syntaxes/
 ├── blade.configuration.json   # Blade comment, brackets and auto-closing pairs for Orca's own editor, written by hand
 └── tm-grammars/               # build output, committed: the grammars the manifest names, and NOTICE with their licences
-images/                        # screenshots and cover for the listing in Orca's plugin directory, named in the manifest
+images/                        # icon, cover and screenshots for the listing in Orca's plugin directory, named in the manifest
 scripts/
 ├── build-editor.ts            # esbuild bundle into editor/dist, drops chunk CSS no page loads, checks Orca's 10 MiB and 200-file limits
 ├── build-syntaxes.ts          # copies the manifest's grammars from node_modules/tm-grammars, lifts Blade's injections, writes NOTICE
@@ -109,7 +109,7 @@ tests/
 └── release-workflow.test.ts   # structural checks on release.yml
 ```
 
-Other top-level files: `docs/` (`CONTRIBUTING.md`, `ARCHITECTURE.md`, `SECURITY_ASSESSMENT.md`, `GOVERNANCE.md`, manual smoke runs in `smoke/`, the locator experiment in `spike/`), `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `.github/` (workflows `ci`, `fuzz`, `scorecard`, `release`; the `setup-orca` action; Dependabot; CODEOWNERS).
+Other top-level files: `docs/` (`CONTRIBUTING.md`, `ARCHITECTURE.md`, `SECURITY_ASSESSMENT.md`, `GOVERNANCE.md`, manual smoke runs in `smoke/`, the locator experiment in `spike/`, the HTML sources of the listing icon and cover in `listing/`), `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `.github/` (workflows `ci`, `fuzz`, `scorecard`, `release`; the `setup-orca` action; Dependabot; CODEOWNERS).
 
 Where new code goes:
 
@@ -126,7 +126,7 @@ Where new code goes:
 - `editor/dist` is committed and must match a fresh `npm run build`; CI fails on any difference. Rebuild and commit it after changing `editor/src` or bumping `monaco-editor` or `esbuild`.
 - `syntaxes/tm-grammars` is committed build output too: never edit it by hand. Rebuild and commit it after bumping `tm-grammars` or changing the manifest's `syntaxes`. Only the `blade` syntax declares `extensions`; a helper grammar with an extension or file name would take over files Orca colours itself.
 - No symlinks, archives, files with the executable bit, native modules, bytecode or TTF/OTF fonts in the repo. Orca refuses a plugin that holds one; `tests/ship-set.test.ts` checks every tracked file. That is why `AGENTS.md` and `CLAUDE.md` are two files.
-- Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file, 1 MiB per grammar and 16 syntaxes. Listing images: at most 6 screenshots of 1280x800 or more and 1536 KB each, a cover of 800x500 or more and 1024 KB, 8 MB together. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).
+- Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file, 1 MiB per grammar and 16 syntaxes. Listing images: a square PNG or WEBP icon of 128x128 or more and at most 256 KB, at most 6 screenshots of 1280x800 or more and 1536 KB each, a cover of 800x500 or more and 1024 KB, 8 MB together. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).
 - `orca-plugin.json` keeps `main` at `src/main.ts` and the two `entry` paths as they are. Its `version` and `package.json`'s must match.
 - `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README.
 - The frame drops an answer that edits text (formatting, rename, a resolved code action) when the text moved while it waited, and refuses an edit that reaches another file.

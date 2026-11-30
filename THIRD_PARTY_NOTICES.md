@@ -439,3 +439,25 @@ the MIT License. The editor worker bundles it for the advanced diff algorithm. I
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE
+
+## PHP logo
+
+`images/icon.png` and its source `docs/listing/icon.html` contain the official PHP logo by Colin
+Viebrock, from [php.net/download-logos](https://www.php.net/download-logos.php), licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The change: the logo is placed,
+otherwise unaltered, on a dark square tile. Both files are released under CC BY-SA 4.0, not under
+this repository's MIT License. The use of the logo does not mean the PHP project endorses this plugin.
+
+## Framework marks
+
+The cover, `images/cover.png`, and its source `docs/listing/cover.html` show the Laravel, Symfony,
+WordPress and Drupal marks, taken from [simple-icons](https://github.com/simple-icons/simple-icons)
+16.39.0, whose path data is released under CC0 1.0. The marks are trademarks of their owners. They
+appear unaltered, in one colour, only to say that the plugin works with those frameworks, and do not
+mean their owners endorse it. Sources and guidelines:
+
+- Laravel: [laravel/art](https://github.com/laravel/art)
+- Symfony: [symfony.com/logo](https://symfony.com/logo), [trademark policy](https://symfony.com/trademark)
+- WordPress: [wordpress.org/about/logos](https://wordpress.org/about/logos),
+  [trademark policy](https://wordpressfoundation.org/trademark-policy)
+- Drupal: [Drupal media kit](https://www.drupal.org/about/media-kit/logos)
