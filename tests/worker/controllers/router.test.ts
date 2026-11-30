@@ -908,6 +908,57 @@ test('cuts an oversized list of locations to what Orca accepts, and says how man
   assert.equal(answer.result[0].uri, 'file:///w/F0.php');
 });
 
+test('cuts an oversized list of code lenses to the leading ones Orca accepts', async () => {
+  const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const answer = await worker.request('phpantom.request', {
+    docId: 'd1',
+    session: status.session,
+    method: 'textDocument/codeLens',
+    params: {},
+  });
+  const size = orcaSize(answer);
+  assert.ok(size.objects <= ORCA_MAX_OBJECTS && size.bytes <= 1024 * 1024, JSON.stringify(size));
+  assert.ok(answer.result.length > 100 && answer.result.length < 2000);
+  assert.equal(answer.truncated, 2000 - answer.result.length);
+  assert.equal(answer.result[0].command.title, 'lens0');
+});
+
+test('cuts the places of a resolved code lens to what Orca accepts, keeps its title, and says how many were cut', async () => {
+  const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const lens = {
+    range: { start: at(0, 0), end: at(0, 0) },
+    data: { kind: 'phpReferences' },
+  };
+  const answer = await worker.request('phpantom.request', {
+    docId: 'd1',
+    session: status.session,
+    method: 'codeLens/resolve',
+    params: lens,
+  });
+  const size = orcaSize(answer);
+  assert.ok(size.objects <= ORCA_MAX_OBJECTS && size.bytes <= 1024 * 1024, JSON.stringify(size));
+  const [origin, position, places] = answer.result.command.arguments;
+  assert.equal(answer.result.command.title, '6000 references');
+  assert.deepEqual(answer.result.data, lens.data);
+  assert.match(origin, /A\.php$/u);
+  assert.deepEqual(position, at(1, 2));
+  assert.ok(places.length > 1000 && places.length < 6000);
+  assert.equal(answer.truncated, 6000 - places.length);
+  assert.equal(places[0].uri, 'file:///w/F0.php');
+});
+
 test('cuts oversized semantic tokens at a whole token, keeping the leading colouring', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
   const status = await openWhole(worker, {

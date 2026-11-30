@@ -11,7 +11,9 @@ import 'monaco-editor/languages/definitions/php/register';
 // oxlint-disable-next-line import/no-unassigned-import -- registers the HTML language with Monaco as it loads
 import 'monaco-editor/languages/definitions/html/register';
 import { conf, language } from 'monaco-editor/languages/definitions/html/html';
+import { ICommandService } from 'monaco-editor/platform/commands/common/commands';
 
+import { isRecord } from '../../src/utils/json.ts';
 import { bladeGrammar } from './blade.ts';
 
 // Monaco's background worker sits beside the bundle in editor/dist.
@@ -25,4 +27,31 @@ const blade = bladeGrammar({ conf, language });
 monaco.languages.setLanguageConfiguration('blade', blade.conf);
 monaco.languages.setMonarchTokensProvider('blade', blade.language);
 
-export { monaco };
+type CommandRunner = (id: string, ...args: unknown[]) => Promise<unknown>;
+interface ServicesAccessor {
+  get: (service: unknown) => unknown;
+}
+interface CommandService {
+  executeCommand: CommandRunner;
+}
+
+// Monaco types the accessor it hands a command as `any`; these check the two members used.
+const isAccessor = (value: unknown): value is ServicesAccessor =>
+  isRecord(value) && typeof value.get === 'function';
+const isCommandService = (value: unknown): value is CommandService =>
+  isRecord(value) && typeof value.executeCommand === 'function';
+
+/**
+ * Runs Monaco commands by id with their arguments, as a click on a code lens does. Monaco's API runs
+ * a command with one argument only (`editor.trigger`), and its command for a list of places takes four.
+ * `accessor` is what a handler registered with `monaco.editor.registerCommand` is called with; it
+ * works only until that handler returns, so call this first and run the commands when ready.
+ */
+function commandRunner(accessor: unknown): CommandRunner {
+  const service = isAccessor(accessor) ? accessor.get(ICommandService) : undefined;
+  if (!isCommandService(service)) throw new TypeError('Monaco gave no command service');
+  return async (id, ...args) => service.executeCommand(id, ...args);
+}
+
+export { commandRunner, monaco };
+export type { CommandRunner };

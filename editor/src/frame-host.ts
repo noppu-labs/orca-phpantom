@@ -1,4 +1,4 @@
-// Orca's frame API as a BridgeHost. No Monaco here, so its save hook can be tested against Orca's mock host.
+// Orca's frame API as a BridgeHost, and the code lens setting as the frame follows it. No Monaco here, so its save hook can be tested against Orca's mock host.
 import type { PluginRequestArgs } from 'orca';
 
 import type { BridgeHost, WorkspaceContext } from './bridge.ts';
@@ -65,4 +65,47 @@ function frameHost(): BridgeHost {
   };
 }
 
-export { frameHost };
+const CODE_LENSES_SETTING = 'codeLenses';
+
+/** What `watchCodeLenses` needs of Orca's settings; tests pass their own. */
+interface LensSettings {
+  get: (key: string) => Promise<unknown>;
+  onDidChange: (listener: () => void) => { dispose: () => void };
+}
+
+/**
+ * Tells `apply` whether code lenses are wanted, now and after each settings change. They are on
+ * unless the `codeLenses` setting is false, and on when the setting cannot be read.
+ */
+function watchCodeLenses(
+  apply: (wanted: boolean) => void,
+  settings: LensSettings = orca.settings
+): { dispose: () => void } {
+  // Counts the reads, so an answer that arrives after a later read's, or after dispose, is dropped.
+  let latest = 0;
+  const read = (): void => {
+    latest += 1;
+    const mine = latest;
+    const tell = (wanted: boolean): void => {
+      if (mine === latest) apply(wanted);
+    };
+    settings.get(CODE_LENSES_SETTING).then(
+      (value) => {
+        tell(value !== false);
+      },
+      () => {
+        tell(true);
+      }
+    );
+  };
+  read();
+  const listening = settings.onDidChange(read);
+  return {
+    dispose() {
+      latest += 1;
+      listening.dispose();
+    },
+  };
+}
+
+export { frameHost, watchCodeLenses };

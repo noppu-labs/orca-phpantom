@@ -64,7 +64,7 @@ editor/
 ├── src/
 │   ├── main.ts                # bundle entry: startEditor, then attachLanguageServer
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
-│   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML and Blade
+│   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML and Blade; commandRunner runs a Monaco command that takes several arguments
 │   ├── editor.worker.ts       # Monaco's editor worker entry
 │   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers
 │   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
@@ -84,10 +84,11 @@ editor/
 │   │   ├── shared.ts          # what the providers share: types, cancellation, disposal
 │   │   ├── diagnostics.ts     # PHPantom's diagnostics as Monaco markers
 │   │   ├── reading.ts         # completion, hover, signature help, semantic tokens, inlay hints, outline
-│   │   └── editing.ts         # definitions, references, formatting, rename, code actions
+│   │   ├── editing.ts         # definitions, references, formatting, rename, code actions
+│   │   └── lenses.ts          # code lenses: a lens that lists places as a link, any other as text
 │   ├── vendor/diff3.mjs       # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
 │   ├── env.d.ts               # the __PHPANTOM_LANGUAGE__ global the pages set
-│   └── monaco-modules.d.ts    # types for Monaco's HTML language definition
+│   └── monaco-modules.d.ts    # types for Monaco's HTML language definition and its command service id
 └── dist/                      # build output, committed
 syntaxes/
 ├── blade.configuration.json   # Blade comment, brackets and auto-closing pairs for Orca's own editor, written by hand

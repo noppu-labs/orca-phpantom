@@ -153,7 +153,17 @@ own IDs.
    and note whether keywords, strings and comments are coloured. Done after the run by the owner:
    colours show (see D0-shot).
 
-Items 1 and 2 were not run as part of this record.
+4. Code lenses, added after this run. In the Laravel fixture open a controller with named routes and
+   a model that has a factory. Note whether each action shows its route above it and the model shows
+   `Factory: …`; whether `- references` turns into counts within a few seconds without the lines
+   jumping; whether a lens with one target opens that file in a tab and one with several opens the
+   peek; whether the lenses stay in place while you type; whether a Blade file shows none; and
+   whether turning the `codeLenses` setting off removes them from an open tab, and on brings them
+   back.
+
+Items 1 and 2 were not run as part of this record. Item 4 has not been run in Orca: its parts were
+checked apart (PHPantom 1.1.0's answers from the command line, the click and the typing in the built
+Monaco bundle in a browser with canned answers).
 
 ## Cleanup
 

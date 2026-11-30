@@ -1,5 +1,5 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
-// Monaco's editing features answered by PHPantom through the bridge: going to definitions and references, formatting, rename and code actions.
+// Monaco's editing features answered by PHPantom through the bridge: going to definitions and references, code lenses, formatting, rename and code actions.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 import { isRecord, isTruthy } from '../../../src/utils/json.ts';
 import { isFileUri } from '../../../src/utils/uri.ts';
@@ -36,6 +36,7 @@ import {
 } from '../navigation.ts';
 import { clearNote, showNote } from '../notes.ts';
 import { diagnosticsOf } from './diagnostics.ts';
+import { registerCodeLenses } from './lenses.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -176,6 +177,9 @@ function registerEditingProviders(
       uri: location.uri === modelUri ? model.uri : monaco.Uri.parse(location.uri),
     }));
   };
+
+  // Here because a lens that lists places shows them in the same peek, with the same previews.
+  registered.push(registerCodeLenses(ctx, bridge, capabilities, withPreviews));
 
   if (isTruthy(capabilities.definitionProvider)) {
     registered.push(

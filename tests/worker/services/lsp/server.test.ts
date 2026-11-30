@@ -256,6 +256,14 @@ test('a child without its pipes is killed and start rejects', async () => {
   }
 });
 
+// Why refresh support: with it PHPantom 1.1.0 sends a member's count from its cache or as a placeholder and asks for a new pull when the count is in; without it every such lens is resolved one request at a time.
+test('client capabilities ask for code lenses and say a refresh is taken', () => {
+  assert.deepEqual((CLIENT_CAPABILITIES.textDocument as any).codeLens, {});
+  assert.deepEqual((CLIENT_CAPABILITIES.workspace as any).codeLens, { refreshSupport: true });
+  // Why not: with it PHPantom sends lens commands for the server to run, which the editor cannot ask for.
+  assert.equal((CLIENT_CAPABILITIES.window as any).showDocument, undefined);
+});
+
 test('client capabilities never ask for pull diagnostics', () => {
   assert.equal((CLIENT_CAPABILITIES.textDocument as any).diagnostic, undefined);
   assert.deepEqual((CLIENT_CAPABILITIES.textDocument.semanticTokens as any).tokenTypes.length, 15);

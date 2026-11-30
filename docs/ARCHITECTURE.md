@@ -8,7 +8,7 @@ The file-by-file layout is in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
 
 | Actor            | What it is                                                                                                         | What it can do to the others                                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| User             | The person editing PHP in Orca                                                                                     | Opens and edits files, sets the two settings, runs the two commands, clicks the status bar item                                                |
+| User             | The person editing PHP in Orca                                                                                     | Opens and edits files, sets the three settings, runs the two commands, clicks the status bar item                                              |
 | Orca host        | The Orca desktop app                                                                                               | Installs and starts the plugin, relays requests and events between editor frames and the worker, lists workspaces, opens tabs, saves documents |
 | Worker           | `src/main.ts` and what it wires: the router, the binary lookup, the PHPantom servers                               | Walks local workspaces and reads files, downloads PHPantom, starts and stops PHPantom processes, posts events to editor frames                 |
 | Editor frame     | One isolated frame per tab, loading `editor/pages/php.html` or `blade.html` and the Monaco bundle in `editor/dist` | Edits the tab's document through Orca's document session, sends `phpantom.*` requests to the worker                                            |
@@ -33,13 +33,15 @@ The frame batches Monaco's changes and sends them in `phpantom.change` at most 4
 
 ### A request
 
-Completion, hover, formatting and the other features go out as `phpantom.request` with an LSP method and params. The worker first makes sure PHPantom holds this tab's text, sets the document URI, and forwards the request. An answer over 900 KiB or 9,000 objects by Orca's measure (`src/utils/size.ts`) is cut. Completion keeps its leading items and is marked `isIncomplete`; list answers (locations, highlights, symbols, inlay hints, code actions) keep their leading items; semantic tokens keep whole tokens; anything else answers `too_large`. The frame drops an answer that edits the text (formatting, rename, a resolved code action) if the text moved while it waited, and refuses a rename or fix whose edits reach other files.
+Completion, hover, formatting and the other features go out as `phpantom.request` with an LSP method and params. The worker first makes sure PHPantom holds this tab's text, sets the document URI, and forwards the request. An answer over 900 KiB or 9,000 objects by Orca's measure (`src/utils/size.ts`) is cut. Completion keeps its leading items and is marked `isIncomplete`; list answers (locations, highlights, symbols, inlay hints, code actions, code lenses) keep their leading items; a resolved code lens keeps its title and the leading places it lists; semantic tokens keep whole tokens; anything else answers `too_large`. The frame drops an answer that edits the text (formatting, rename, a resolved code action) if the text moved while it waited, and refuses a rename or fix whose edits reach other files.
 
 ### Navigation and peek
 
 Going to a definition in another file sends `phpantom.navigate`. The worker accepts only a `file:` URI that names an existing file inside a local workspace, remembers the target range for 30 seconds, and asks Orca to open the file. The new tab attaches as above and gets the range back as `reveal`. A tab already showing that file gets a `phpantom.reveal` event.
 
 Previews (peek, Cmd-hover) send `phpantom.peek` with up to 25 `file:` URIs. The worker reads them and returns at most 600 KiB of text, and the frame shows each file in a read-only model.
+
+Code lenses go out as `textDocument/codeLens` and `codeLens/resolve` requests, in PHP files only. The frame runs no command a lens names. A lens whose command is `editor.action.showReferences` or `editor.action.peekLocations` with a document, a position and a list of places becomes a link that runs the frame's own `phpantom.openLens` command: one place is opened as a definition is, through `phpantom.navigate`, and several are shown in the peek, with previews from `phpantom.peek`. Any other lens is shown as text. When Orca holds a lens request back, the frame keeps the lenses it has until the text changes.
 
 ### Idle release
 
@@ -96,12 +98,13 @@ Posts go through `src/services/outbox.ts`, which keeps them under Orca's 200 pos
 ### Settings, commands and the status bar
 
 - `phpantomPath` (string): full path to `phpantom_lsp`. `allowDownload` (boolean, on by default): whether the plugin may download it. A change clears the cached lookup.
+- `codeLenses` (boolean, on by default): whether PHP files show code lenses. Each editor frame reads it and sets Monaco's `codeLens` option, at start and on every settings change; the worker does not read it. Lenses stay off until the first read, and are on if the read fails.
 - `phpantom.status` lists the binary, each server's state and the open files. `phpantom.restart` is described above.
 - The `phpantom` status bar item shows idle, downloading, starting, indexing with a percentage, ready, or error, at most once a second. Its tooltip names the version and where the binary came from.
 
 ### LSP over stdio
 
-The worker starts `phpantom_lsp --stdio` in the Composer root and speaks JSON-RPC 2.0 with `Content-Length` framing (`src/services/lsp/jsonrpc.ts`). It sends `initialize` with the capabilities in `src/services/lsp/capabilities.ts` (UTF-16 positions, pushed diagnostics, `applyEdit` off) and waits up to 60 seconds for the answer. It answers `workspace/configuration` with `null` for each item, `workspace/applyEdit` with `applied: false`, and turns the refresh requests into `phpantom.refresh`. It reads `publishDiagnostics`, `$/progress` and error or warning `window/logMessage`. To stop a server it sends `shutdown` and `exit`, closes stdin, and kills the process if it is still there 2 seconds later.
+The worker starts `phpantom_lsp --stdio` in the Composer root and speaks JSON-RPC 2.0 with `Content-Length` framing (`src/services/lsp/jsonrpc.ts`). It sends `initialize` with the capabilities in `src/services/lsp/capabilities.ts` (UTF-16 positions, pushed diagnostics, `applyEdit` off, code lenses with refresh, no `window.showDocument`) and waits up to 60 seconds for the answer. It answers `workspace/configuration` with `null` for each item, `workspace/applyEdit` with `applied: false`, and turns the refresh requests into `phpantom.refresh`. It reads `publishDiagnostics`, `$/progress` and error or warning `window/logMessage`. To stop a server it sends `shutdown` and `exit`, closes stdin, and kills the process if it is still there 2 seconds later.
 
 ### The download
 

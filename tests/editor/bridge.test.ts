@@ -1252,7 +1252,7 @@ test('background requests dropped during a hold ask Monaco for a refresh once th
   assert.deepEqual(refreshes, []);
   await until(() => refreshes.length > 0, 'the refresh');
   await wait(PACED.maxBackoffMs + 20);
-  assert.deepEqual(refreshes, [['semanticTokens', 'inlayHints']]);
+  assert.deepEqual(refreshes, [['semanticTokens', 'inlayHints', 'codeLens']]);
   bridge.dispose();
 });
 

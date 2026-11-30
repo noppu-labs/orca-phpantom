@@ -2,7 +2,7 @@
 import type { AttachStatus } from '../../src/protocol.ts';
 import { LspBridge, type DocumentSource } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
-import { frameHost } from './frame-host.ts';
+import { frameHost, watchCodeLenses } from './frame-host.ts';
 import { fromLspRange, toLspContentChange } from './lsp-convert.ts';
 import { installOpener } from './navigation.ts';
 import { clearNote, showNote } from './notes.ts';
@@ -77,6 +77,11 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   const { editor, docId } = ctx;
   const bridge = new LspBridge(frameHost(), modelSource(ctx), { docId });
   showDiagnostics(ctx, bridge);
+  // Why off first: the setting is read after the editor exists, and a tab whose owner turned lenses off must not show them until then.
+  editor.updateOptions({ codeLens: false });
+  const lensSetting = watchCodeLenses((wanted) => {
+    editor.updateOptions({ codeLens: wanted });
+  });
   // Registered anew on each attach: a new server can say it supports something else.
   const providers: { dispose: () => void }[] = [];
   const unregister = (): void => {
@@ -121,6 +126,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   window.addEventListener(
     'pagehide',
     () => {
+      lensSetting.dispose();
       bridge.dispose();
     },
     { once: true }
