@@ -39,6 +39,8 @@ const MAX_WAIT_MS = 2000;
 // Why 1 s: Composer writes vendor/composer's files within a few milliseconds of each other once it is done.
 const COMPOSER_QUIET_MS = 1000;
 const MAX_CHANGES_PER_NOTIFICATION = 1000;
+// Why: path.matchesGlob throws on a longer pattern, which would fail every event that reaches it.
+const MAX_GLOB_LENGTH = 65_536;
 
 /** Which changes a watcher, or the watchers matching one path, ask to hear about. */
 interface WatchKinds {
@@ -201,12 +203,18 @@ class FileWatch {
     if (this.closed) {
       return;
     }
-    this.registrations.set(id, watchers);
+    const usable = watchers.filter((watcher) => watcher.glob.length <= MAX_GLOB_LENGTH);
+    if (usable.length < watchers.length) {
+      this.options.log(
+        `PHPantom file watch in ${this.options.root} left out ${watchers.length - usable.length} glob(s) longer than ${MAX_GLOB_LENGTH} characters`
+      );
+    }
+    this.registrations.set(id, usable);
     if (this.tree === null) {
       if (this.watchers().length > 0) {
         this.start();
       }
-    } else if (watchers.length > 0) {
+    } else if (usable.length > 0) {
       // Why list again: the new watchers may ask for files the first listing left out.
       this.list('', false);
     }

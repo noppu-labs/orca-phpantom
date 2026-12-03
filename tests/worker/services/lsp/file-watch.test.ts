@@ -449,6 +449,23 @@ test('a tree watch that fails before it is returned is not kept, and the next re
   }
 });
 
+test('a glob longer than Node matches is left out once, with one log line, and the rest still work', async () => {
+  const root = project();
+  try {
+    const { logs, sent, tree, watch } = harness(root);
+    watch.register('a', [{ glob: `**/${'x'.repeat(70_000)}`, kinds: ALL }, ...PHPANTOM_WATCHERS]);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0] ?? '', /left out 1 glob\(s\) longer than 65536 characters/u);
+    tree.emit({ relative: 'src/A.php', type: 'change' });
+    await until(() => sent.length > 0);
+    assert.deepEqual(sent[0], [{ type: FILE_CHANGED, uri: uriOf(root, 'src/A.php') }]);
+    assert.equal(logs.length, 1);
+    watch.close();
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 test('a tree watch that cannot start is logged, and registering after close does nothing', () => {
   const logs: string[] = [];
   const watch = new FileWatch({
