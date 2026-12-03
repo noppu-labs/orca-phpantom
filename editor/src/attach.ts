@@ -97,6 +97,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     }
   };
   bridge.onReady((status) => {
+    ctx.nameModel(status.uri);
     unregister();
     register('language features', () => registerReadingProviders(ctx, bridge, status.capabilities));
     register('navigation and edits', () =>
@@ -120,7 +121,10 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   });
   bridge.onStatus((status) => {
     // Why unregister: colouring from a server that no longer has this document would stay on screen.
-    if (status.state !== 'ready') unregister();
+    if (status.state !== 'ready') {
+      unregister();
+      ctx.nameModel(null);
+    }
     showStatus(status);
   });
   window.addEventListener(

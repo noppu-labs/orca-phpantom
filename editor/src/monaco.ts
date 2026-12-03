@@ -1,6 +1,4 @@
-// Monaco with only what this plugin uses: the editor, its features, PHP, HTML and Blade.
-// oxlint-disable-next-line import/no-namespace, oxc/no-barrel-file, unicorn/prefer-export-from -- the module that imports monaco-editor for the editor: it registers Blade with the namespace and re-exports it whole as Monaco's API for the rest of editor/src
-import * as monaco from 'monaco-editor/editor';
+import { dirname } from 'monaco-editor/base/common/resources';
 // oxlint-disable-next-line import/no-unassigned-import -- registers Monaco's editor features as it loads
 import 'monaco-editor/features/register.all';
 // Why: register.all brings only the viewport (range) semantic tokens feature in 0.57; PHPantom offers full only.
@@ -10,17 +8,40 @@ import 'monaco-editor/editor/contrib/semanticTokens/browser/documentSemanticToke
 import 'monaco-editor/languages/definitions/php/register';
 // oxlint-disable-next-line import/no-unassigned-import -- registers the HTML language with Monaco as it loads
 import 'monaco-editor/languages/definitions/html/register';
+// Monaco with only what this plugin uses: the editor, its features, PHP, HTML and Blade.
+// oxlint-disable-next-line import/no-namespace, oxc/no-barrel-file, unicorn/prefer-export-from -- the module that imports monaco-editor for the editor: it registers Blade with the namespace and re-exports it whole as Monaco's API for the rest of editor/src
+import * as monaco from 'monaco-editor/editor';
+import { StandaloneServices } from 'monaco-editor/editor/standalone/browser/standaloneServices';
 import { conf, language } from 'monaco-editor/languages/definitions/html/html';
 import { ICommandService } from 'monaco-editor/platform/commands/common/commands';
+import { ILabelService } from 'monaco-editor/platform/label/common/label';
 
 import { isRecord } from '../../src/utils/json.ts';
 import { bladeGrammar } from './blade.ts';
+import { ModelLabels } from './labels.ts';
 
 // Monaco's background worker sits beside the bundle in editor/dist.
 globalThis.MonacoEnvironment = {
   // oxlint-disable-next-line unicorn/relative-url-style -- esbuild and Orca's editor check read this literal
   getWorker: () => new Worker(new URL('./editor.worker.js', import.meta.url), { type: 'module' }),
 };
+
+// Why here: Monaco takes a replacement service only before its first service is used, and setLanguageConfiguration below uses one.
+const labels = new ModelLabels();
+StandaloneServices.initialize({ [ILabelService.toString()]: labels });
+
+/** Labels the model as the file it holds (its folder too, as the references list shows it); `null` forgets it. */
+function nameModel(model: monaco.Uri, file: string | null): void {
+  if (file === null) {
+    labels.showAs([]);
+    return;
+  }
+  const target = monaco.Uri.parse(file);
+  labels.showAs([
+    [model, target],
+    [dirname(model), dirname(target)],
+  ]);
+}
 
 monaco.languages.register({ aliases: ['Blade', 'blade'], extensions: ['.blade.php'], id: 'blade' });
 const blade = bladeGrammar({ conf, language });
@@ -53,5 +74,5 @@ function commandRunner(accessor: unknown): CommandRunner {
   return async (id, ...args) => service.executeCommand(id, ...args);
 }
 
-export { commandRunner, monaco };
+export { commandRunner, monaco, nameModel };
 export type { CommandRunner };

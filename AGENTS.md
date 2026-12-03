@@ -79,6 +79,7 @@ editor/
 │   ├── split.ts               # chunkText and splitChanges under Orca's 64 KiB request limit
 │   ├── pacer.ts               # Pacer: this tab's share of Orca's 120 frame calls per 10 s
 │   ├── navigation.ts          # opening other files, read-only peek models
+│   ├── labels.ts              # Monaco's label service: lists the open document under its file's name, not its model's
 │   ├── lsp-convert.ts         # pure LSP <-> Monaco conversions
 │   ├── blade.ts               # the Blade Monarch grammar over Monaco's HTML grammar
 │   ├── theme.ts               # dark and light themes with the semantic token rules

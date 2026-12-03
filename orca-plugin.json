@@ -35,6 +35,11 @@
       "caption": "Code lenses count references and link a model to its factory, policy and migration"
     },
     {
+      "path": "images/references.png",
+      "alt": "The 16 references to a Product model listed by file after a click on its lens, with a controller's use of the model open in the peek",
+      "caption": "Click a lens to see every place it counts, without leaving the file"
+    },
+    {
       "path": "images/diagnostics.png",
       "alt": "A PHP class with a misspelled method and an unknown class underlined, parameter names shown as inlay hints, and reference counts as code lenses",
       "caption": "Mistakes are underlined as you type, and inlay hints name the parameters"
