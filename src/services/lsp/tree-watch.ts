@@ -1,11 +1,11 @@
 // Watches a project folder and reports each change under it as a path relative to the root, with `/` between segments.
 // On macOS and Windows one native watch covers the whole tree.
 // Elsewhere (Linux) a recursive watch costs one inotify watch per folder, vendor and node_modules included, so there each folder the file locator walks gets its own watch, and so does Composer's vendor/composer.
-import { existsSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { existsSync, lstatSync, watch, type FSWatcher } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';
 
-import { walksInto } from '../locate/locate.ts';
+import { COMPOSER_JSON, walksInto } from '../locate/locate.ts';
 
 interface TreeEvent {
   /** `rename`: the path appeared or went away; `change`: its content changed. */
@@ -22,7 +22,14 @@ interface TreeWatchOptions {
   /** Watch the tree with one native recursive watch. Defaults to true on macOS and Windows. */
   recursive?: boolean;
   maxFolders?: number;
+  /** Starts the watch on one folder; tests pass their own. Defaults to fs.watch. */
+  watchFolder?: WatchFolder;
 }
+
+type WatchFolder = (
+  path: string,
+  listener: (type: string, name: string | null) => void
+) => FSWatcher;
 
 interface TreeWatch {
   close: () => void;
@@ -87,7 +94,9 @@ class FolderWatch implements TreeWatch {
   private readonly root: string;
   private readonly options: TreeWatchOptions;
   private readonly maxFolders: number;
-  private readonly watchers = new Map<string, FSWatcher>();
+  private readonly watchFolder: WatchFolder;
+  /** Each watched folder's watch, and the inode it was started on. */
+  private readonly watchers = new Map<string, { watcher: FSWatcher; ino: number }>();
   private closed = false;
   private limited = false;
 
@@ -95,11 +104,12 @@ class FolderWatch implements TreeWatch {
     this.root = root;
     this.options = options;
     this.maxFolders = options.maxFolders ?? MAX_FOLDERS;
+    this.watchFolder = options.watchFolder ?? ((path, listener) => watch(path, listener));
   }
 
   public close(): void {
     this.closed = true;
-    for (const watcher of this.watchers.values()) {
+    for (const { watcher } of this.watchers.values()) {
       watcher.close();
     }
     this.watchers.clear();
@@ -116,8 +126,15 @@ class FolderWatch implements TreeWatch {
     }
     const path = join(this.root, relative);
     let watcher: FSWatcher;
+    let ino: number;
     try {
-      watcher = watch(path, (type, name) => {
+      const stats = lstatSync(path);
+      // Why: a folder may have become a symlink since it was seen; only the root may be reached through one.
+      if (relative !== '' && !stats.isDirectory()) {
+        return;
+      }
+      ({ ino } = stats);
+      watcher = this.watchFolder(path, (type, name) => {
         this.onChange(relative, type, name);
       });
     } catch (error) {
@@ -127,14 +144,14 @@ class FolderWatch implements TreeWatch {
     watcher.on('error', (error) => {
       this.onWatchError(relative, error);
     });
-    this.watchers.set(relative, watcher);
+    this.watchers.set(relative, { ino, watcher });
     let entries;
     try {
       entries = await readdir(path, { withFileTypes: true });
     } catch {
       return;
     }
-    const hasComposer = entries.some((entry) => entry.name === 'composer.json' && entry.isFile());
+    const hasComposer = entries.some((entry) => entry.name === COMPOSER_JSON && entry.isFile());
     for (const entry of entries) {
       const child = joinRelative(relative, entry.name);
       if (entry.isDirectory()) {
@@ -155,8 +172,8 @@ class FolderWatch implements TreeWatch {
     const path = join(this.root, relative);
     // Why: a watched folder reports changes to itself under its own name, which would read as a child of the same name; its parent's watch reports them.
     if (name === basename(join(this.root, folder)) && !existsSync(path)) {
-      if (!existsSync(join(this.root, folder))) {
-        this.drop(folder);
+      if (type !== 'change') {
+        this.renewed(folder);
       }
       return;
     }
@@ -164,26 +181,49 @@ class FolderWatch implements TreeWatch {
     if (type === 'change') {
       return;
     }
-    let isDirectory: boolean;
+    let stats;
     try {
-      isDirectory = statSync(path).isDirectory();
+      // Why lstat: a symlinked folder is never followed, as in the walk that started the watch.
+      stats = lstatSync(path);
     } catch {
       this.drop(relative);
       return;
     }
-    const hasComposer = existsSync(join(this.root, folder, 'composer.json'));
-    if (isDirectory && followsInto(folder, name, hasComposer)) {
-      // Why announce: files written into a new folder before its watch starts would go unreported.
-      this.add(relative, true).catch((error: unknown) => {
-        this.onWatchError(relative, error);
+    if (
+      !stats.isDirectory() ||
+      !followsInto(folder, name, existsSync(join(this.root, folder, COMPOSER_JSON)))
+    ) {
+      return;
+    }
+    const watched = this.watchers.get(relative);
+    if (watched?.ino === stats.ino) {
+      return;
+    }
+    // Why: a folder removed and made again before this runs (a git checkout can) leaves a watch on the removed one.
+    this.drop(relative);
+    // Why announce: files written into a new folder before its watch starts would go unreported.
+    this.add(relative, true).catch((error: unknown) => {
+      this.onWatchError(relative, error);
+    });
+  }
+
+  /**
+   * A watched folder was removed or moved, and its watch went with it.
+   * When the path is a folder again (a git checkout removes a folder and makes it again), it is watched afresh.
+   */
+  private renewed(folder: string): void {
+    this.drop(folder);
+    if (existsSync(join(this.root, folder))) {
+      this.add(folder, true).catch((error: unknown) => {
+        this.onWatchError(folder, error);
       });
     }
   }
 
   /** Closes the watches of a folder that went away and of every folder under it. */
   private drop(relative: string): void {
-    for (const [folder, watcher] of this.watchers) {
-      if (folder === relative || folder.startsWith(`${relative}/`)) {
+    for (const [folder, { watcher }] of this.watchers) {
+      if (relative === '' || folder === relative || folder.startsWith(`${relative}/`)) {
         watcher.close();
         this.watchers.delete(folder);
       }
@@ -228,4 +268,4 @@ const watchTree: WatchTree = (root, options) =>
     : watchByFolder(root, options);
 
 export { watchTree, followsInto, toPosix };
-export type { TreeEvent, TreeWatch, TreeWatchOptions, WatchTree };
+export type { TreeEvent, TreeWatch, TreeWatchOptions, WatchFolder, WatchTree };

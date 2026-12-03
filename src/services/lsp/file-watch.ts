@@ -2,12 +2,15 @@
 //
 // Composer needs one more step. PHPantom rescans vendor when composer.json or composer.lock changes, but Composer writes those two before it fills vendor, and `composer install` and `dump-autoload` leave them alone.
 // So once vendor/composer has been quiet for a moment, composer.json is reported changed as well, and the rescan reads the finished vendor.
-import { existsSync } from 'node:fs';
+//
+// A folder moved or removed is reported by its path alone, and PHPantom only acts on files: so the files under the root are listed when the watch starts, a folder that goes away is reported as each listed file under it, and one that appears as each file in it.
+import { existsSync, lstatSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isRecord } from '../../utils/json.ts';
-import { walksInto } from '../locate/locate.ts';
+import { COMPOSER_JSON, walksInto } from '../locate/locate.ts';
+import { listFiles, takeUnder } from './known-files.ts';
 import {
   watchTree as nativeWatchTree,
   type TreeEvent,
@@ -29,7 +32,6 @@ const FILE_DELETED = 3;
 
 type FileChangeType = typeof FILE_CREATED | typeof FILE_CHANGED | typeof FILE_DELETED;
 
-const COMPOSER_JSON = 'composer.json';
 const COMPOSER_VENDOR_PREFIX = 'vendor/composer/';
 // Why these waits: a save or a checkout arrives as a burst of events; one notification covers the burst, and a long one is still sent every 2 s.
 const QUIET_MS = 200;
@@ -153,6 +155,24 @@ function placeOf(
   return 'file';
 }
 
+/** What is at a path now; a symlink is a file when it leads somewhere, and a path that cannot be read is missing. */
+function entryAt(path: string): 'file' | 'folder' | 'missing' {
+  let stats;
+  try {
+    // Why catch: throwIfNoEntry covers ENOENT only, and a path under what is now a file throws ENOTDIR.
+    stats = lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return 'missing';
+  }
+  if (stats === undefined) {
+    return 'missing';
+  }
+  if (stats.isDirectory()) {
+    return 'folder';
+  }
+  return !stats.isSymbolicLink() || existsSync(path) ? 'file' : 'missing';
+}
+
 class FileWatch {
   private readonly options: FileWatchOptions;
   private readonly registrations = new Map<string, FileWatcher[]>();
@@ -160,6 +180,10 @@ class FileWatch {
   private readonly pending = new Map<string, boolean>();
   private readonly composerFolders = new Map<string, boolean>();
   private tree: TreeWatch | null = null;
+  /** The files under the root whose deletion a watcher asks for, to report those under a folder that goes away. */
+  private readonly known = new Set<string>();
+  /** Counts the times the tree watch stopped, so a listing begun before a stop is dropped. */
+  private generation = 0;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private composerTimer: ReturnType<typeof setTimeout> | undefined;
   private firstPendingAt = 0;
@@ -178,8 +202,13 @@ class FileWatch {
       return;
     }
     this.registrations.set(id, watchers);
-    if (this.tree === null && this.watchers().length > 0) {
-      this.start();
+    if (this.tree === null) {
+      if (this.watchers().length > 0) {
+        this.start();
+      }
+    } else if (watchers.length > 0) {
+      // Why list again: the new watchers may ask for files the first listing left out.
+      this.list('', false);
     }
   }
 
@@ -203,11 +232,18 @@ class FileWatch {
   private start(): void {
     const { root, log } = this.options;
     const watchTree = this.options.watchTree ?? nativeWatchTree;
+    let tree: TreeWatch | null = null;
+    let failed = false;
     try {
-      this.tree = watchTree(root, {
+      tree = watchTree(root, {
         onError: (error) => {
           log(`PHPantom stopped hearing about file changes in ${root}: ${error.message}`);
-          this.stopTree();
+          // Why: a watch can fail before watchTree returns; then there is no tree yet to stop.
+          if (tree === null) {
+            failed = true;
+          } else if (this.tree === tree) {
+            this.stopTree();
+          }
         },
         onEvent: (event) => {
           this.guard(() => {
@@ -222,12 +258,21 @@ class FileWatch {
       log(
         `PHPantom will not hear about file changes in ${root}: ${error instanceof Error ? error.message : String(error)}`
       );
+      return;
     }
+    if (failed) {
+      tree.close();
+      return;
+    }
+    this.tree = tree;
+    this.list('', false);
   }
 
   private stopTree(): void {
     this.tree?.close();
     this.tree = null;
+    this.generation += 1;
+    this.known.clear();
     clearTimeout(this.flushTimer);
     clearTimeout(this.composerTimer);
     this.flushTimer = undefined;
@@ -271,7 +316,11 @@ class FileWatch {
       this.composerTimer.unref();
       return;
     }
-    if (place === 'skip' || !asksForAny(acceptedKinds(event.relative, this.watchers()))) {
+    // Why keep a rename no watcher matches: it may be a folder that appeared or went away.
+    if (
+      place === 'skip' ||
+      (event.type !== 'rename' && !asksForAny(acceptedKinds(event.relative, this.watchers())))
+    ) {
       return;
     }
     this.pending.set(
@@ -303,15 +352,83 @@ class FileWatch {
     this.composerFolders.clear();
     const watchers = this.watchers();
     const changes: FileEvent[] = [];
+    // Paths that went away and were no listed file: perhaps folders.
+    const gone = new Set<string>();
     for (const [relative, renamed] of this.pending) {
       const path = join(this.options.root, relative);
-      const type = classify(renamed, existsSync(path), acceptedKinds(relative, watchers));
+      const entry = entryAt(path);
+      if (entry === 'folder') {
+        if (renamed && this.walksInto(relative)) {
+          this.list(relative, true);
+        }
+        continue;
+      }
+      const accepted = acceptedKinds(relative, watchers);
+      if (entry === 'missing') {
+        if (!this.known.delete(relative)) {
+          gone.add(relative);
+        }
+      } else if (accepted.delete) {
+        this.known.add(relative);
+      }
+      const type = classify(renamed, entry === 'file', accepted);
       if (type !== null) {
         changes.push({ type, uri: pathToFileURL(path).href });
       }
     }
     this.pending.clear();
+    for (const relative of takeUnder(this.known, gone)) {
+      changes.push({
+        type: FILE_DELETED,
+        uri: pathToFileURL(join(this.options.root, relative)).href,
+      });
+    }
     this.send(changes);
+  }
+
+  /** Whether the file locator walks into the folder at `relative`, as it does into the folders above it. */
+  private walksInto(relative: string): boolean {
+    const slash = relative.lastIndexOf('/');
+    const parent = slash === -1 ? '' : relative.slice(0, slash);
+    return walksInto(relative.slice(slash + 1), this.hasComposer(parent));
+  }
+
+  /**
+   * Lists the files under `relative`: `report` sends them as created (a folder that appeared),
+   * otherwise they are only noted as known (the listing when the watch starts).
+   */
+  private list(relative: string, report: boolean): void {
+    const { generation } = this;
+    const { log, root } = this.options;
+    listFiles(root, relative, { stopped: () => generation !== this.generation })
+      .then(({ complete, files }) => {
+        this.guard(() => {
+          if (generation !== this.generation) {
+            return;
+          }
+          if (!complete && relative === '') {
+            log(
+              `PHPantom hears about file changes in only part of ${root}: past the first folders, a folder moved away is not reported file by file`
+            );
+          }
+          const watchers = this.watchers();
+          for (const file of files) {
+            if (report) {
+              // Why skip a known file: the Linux folder watch reports the files of a new folder itself.
+              if (!this.known.has(file)) {
+                this.onEvent({ relative: file, type: 'rename' });
+              }
+            } else if (acceptedKinds(file, watchers).delete) {
+              this.known.add(file);
+            }
+          }
+        });
+      })
+      .catch((error: unknown) => {
+        log(
+          `PHPantom file watch failed in ${root}: ${error instanceof Error ? error.message : String(error)}`
+        );
+      });
   }
 
   private composerSettled(): void {

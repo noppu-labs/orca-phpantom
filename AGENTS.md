@@ -47,6 +47,7 @@ src/
 │   │   ├── mirror.ts          # DocumentMirror: the worker's copy of a document, applies LSP changes
 │   │   ├── file-watch.ts      # FileWatch: sends PHPantom the file changes its registered watchers match; reports composer.json once vendor/composer settles
 │   │   ├── tree-watch.ts      # watchTree: one native recursive watch on macOS and Windows, a watch per followed folder elsewhere
+│   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them

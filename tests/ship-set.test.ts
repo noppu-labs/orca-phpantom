@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { assert, test } from 'orca/testing';
 
+import { CLIENT_INFO } from '../src/services/lsp/capabilities.ts';
+
 const MiB = 1024 * 1024;
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -230,8 +232,9 @@ test('the icon is a square PNG the plugin directory accepts', () => {
   assert.ok(sizeOf(icon) <= ICON.maxBytes, `${icon} is over ${ICON.maxBytes} bytes`);
 });
 
-test('orca-plugin.json and package.json carry the same version', () => {
+test('orca-plugin.json, package.json and the clientInfo sent to PHPantom carry the same version', () => {
   const { version } = json('orca-plugin.json');
   assert.equal(version, json('package.json').version);
+  assert.equal(version, CLIENT_INFO.version);
   assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u);
 });

@@ -1,6 +1,6 @@
 # Security assessment
 
-This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed for version 0.3.0. A change to the binary lookup, extraction, the `phpantom.*` requests, file location, file watching or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
+This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed as a whole for version 0.3.0; section 8 was added for 0.5.0. A change to the binary lookup, extraction, the `phpantom.*` requests, file location, file watching or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -81,6 +81,6 @@ What remains: whoever can merge to `main`, one maintainer today (see [GOVERNANCE
 
 Impact: low: a flood of events or watches slows the worker or uses up the system's file watches, and does not touch files. Likelihood: low.
 
-The worker watches only the Composer root of a PHPantom it started, so only local workspaces. PHPantom chooses the globs, but they only filter what the worker sends back: every path reported lies under that root, and the worker reads nothing but whether a path exists and whether a folder holds `composer.json`. Events in hidden folders, `node_modules`, and `vendor` and `storage` beside a `composer.json` are dropped, apart from the root's `vendor/composer`. On Linux the per-folder watch does not follow symlinked folders and stops at 10,000 folders per root; running out of system watches is logged, not thrown. Changes go to PHPantom at most once every 200 ms per burst, 1,000 to a notification, and the watch closes with the server.
+The worker watches only the Composer root of a PHPantom it started, so only local workspaces. PHPantom chooses the globs, but they only filter what the worker sends back: every path reported lies under that root. The worker lists folders and checks whether a path exists and is a folder, but reads no file's contents; the listing and, on Linux, the per-folder watch never follow a symlinked folder. Events in hidden folders, `node_modules`, and `vendor` and `storage` beside a `composer.json` are dropped, apart from the root's `vendor/composer`. The listing and, on Linux, the per-folder watch stop at 10,000 folders per root; running out of system watches is logged, not thrown. Changes go to PHPantom at most once every 200 ms per burst, 1,000 to a notification, and the watch closes with the server.
 
 What remains: on macOS and Windows the native recursive watch still receives events from `vendor` and `node_modules` before dropping them, so a large `npm install` costs the worker some work. Whether the native watch reports changes behind a symlinked folder depends on the platform.

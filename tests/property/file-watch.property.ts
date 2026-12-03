@@ -9,6 +9,7 @@ import {
   kindsOf,
   placeOf,
 } from '../../src/services/lsp/file-watch.ts';
+import { takeUnder } from '../../src/services/lsp/known-files.ts';
 import { fc } from './setup.ts';
 
 const kinds = fc.record({ change: fc.boolean(), create: fc.boolean(), delete: fc.boolean() });
@@ -62,5 +63,26 @@ test('placeOf never lets an event through from inside a hidden folder or node_mo
         }
       }
     )
+  );
+});
+
+const path = fc.array(fc.constantFrom('src', 'Y', 'Y2', 'A.php', 'B'), {
+  minLength: 1,
+  maxLength: 4,
+});
+
+test('takeUnder takes exactly the known paths with one of the folders above them', () => {
+  fc.assert(
+    fc.property(fc.array(path), fc.array(path), (knownPaths, folderPaths) => {
+      const known = new Set(knownPaths.map((segments) => segments.join('/')));
+      const folders = new Set(folderPaths.map((segments) => segments.join('/')));
+      const before = [...known];
+      const taken = new Set(takeUnder(known, folders));
+      for (const entry of before) {
+        const inside = [...folders].some((folder) => entry.startsWith(`${folder}/`));
+        assert.equal(taken.has(entry), inside, entry);
+        assert.equal(known.has(entry), !inside, entry);
+      }
+    })
   );
 });

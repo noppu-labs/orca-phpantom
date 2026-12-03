@@ -244,8 +244,9 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
   attached to PHPantom in only one of four tries, so hover and navigation in it may not work.
 - PHPStan and PHPCS results may not appear for a file opened while PHPantom is still starting. In
   our test that first open got none in 90 seconds; opening it again later showed them within 5 seconds.
-- PHPStan and PHPCS results stay as they were after you edit. The plugin doesn't tell PHPantom when
-  you save, and saving is what made PHPantom run them in a test outside Orca.
+- PHPStan and PHPCS results stay as they were after you edit. The plugin doesn't send PHPantom a
+  save notice (`didSave`), and that is what made PHPantom run them in a test outside Orca. A saved
+  file now reaches PHPantom as a file changed on disk; we haven't checked whether that runs them.
 - PHPantom documents that most `.phpantom.toml` changes apply within seconds, and that the PHP
   version and indexing strategy need a restart. We haven't checked this through the plugin, so if a
   change has no effect, run `PHPantom: Restart language servers`.

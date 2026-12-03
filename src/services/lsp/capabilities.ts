@@ -94,4 +94,7 @@ const CLIENT_CAPABILITIES = {
   },
 };
 
-export { CLIENT_CAPABILITIES };
+/** Sent in initialize; tests/ship-set.test.ts keeps its version at the manifest's. */
+const CLIENT_INFO = { name: 'orca-phpantom', version: '0.5.0' };
+
+export { CLIENT_CAPABILITIES, CLIENT_INFO };

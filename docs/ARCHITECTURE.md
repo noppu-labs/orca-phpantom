@@ -53,7 +53,9 @@ After `initialized`, PHPantom registers file watchers with `client/registerCapab
 
 Events inside folders the file locator skips are dropped: hidden folders, `node_modules`, the other generated folders, and `vendor` and `storage` beside a `composer.json`. The exception is the root's `vendor/composer`. PHPantom rescans vendor only when told that `composer.json` or `composer.lock` changed. Composer writes those two before it fills `vendor`, and `composer install` and `dump-autoload` do not touch them. So when `vendor/composer` has been quiet for 1 second, the worker reports `composer.json` as changed.
 
-On macOS and Windows one native recursive watch covers the root. Elsewhere each folder the rules follow gets its own watch, at most 10,000 per root; a new folder is watched as it appears, and the files already in it are reported. Hitting that limit, or running out of system watches (`ENOSPC`, `EMFILE`), is logged once and leaves the rest unwatched. An error on the root's watch is logged and stops watching that root. The watch closes when PHPantom unregisters its watchers, stops or exits.
+A folder that is moved, renamed or removed is reported by its own path alone, and PHPantom acts on changes to files only. So when the watch starts, the worker lists the files under the root whose deletion a watcher asks for (`src/services/lsp/known-files.ts`), in the folders the file locator walks, without following symlinks, and over at most 10,000 folders. A folder that goes away is reported as the deletion of each listed file under it, and a folder that appears as the creation of each file in it.
+
+On macOS and Windows one native recursive watch covers the root. Elsewhere each folder the rules follow gets its own watch, at most 10,000 per root; a new folder is watched as it appears, and the files already in it are reported. A folder removed and made again, as a `git checkout` can do, is watched again. A symlinked folder is never followed. Hitting that limit, or running out of system watches (`ENOSPC`, `EMFILE`), is logged once and leaves the rest unwatched. An error on the root's watch is logged and stops watching that root. The watch closes when PHPantom unregisters its watchers, stops or exits.
 
 ### Restart
 
@@ -123,7 +125,7 @@ With `allowDownload` on and no usable binary, the worker fetches `https://github
 - The cache folder: `~/Library/Caches/noppu-labs.phpantom` on macOS, `$XDG_CACHE_HOME/noppu-labs.phpantom` (or `~/.cache/noppu-labs.phpantom`) on Linux, `%LOCALAPPDATA%\noppu-labs.phpantom\cache` on Windows. It holds `1.1.0/<platform>-<arch>/` with the binary and its `verified` marker.
 - After a download only: `~/.config/phpantom_lsp/.phpantom.toml` (under `$XDG_CONFIG_HOME` if set, `%APPDATA%\phpantom_lsp\.phpantom.toml` on Windows), created only when no file is there.
 
-The worker writes nothing in workspaces. It watches each Composer root it runs PHPantom for, and reads nothing it watches but whether a path still exists and whether a folder holds `composer.json`. Edits reach disk through Orca's document session when the user saves.
+The worker writes nothing in workspaces. It watches each Composer root it runs PHPantom for. There it lists folders the file locator walks and checks whether a path exists and is a folder, but reads no file's contents. Edits reach disk through Orca's document session when the user saves.
 
 ### Logs
 

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 import { isRecord } from '../../utils/json.ts';
 import type { ServerState } from '../status.ts';
-import { CLIENT_CAPABILITIES } from './capabilities.ts';
+import { CLIENT_CAPABILITIES, CLIENT_INFO } from './capabilities.ts';
 import { FileWatch, parseWatchers } from './file-watch.ts';
 import { RpcConnection } from './jsonrpc.ts';
 import type { WatchTree } from './tree-watch.ts';
@@ -173,7 +173,7 @@ class PhpantomServer {
       const result = await Promise.race([
         rpc.request('initialize', {
           capabilities: CLIENT_CAPABILITIES,
-          clientInfo: { name: 'orca-phpantom', version: '0.3.2' },
+          clientInfo: CLIENT_INFO,
           processId: process.pid,
           rootUri,
           workspaceFolders: [

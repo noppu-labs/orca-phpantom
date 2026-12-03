@@ -297,7 +297,7 @@ test('client capabilities offer dynamic file watchers, with glob strings only', 
   });
 });
 
-test('watches the root once PHPantom registers file watchers, and sends what changes', async () => {
+test('watches the root once PHPantom registers file watchers, and sends nothing they did not ask for', async () => {
   const { tree, watchTree } = fakeTree();
   const { server, events } = fakeServer(
     { FAKE_WATCHERS: JSON.stringify([{ globPattern: '**/composer.json', kind: 2 }]) },

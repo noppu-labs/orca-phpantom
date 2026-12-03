@@ -11,9 +11,11 @@ Nothing to do. Behaviour you may notice:
 - **Files changed on disk** (0.5.0). The plugin now tells PHPantom when PHP files, `composer.json`,
   `composer.lock` or `.phpantom.toml` change outside the editor. A package you add with
   `composer require`, `install` or `update` is known once Composer finishes, without
-  `PHPantom: Restart language servers`. On Linux the plugin watches each folder of the project
-  except `vendor`, `node_modules`, `storage` and hidden ones, up to 10,000 per project, from the
-  same pool of file watches other apps use; if it runs out it says so in the plugin log.
+  `PHPantom: Restart language servers`. A folder you move or rename is reported as the files in it.
+  To do that the plugin lists the project's files when PHPantom starts. On Linux the plugin watches
+  each folder of the project except hidden ones, `node_modules`, and `vendor` and `storage` beside a
+  `composer.json`, up to 10,000 per project, from the same pool of file watches other apps use; if it
+  runs out it says so in the plugin log.
 
 ## From 0.3.x
 
