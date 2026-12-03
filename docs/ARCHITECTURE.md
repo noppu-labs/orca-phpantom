@@ -6,14 +6,14 @@ The file-by-file layout is in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
 
 ## Actors
 
-| Actor            | What it is                                                                                                         | What it can do to the others                                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| User             | The person editing PHP in Orca                                                                                     | Opens and edits files, sets the three settings, runs the two commands, clicks the status bar item                                              |
-| Orca host        | The Orca desktop app                                                                                               | Installs and starts the plugin, relays requests and events between editor frames and the worker, lists workspaces, opens tabs, saves documents |
-| Worker           | `src/main.ts` and what it wires: the router, the binary lookup, the PHPantom servers                               | Walks local workspaces and reads files, downloads PHPantom, starts and stops PHPantom processes, posts events to editor frames                 |
-| Editor frame     | One isolated frame per tab, loading `editor/pages/php.html` or `blade.html` and the Monaco bundle in `editor/dist` | Edits the tab's document through Orca's document session, sends `phpantom.*` requests to the worker                                            |
-| PHPantom process | `phpantom_lsp --stdio`, one per Composer root, run with the user's rights                                          | Reads the project, runs PHPStan, PHPCS, PHPMD or Mago when it finds them, answers LSP requests                                                 |
-| GitHub releases  | `github.com/PHPantom-dev/phpantom_lsp/releases`, used only when no PHPantom is installed and `allowDownload` is on | Supplies the PHPantom archive                                                                                                                  |
+| Actor            | What it is                                                                                                         | What it can do to the others                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User             | The person editing PHP in Orca                                                                                     | Opens and edits files, sets the three settings, runs the two commands, clicks the status bar item                                                                      |
+| Orca host        | The Orca desktop app                                                                                               | Installs and starts the plugin, relays requests and events between editor frames and the worker, lists workspaces, opens tabs, saves documents                         |
+| Worker           | `src/main.ts` and what it wires: the router, the binary lookup, the PHPantom servers                               | Walks local workspaces and reads files, watches each Composer root for changes, downloads PHPantom, starts and stops PHPantom processes, posts events to editor frames |
+| Editor frame     | One isolated frame per tab, loading `editor/pages/php.html` or `blade.html` and the Monaco bundle in `editor/dist` | Edits the tab's document through Orca's document session, sends `phpantom.*` requests to the worker                                                                    |
+| PHPantom process | `phpantom_lsp --stdio`, one per Composer root, run with the user's rights                                          | Reads the project, runs PHPStan, PHPCS, PHPMD or Mago when it finds them, answers LSP requests                                                                         |
+| GitHub releases  | `github.com/PHPantom-dev/phpantom_lsp/releases`, used only when no PHPantom is installed and `allowDownload` is on | Supplies the PHPantom archive                                                                                                                                          |
 
 ## Actions
 
@@ -39,13 +39,23 @@ Completion, hover, formatting and the other features go out as `phpantom.request
 
 Going to a definition in another file sends `phpantom.navigate`. The worker accepts only a `file:` URI that names an existing file inside a local workspace, remembers the target range for 30 seconds, and asks Orca to open the file. The new tab attaches as above and gets the range back as `reveal`. A tab already showing that file gets a `phpantom.reveal` event.
 
-Previews (peek, Cmd-hover) send `phpantom.peek` with up to 25 `file:` URIs. The worker reads them and returns at most 600 KiB of text, and the frame shows each file in a read-only model.
+Previews (peek, Cmd-hover) send `phpantom.peek` with up to 25 `file:` URIs. The worker reads only regular files and returns at most 600 KiB of text, checking each file's size before it reads it. The frame shows each file in a read-only model.
 
 Code lenses go out as `textDocument/codeLens` and `codeLens/resolve` requests, in PHP files only. The frame runs no command a lens names. A lens whose command is `editor.action.showReferences` or `editor.action.peekLocations` with a document, a position and a list of places becomes a link that runs the frame's own `phpantom.openLens` command: one place is opened as a definition is, through `phpantom.navigate`, and several are shown in the peek, with previews from `phpantom.peek`. Any other lens is shown as text. When Orca holds a lens request back, the frame keeps the lenses it has until the text changes.
 
 ### Idle release
 
 Each frame sends `phpantom.ping` every 20 seconds. Every 15 seconds the worker releases a document it has not heard from in 3 minutes, as a close would. If that check runs late (the computer slept), it releases nothing that round. A PHPantom with no documents left stops after 10 minutes.
+
+### Files changed on disk
+
+After `initialized`, PHPantom registers file watchers with `client/registerCapability`: `**/*.php`, `**/composer.json`, `**/composer.lock`, `**/.phpantom.toml`, and its YAML, XML, Twig, translation and stylesheet globs. A glob longer than the 65,536 characters Node's matcher accepts is left out, with one line in the plugin log. The worker then watches the Composer root (`src/services/lsp/file-watch.ts`, `src/services/lsp/tree-watch.ts`). It reports each change that matches a watcher, of a kind that watcher asks for, in one `workspace/didChangeWatchedFiles` per burst: 200 ms after the last event, at most 2 seconds after the first, and at most 1,000 changes per notification. A change type is decided when the notification is sent: a path that is gone is deleted, and a rename of a path that still exists, as an atomic save does, is created, or changed when the watcher asks only for changes.
+
+Events inside folders the file locator skips are dropped: hidden folders, `node_modules`, the other generated folders, and `vendor` and `storage` beside a `composer.json`. The exception is the root's `vendor/composer`. PHPantom rescans vendor only when told that `composer.json` or `composer.lock` changed. Composer writes those two before it fills `vendor`, and `composer install` and `dump-autoload` do not touch them. So when `vendor/composer` has been quiet for 1 second, the worker reports `composer.json` as changed.
+
+A folder that is moved, renamed or removed is reported by its own path alone, and PHPantom acts on changes to files only. So when the watch starts, the worker lists the files under the root whose deletion a watcher asks for (`src/services/lsp/known-files.ts`), in the folders the file locator walks, without following symlinks, and over at most 10,000 folders. A folder that goes away is reported as the deletion of each listed file under it, and a folder that appears as the creation of each file in it.
+
+On macOS and Windows one native recursive watch covers the root. Elsewhere each folder the rules follow gets its own watch, at most 10,000 per root; a new folder is watched as it appears, and the files already in it are reported. A folder removed and made again, as a `git checkout` can do, is watched again. A symlinked folder is never followed. Hitting that limit, or running out of system watches (`ENOSPC`, `EMFILE`), is logged once and leaves the rest unwatched. An error on the root's watch is logged and stops watching that root. The watch closes when PHPantom unregisters its watchers, stops or exits.
 
 ### Restart
 
@@ -104,7 +114,7 @@ Posts go through `src/services/outbox.ts`, which keeps them under Orca's 200 pos
 
 ### LSP over stdio
 
-The worker starts `phpantom_lsp --stdio` in the Composer root and speaks JSON-RPC 2.0 with `Content-Length` framing (`src/services/lsp/jsonrpc.ts`). It sends `initialize` with the capabilities in `src/services/lsp/capabilities.ts` (UTF-16 positions, pushed diagnostics, `applyEdit` off, code lenses with refresh, no `window.showDocument`) and waits up to 60 seconds for the answer. It answers `workspace/configuration` with `null` for each item, `workspace/applyEdit` with `applied: false`, and turns the refresh requests into `phpantom.refresh`. It reads `publishDiagnostics`, `$/progress` and error or warning `window/logMessage`. To stop a server it sends `shutdown` and `exit`, closes stdin, and kills the process if it is still there 2 seconds later.
+The worker starts `phpantom_lsp --stdio` in the Composer root and speaks JSON-RPC 2.0 with `Content-Length` framing (`src/services/lsp/jsonrpc.ts`). It sends `initialize` with the capabilities in `src/services/lsp/capabilities.ts` (UTF-16 positions, pushed diagnostics, `applyEdit` off, code lenses with refresh, no `window.showDocument`, file watchers registered dynamically with glob strings only) and waits up to 60 seconds for the answer. It answers `workspace/configuration` with `null` for each item, `workspace/applyEdit` with `applied: false`, `client/registerCapability` and `client/unregisterCapability` with `null` after starting or stopping the file watch ([Files changed on disk](#files-changed-on-disk)), and turns the refresh requests into `phpantom.refresh`. It sends `workspace/didChangeWatchedFiles`. It reads `publishDiagnostics`, `$/progress` and error or warning `window/logMessage`. To stop a server it sends `shutdown` and `exit`, closes stdin, and kills the process if it is still there 2 seconds later.
 
 ### The download
 
@@ -115,7 +125,7 @@ With `allowDownload` on and no usable binary, the worker fetches `https://github
 - The cache folder: `~/Library/Caches/noppu-labs.phpantom` on macOS, `$XDG_CACHE_HOME/noppu-labs.phpantom` (or `~/.cache/noppu-labs.phpantom`) on Linux, `%LOCALAPPDATA%\noppu-labs.phpantom\cache` on Windows. It holds `1.1.0/<platform>-<arch>/` with the binary and its `verified` marker.
 - After a download only: `~/.config/phpantom_lsp/.phpantom.toml` (under `$XDG_CONFIG_HOME` if set, `%APPDATA%\phpantom_lsp\.phpantom.toml` on Windows), created only when no file is there.
 
-The worker writes nothing in workspaces. Edits reach disk through Orca's document session when the user saves.
+The worker writes nothing in workspaces. It watches each Composer root it runs PHPantom for. There it lists folders the file locator walks and checks whether a path exists and is a folder, but reads no file's contents. Edits reach disk through Orca's document session when the user saves.
 
 ### Logs
 

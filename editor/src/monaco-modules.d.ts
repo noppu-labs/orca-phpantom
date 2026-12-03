@@ -12,3 +12,19 @@ declare module 'monaco-editor/languages/definitions/html/html' {
 declare module 'monaco-editor/platform/commands/common/commands' {
   const ICommandService: unknown;
 }
+// The id Monaco gives its label service, which names a URI wherever the editor shows one.
+declare module 'monaco-editor/platform/label/common/label' {
+  const ILabelService: { toString: () => string };
+}
+// The services of the standalone editor; `initialize` takes the ones that replace Monaco's own, and only before any service is used.
+declare module 'monaco-editor/editor/standalone/browser/standaloneServices' {
+  const StandaloneServices: {
+    initialize: (overrides: Record<string, unknown>) => unknown;
+    get: (service: unknown) => unknown;
+  };
+}
+// Monaco's own parent of a URI, as its references list computes it.
+declare module 'monaco-editor/base/common/resources' {
+  import type { Uri } from 'monaco-editor/editor';
+  const dirname: (resource: Uri) => Uri;
+}

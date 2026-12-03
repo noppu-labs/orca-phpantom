@@ -1,12 +1,26 @@
 # Upgrading
 
-Every version from 0.2.0 to 0.4.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
+Every version from 0.2.0 to 0.5.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
 has the same commands. The settings are the same too, except that 0.4.0 adds `codeLenses`. If you
 are more than one version behind, read each section from yours up.
 
+## From 0.4.x
+
+Nothing to do. Behaviour you may notice:
+
+- **Files changed on disk** (0.5.0). The plugin now tells PHPantom when PHP files, `composer.json`,
+  `composer.lock` or `.phpantom.toml` change outside the editor. A package you add with
+  `composer require`, `install` or `update` is known once Composer finishes, without
+  `PHPantom: Restart language servers`. A folder you move or rename is reported as the files in it.
+  To do that the plugin lists the project's files when PHPantom starts. On Linux the plugin watches
+  each folder of the project except hidden ones, `node_modules`, and `vendor` and `storage` beside a
+  `composer.json`, up to 10,000 per project, from the same pool of file watches other apps use; if it
+  runs out it says so in the plugin log.
+
 ## From 0.3.x
 
-Nothing to do. Behaviour you may notice, by the version that brought it:
+The changes under [From 0.4.x](#from-04x) apply to you too. Behaviour you may notice, by the version
+that brought it:
 
 - **Code lenses** (0.4.0). PHP files gain a line above each class and method that counts its
   references. In a Laravel project a controller action also names the routes that reach it, and a

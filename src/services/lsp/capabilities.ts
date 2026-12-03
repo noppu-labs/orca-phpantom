@@ -85,6 +85,8 @@ const CLIENT_CAPABILITIES = {
     // Why: PHPantom then sends a member's reference count from its cache, or a placeholder and a refresh once it is counted, instead of leaving each lens to a resolve request.
     codeLens: { refreshSupport: true },
     configuration: true,
+    // Why: PHPantom then registers the files it wants to hear about (composer.json and composer.lock, PHP files, its config), and the worker watches the project for them.
+    didChangeWatchedFiles: { dynamicRegistration: true, relativePatternSupport: false },
     inlayHint: { refreshSupport: true },
     semanticTokens: { refreshSupport: true },
     workspaceEdit: { documentChanges: true },
@@ -92,4 +94,7 @@ const CLIENT_CAPABILITIES = {
   },
 };
 
-export { CLIENT_CAPABILITIES };
+/** Sent in initialize; tests/ship-set.test.ts keeps its version at the manifest's. */
+const CLIENT_INFO = { name: 'orca-phpantom', version: '0.5.0' };
+
+export { CLIENT_CAPABILITIES, CLIENT_INFO };

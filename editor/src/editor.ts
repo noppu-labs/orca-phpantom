@@ -2,7 +2,7 @@
 // Monaco in Orca's frame, bound to the open file through Orca's document session, in Orca's theme and font.
 import type { Language } from '../../src/protocol.ts';
 import { modelView } from './model-view.ts';
-import { commandRunner, monaco, type CommandRunner } from './monaco.ts';
+import { commandRunner, monaco, nameModel, type CommandRunner } from './monaco.ts';
 import { showNote } from './notes.ts';
 import { bindDocument, flushWhenHidden } from './sync.ts';
 import { defineThemes, styleContainer, THEME_NAME, typographyOptions } from './theme.ts';
@@ -15,6 +15,8 @@ interface EditorContext {
   language: Language;
   /** Runs Monaco commands that take several arguments; see `commandRunner` in monaco.ts. */
   commandRunner: (accessor: unknown) => CommandRunner;
+  /** Shows the model under the name of the file it holds, a `file:` URI; `null` forgets it. */
+  nameModel: (file: string | null) => void;
 }
 
 const CONFLICT_NOTE =
@@ -117,7 +119,10 @@ async function startEditor(): Promise<EditorContext> {
     monaco.editor.setTheme(themeName());
   });
   editor.focus();
-  return { commandRunner, docId, editor, language, model, monaco };
+  const nameDocument = (file: string | null): void => {
+    nameModel(model.uri, file);
+  };
+  return { commandRunner, docId, editor, language, model, monaco, nameModel: nameDocument };
 }
 
 export { startEditor };

@@ -34,6 +34,7 @@ const SKIPPED_DIRECTORIES = new Set([
 ]);
 // Skipped only beside a composer.json: Composer's vendor folder and Laravel's storage. Published views
 // (resources/views/vendor) and lang/vendor hold files people edit.
+const COMPOSER_JSON = 'composer.json';
 const COMPOSER_SIBLING_SKIPPED = new Set(['vendor', 'storage']);
 const MAX_FILES_VISITED = 80_000;
 const BUDGET_MS = 3000;
@@ -353,7 +354,7 @@ async function locateInRoots(
     }
     // The cap counts directories read plus name-matching files seen, so it bounds directory I/O too.
     visited += 1;
-    const hasComposer = entries.some((entry) => entry.name === 'composer.json');
+    const hasComposer = entries.some((entry) => entry.name === COMPOSER_JSON);
     for (const entry of entries) {
       if (Date.now() > deadline || visited > (options.maxFiles ?? MAX_FILES_VISITED)) {
         break;
@@ -378,5 +379,5 @@ async function locateInRoots(
   return locateAlike(others, content, size, options.alikeBudgetMs ?? ALIKE_BUDGET_MS);
 }
 
-export { PHP_EXTENSIONS, sharedLines, locateFile };
+export { COMPOSER_JSON, PHP_EXTENSIONS, sharedLines, locateFile, walksInto };
 export type { Located, LocateInput };

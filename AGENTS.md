@@ -45,6 +45,9 @@ src/
 │   │   ├── jsonrpc.ts         # RpcConnection: Content-Length framing, requests, cancellation
 │   │   ├── capabilities.ts    # CLIENT_CAPABILITIES sent in initialize
 │   │   ├── mirror.ts          # DocumentMirror: the worker's copy of a document, applies LSP changes
+│   │   ├── file-watch.ts      # FileWatch: sends PHPantom the file changes its registered watchers match; reports composer.json once vendor/composer settles
+│   │   ├── tree-watch.ts      # watchTree: one native recursive watch on macOS and Windows, a watch per followed folder elsewhere
+│   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
@@ -76,6 +79,7 @@ editor/
 │   ├── split.ts               # chunkText and splitChanges under Orca's 64 KiB request limit
 │   ├── pacer.ts               # Pacer: this tab's share of Orca's 120 frame calls per 10 s
 │   ├── navigation.ts          # opening other files, read-only peek models
+│   ├── labels.ts              # Monaco's label service: lists the open document under its file's name, not its model's
 │   ├── lsp-convert.ts         # pure LSP <-> Monaco conversions
 │   ├── blade.ts               # the Blade Monarch grammar over Monaco's HTML grammar
 │   ├── theme.ts               # dark and light themes with the semantic token rules
