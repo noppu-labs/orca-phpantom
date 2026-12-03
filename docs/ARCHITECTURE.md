@@ -39,7 +39,7 @@ Completion, hover, formatting and the other features go out as `phpantom.request
 
 Going to a definition in another file sends `phpantom.navigate`. The worker accepts only a `file:` URI that names an existing file inside a local workspace, remembers the target range for 30 seconds, and asks Orca to open the file. The new tab attaches as above and gets the range back as `reveal`. A tab already showing that file gets a `phpantom.reveal` event.
 
-Previews (peek, Cmd-hover) send `phpantom.peek` with up to 25 `file:` URIs. The worker reads them and returns at most 600 KiB of text, and the frame shows each file in a read-only model.
+Previews (peek, Cmd-hover) send `phpantom.peek` with up to 25 `file:` URIs. The worker reads only regular files and returns at most 600 KiB of text, checking each file's size before it reads it. The frame shows each file in a read-only model.
 
 Code lenses go out as `textDocument/codeLens` and `codeLens/resolve` requests, in PHP files only. The frame runs no command a lens names. A lens whose command is `editor.action.showReferences` or `editor.action.peekLocations` with a document, a position and a list of places becomes a link that runs the frame's own `phpantom.openLens` command: one place is opened as a definition is, through `phpantom.navigate`, and several are shown in the peek, with previews from `phpantom.peek`. Any other lens is shown as text. When Orca holds a lens request back, the frame keeps the lenses it has until the text changes.
 

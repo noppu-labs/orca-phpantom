@@ -424,13 +424,22 @@ class Router {
       if (!isFileUri(uri)) {
         continue;
       }
+      const path = fileURLToPath(uri);
       let text: string;
       try {
-        text = await readFile(fileURLToPath(uri), 'utf8');
+        // Why stat first: the URIs come from the frame and from PHPantom's answers; a FIFO or a device would never finish reading, and a huge file is refused unread.
+        const info = await stat(path);
+        if (!info.isFile()) {
+          continue;
+        }
+        if (total + info.size > PEEK_MAX_BYTES) {
+          break;
+        }
+        text = await readFile(path, 'utf8');
       } catch {
         continue;
       }
-      // Why the JSON size: quotes and line breaks grow when the answer is encoded.
+      // Why the JSON size too: quotes and line breaks grow when the answer is encoded.
       const size = bytes(text);
       if (total + size > PEEK_MAX_BYTES) {
         break;

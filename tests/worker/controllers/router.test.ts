@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -863,6 +863,39 @@ test('peek reads files in order and counts the rest', async () => {
   assert.equal(peek.files.length, 25);
   assert.equal(peek.omitted, 5);
   assert.deepEqual(peek.files[3], { uri: uris[3], text: '<?php // 3\n' });
+});
+
+test('peek reads only regular files, and stops before a file past the limit without reading it', async () => {
+  const { worker, docs } = await setup({
+    files: {
+      'a/A.php': '<?php // ok\n',
+      'a/B.php': '<?php // b\n',
+      'a/Big.php': 'x'.repeat(700 * 1024),
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const folder = dirname(docs['a/A.php']);
+  const uris = [pathToFileURL(folder).href];
+  // Why a FIFO: reading one waits for a writer forever, so an unchecked read would hang this request.
+  if (process.platform !== 'win32') {
+    execFileSync('mkfifo', [join(folder, 'pipe.php')]);
+    uris.push(pathToFileURL(join(folder, 'pipe.php')).href);
+  }
+  uris.push(pathToFileURL(docs['a/B.php']).href, pathToFileURL(docs['a/Big.php']).href);
+  const peek = await worker.request('phpantom.peek', {
+    docId: 'd1',
+    session: status.session,
+    uris,
+  });
+  assert.deepEqual(peek.files, [
+    { uri: pathToFileURL(docs['a/B.php']).href, text: '<?php // b\n' },
+  ]);
+  assert.equal(peek.omitted, uris.length - 1);
 });
 
 test('truncates an oversized completion list', async () => {

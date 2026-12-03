@@ -51,7 +51,7 @@ Impact: medium. Likelihood: low.
 
 The file search walks only local workspaces and does not enter symlinked folders. A document attaches only to a file inside a local workspace, and its Composer root stays inside that workspace. `phpantom.navigate` refuses a URI that is not `file:`, that names no existing file, or that lies outside every local workspace, and it asks Orca to open a workspace-relative path.
 
-What remains: `navigate` does not resolve symlinks, so a link inside a workspace can lead to a file outside it. `phpantom.peek` reads any `file:` URI the frame sends (up to 25 files, 600 KiB) with no workspace check, so script running in a frame can read any file the user can.
+What remains: `navigate` does not resolve symlinks, so a link inside a workspace can lead to a file outside it. `phpantom.peek` reads any `file:` URI the frame sends with no workspace check, so script running in a frame can read any file the user can. Those URIs also come from PHPantom's answers: definition and reference locations, and the places a code lens links to. Peek reads only regular files, at most 25, and checks a file's size before reading it, stopping at 600 KiB in all, so a device, a FIFO or a huge file is never read.
 
 ### 5. The bundled Monaco and its DOMPurify advisories
 
@@ -65,7 +65,7 @@ What remains: a fix in Monaco or DOMPurify reaches users only after `npm run bui
 
 Impact: high. Likelihood: medium, since it depends on what the user opens.
 
-The plugin starts PHPantom for any PHP file in a local workspace, and PHPantom documents that it runs PHPStan, PHPCS, PHPMD and Mago from the project's `vendor/bin` or `PATH` when it finds them. Remote workspaces get no PHPantom.
+The plugin starts PHPantom for any PHP file in a local workspace, and PHPantom documents that it runs PHPStan, PHPCS, PHPMD, Mago, Pint, PHP CS Fixer and phpcbf from the project's `vendor/bin` or `PATH` when it finds them. Remote workspaces get no PHPantom.
 
 What remains: opening a file in a hostile repository runs that repository's tools with the user's rights. The README's static analysis section says which tools run and how to switch each one off in `.phpantom.toml`.
 
@@ -81,6 +81,6 @@ What remains: whoever can merge to `main`, one maintainer today (see [GOVERNANCE
 
 Impact: low: a flood of events or watches slows the worker or uses up the system's file watches, and does not touch files. Likelihood: low.
 
-The worker watches only the Composer root of a PHPantom it started, so only local workspaces. PHPantom chooses the globs, but they only filter what the worker sends back: every path reported lies under that root. The worker lists folders and checks whether a path exists and is a folder, but reads no file's contents; the listing and, on Linux, the per-folder watch never follow a symlinked folder. Events in hidden folders, `node_modules`, and `vendor` and `storage` beside a `composer.json` are dropped, apart from the root's `vendor/composer`. The listing and, on Linux, the per-folder watch stop at 10,000 folders per root; running out of system watches is logged, not thrown. Changes go to PHPantom at most once every 200 ms per burst, 1,000 to a notification, and the watch closes with the server.
+The worker watches only the root of a PHPantom it started, so only local workspaces: the nearest folder with a `composer.json` inside the workspace, else the workspace folder. PHPantom chooses the globs, but they only filter what the worker sends back: every path reported lies under that root. The worker lists folders and checks whether a path exists and is a folder, but reads no file's contents; the listing and, on Linux, the per-folder watch never follow a symlinked folder. Events in hidden folders, `node_modules`, and `vendor` and `storage` beside a `composer.json` are dropped. Events in the root's `vendor/composer` are not forwarded either; once they stop for 1 second, `composer.json` is reported as changed. The listing and, on Linux, the per-folder watch stop at 10,000 folders per root; running out of system watches is logged, not thrown. A burst of changes is sent after 200 ms without events, and at the latest every 2 seconds, 1,000 to a notification. The watch closes with the server.
 
-What remains: on macOS and Windows the native recursive watch still receives events from `vendor` and `node_modules` before dropping them, so a large `npm install` costs the worker some work. Whether the native watch reports changes behind a symlinked folder depends on the platform.
+What remains: the folder limit does not bound files, so a folder with very many files that appears at once, from a checkout or a copy, costs the worker a check of each file. On macOS and Windows the native recursive watch still receives events from `vendor` and `node_modules` before dropping them, so a large `npm install` costs the worker some work. Whether the native watch reports changes behind a symlinked folder depends on the platform.
