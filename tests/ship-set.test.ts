@@ -59,7 +59,7 @@ test('the plugin folder stays inside Orca install limits', () => {
 // 0.3.2 raised the tree from 6 MiB: 5.53 MiB tracked before it, 6.08 MiB with the Blade grammar and its helpers, 6.77 MiB with the listing images.
 // 0.3.3 raised images from 1 MiB: the 1600x1000 cover is 502 KiB and the icon 40 KiB, 1.05 MiB with the screenshots.
 // 0.5.0 raised the tree from 7.25 MiB: 7.21 MiB tracked before it, 7.26 MiB with file watching, its tests and docs.
-// 0.5.0 also raised the tree from 7.5 MiB and images from 1.25 MiB, for screenshots with code lenses: 7.29 MiB and 1.05 MiB before, 7.60 MiB and 1.36 MiB after.
+// 0.5.0 also raised the tree from 7.5 MiB and images from 1.25 MiB, for screenshots with code lenses: 7.29 MiB and 1.05 MiB before, 7.69 MiB and 1.45 MiB after.
 const KiB = 1024;
 const TRACKED_BUDGET_BYTES = 8 * MiB;
 const EDITOR_DIST_BUDGET_BYTES = 5 * MiB;

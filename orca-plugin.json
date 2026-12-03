@@ -21,7 +21,7 @@
     },
     {
       "path": "images/hover.png",
-      "alt": "Hover over a call to the available() scope, showing its description and its return type, Builder<Product>",
+      "alt": "Hover over a call to the available() scope, showing its description and its return type, Builder<Product>, below code lenses naming each route",
       "caption": "Hover on a model scope shows its description and what it returns"
     },
     {
