@@ -45,6 +45,8 @@ src/
 │   │   ├── jsonrpc.ts         # RpcConnection: Content-Length framing, requests, cancellation
 │   │   ├── capabilities.ts    # CLIENT_CAPABILITIES sent in initialize
 │   │   ├── mirror.ts          # DocumentMirror: the worker's copy of a document, applies LSP changes
+│   │   ├── file-watch.ts      # FileWatch: sends PHPantom the file changes its registered watchers match; reports composer.json once vendor/composer settles
+│   │   ├── tree-watch.ts      # watchTree: one native recursive watch on macOS and Windows, a watch per followed folder elsewhere
 │   │   └── rpc-error.ts       # RpcError
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them

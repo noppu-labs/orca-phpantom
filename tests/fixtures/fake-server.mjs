@@ -3,6 +3,7 @@
 // Hover answers `len=<text length>`; `fake/text` answers the whole text it holds; `fake/initialize` answers the initialize params it was sent; completion answers 5000 items of about 400 bytes each; references answer 6000 small locations (over Orca's object limit); formatting answers one 1.2 MB edit; semanticTokens/full answers 40,000 tokens (200,000 numbers).
 // FAKE_NULL_PARAMS=1: after `initialized`, sends publishDiagnostics, $/progress and window/logMessage with `params: null`.
 // FAKE_CAPABILITIES=<json>: initialize answers these capabilities instead of the usual ones.
+// FAKE_WATCHERS=<json>: after `initialized`, registers these file watchers (id `watch`), and logs each workspace/didChangeWatchedFiles as a warning.
 // FAKE_MODE=silent: never answers initialize. FAKE_MODE=stubborn: answers, then ignores shutdown, exit, stdin end.
 // Both ignore SIGTERM, so only SIGKILL removes them.
 import { Buffer } from 'node:buffer';
@@ -110,6 +111,22 @@ const handlers = new Map([
         ]) {
           send({ jsonrpc: '2.0', method, params: null });
         }
+      }
+      if (process.env.FAKE_WATCHERS !== undefined && process.env.FAKE_WATCHERS !== '') {
+        send({
+          jsonrpc: '2.0',
+          id: 9004,
+          method: 'client/registerCapability',
+          params: {
+            registrations: [
+              {
+                id: 'watch',
+                method: 'workspace/didChangeWatchedFiles',
+                registerOptions: { watchers: JSON.parse(process.env.FAKE_WATCHERS) },
+              },
+            ],
+          },
+        });
       }
       const items = Number(process.env.FAKE_CONFIG_ITEMS ?? 0);
       if (items > 0) {
@@ -250,6 +267,28 @@ const handlers = new Map([
         id,
         result: { resultId: 'r1', data: Array.from({ length: 200_000 }, (_, i) => i % 5) },
       });
+    },
+  ],
+  [
+    'workspace/didChangeWatchedFiles',
+    ({ params }) => {
+      send({
+        jsonrpc: '2.0',
+        method: 'window/logMessage',
+        params: { type: 2, message: `watched=${JSON.stringify(params.changes)}` },
+      });
+    },
+  ],
+  [
+    'fake/unwatch',
+    ({ id }) => {
+      send({
+        jsonrpc: '2.0',
+        id: 9005,
+        method: 'client/unregisterCapability',
+        params: { unregisterations: [{ id: 'watch', method: 'workspace/didChangeWatchedFiles' }] },
+      });
+      send({ jsonrpc: '2.0', id, result: null });
     },
   ],
   [

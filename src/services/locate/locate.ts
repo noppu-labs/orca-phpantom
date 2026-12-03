@@ -378,5 +378,5 @@ async function locateInRoots(
   return locateAlike(others, content, size, options.alikeBudgetMs ?? ALIKE_BUDGET_MS);
 }
 
-export { PHP_EXTENSIONS, sharedLines, locateFile };
+export { PHP_EXTENSIONS, sharedLines, locateFile, walksInto };
 export type { Located, LocateInput };

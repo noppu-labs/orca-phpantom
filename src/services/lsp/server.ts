@@ -5,7 +5,9 @@ import { pathToFileURL } from 'node:url';
 import { isRecord } from '../../utils/json.ts';
 import type { ServerState } from '../status.ts';
 import { CLIENT_CAPABILITIES } from './capabilities.ts';
+import { FileWatch, parseWatchers } from './file-watch.ts';
 import { RpcConnection } from './jsonrpc.ts';
+import type { WatchTree } from './tree-watch.ts';
 
 type RefreshKind = 'semanticTokens' | 'inlayHints' | 'codeLens' | 'diagnostics';
 
@@ -23,6 +25,8 @@ interface PhpantomServerOptions {
   events: ServerEvents;
   spawnImpl?: typeof spawn;
   initializeTimeoutMs?: number;
+  /** How the project folder is watched for the file watchers PHPantom registers. */
+  watchTree?: WatchTree;
 }
 
 // Why 60 s: the first index of a large project can take that long before `initialize` is answered.
@@ -31,6 +35,8 @@ const STDERR_LINES_KEPT = 8;
 const SHUTDOWN_WAIT_MS = 2000;
 const KILL_WAIT_MS = 2000;
 const CLOSE_WAIT_MS = 1000;
+
+const WATCHED_FILES = 'workspace/didChangeWatchedFiles';
 
 const REFRESH_KINDS: Record<string, RefreshKind> = {
   'workspace/codeLens/refresh': 'codeLens',
@@ -72,6 +78,7 @@ class PhpantomServer {
   private readonly openTokens = new Set<string>();
   private child: ChildProcess | null = null;
   private rpc: RpcConnection | null = null;
+  private fileWatch: FileWatch | null = null;
   private started = false;
   private finished = false;
   private stopping = false;
@@ -216,6 +223,7 @@ class PhpantomServer {
       return;
     }
     this.stopping = true;
+    this.closeFileWatch();
     if (this.alive) {
       await Promise.race([rpc.request('shutdown', null).catch(() => {}), delay(SHUTDOWN_WAIT_MS)]);
       rpc.notify('exit', null);
@@ -251,6 +259,7 @@ class PhpantomServer {
       return;
     }
     this.finished = true;
+    this.closeFileWatch();
     this.resolveExited();
     this.rpc?.close(reason);
     if (this.started && !this.stopping) {
@@ -268,6 +277,14 @@ class PhpantomServer {
       case 'workspace/applyEdit': {
         return { applied: false };
       }
+      case 'client/registerCapability': {
+        this.registerWatchers(params);
+        return null;
+      }
+      case 'client/unregisterCapability': {
+        this.unregisterWatchers(params);
+        return null;
+      }
       default: {
         const kind = REFRESH_KINDS[method];
         if (kind) {
@@ -276,6 +293,49 @@ class PhpantomServer {
         return null;
       }
     }
+  }
+
+  /** Starts watching the project for the `workspace/didChangeWatchedFiles` registrations among `params`. */
+  private registerWatchers(params: unknown): void {
+    const registrations = isRecord(params) ? params.registrations : undefined;
+    if (!Array.isArray(registrations) || this.finished || this.stopping) {
+      return;
+    }
+    for (const registration of registrations) {
+      if (
+        isRecord(registration) &&
+        registration.method === WATCHED_FILES &&
+        typeof registration.id === 'string'
+      ) {
+        this.fileWatch ??= new FileWatch({
+          log: this.options.events.log,
+          root: this.options.root,
+          send: (changes) => {
+            this.notify(WATCHED_FILES, { changes });
+          },
+          watchTree: this.options.watchTree,
+        });
+        this.fileWatch.register(registration.id, parseWatchers(registration.registerOptions));
+      }
+    }
+  }
+
+  private unregisterWatchers(params: unknown): void {
+    // Why both spellings: LSP 3 names the field `unregisterations`, and a server may fix the typo.
+    const list = isRecord(params) ? (params.unregisterations ?? params.unregistrations) : undefined;
+    if (!Array.isArray(list)) {
+      return;
+    }
+    for (const unregistration of list) {
+      if (isRecord(unregistration) && typeof unregistration.id === 'string') {
+        this.fileWatch?.unregister(unregistration.id);
+      }
+    }
+  }
+
+  private closeFileWatch(): void {
+    this.fileWatch?.close();
+    this.fileWatch = null;
   }
 
   private onNotification(method: string, params: unknown): void {

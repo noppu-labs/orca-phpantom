@@ -1,6 +1,6 @@
 # Security assessment
 
-This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed for version 0.3.0. A change to the binary lookup, extraction, the `phpantom.*` requests, file location or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
+This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed for version 0.3.0. A change to the binary lookup, extraction, the `phpantom.*` requests, file location, file watching or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -76,3 +76,11 @@ Impact: high. Likelihood: low.
 The plugin has no runtime dependencies. CI installs from the committed lockfile with install scripts off, and every GitHub Action is pinned to a commit. `editor/dist` is generated from `editor/src` by `scripts/build-editor.ts`; Orca installs plugins from the repository and runs no build, so it is committed, and CI rebuilds it on every pull request and fails on any difference. The same holds for `syntaxes/tm-grammars`, the TextMate grammars `scripts/build-syntaxes.ts` copies from the `tm-grammars` package. A grammar is data: Orca checks it against its own schema, compiles it in a worker it can stop, and gives it no access to the plugin's worker or to files, so a bad grammar can miscolour or stall the colouring of a Blade file in Orca's own editor and nothing more. `tests/ship-set.test.ts` fails on any file Orca's indexer would refuse. `release.yml` tags only a commit on `main` whose `orca-plugin.json` and `package.json` versions match, and publishes the `git archive` tarball with a build provenance attestation, `release-entry.json` and checksums. [SECURITY.md](../SECURITY.md#verifying-releases) shows how to verify a release.
 
 What remains: whoever can merge to `main`, one maintainer today (see [GOVERNANCE.md](GOVERNANCE.md)), controls the release. The rulesets that `release.yml` expects belong in the repository settings, and as the organization's only admin the maintainer can bypass them. An install straight from the repository has no attestation of its own; the check is to compare Orca's content hash with `release-entry.json`.
+
+### 8. Watching the project for PHPantom
+
+Impact: low: a flood of events or watches slows the worker or uses up the system's file watches, and does not touch files. Likelihood: low.
+
+The worker watches only the Composer root of a PHPantom it started, so only local workspaces. PHPantom chooses the globs, but they only filter what the worker sends back: every path reported lies under that root, and the worker reads nothing but whether a path exists and whether a folder holds `composer.json`. Events in hidden folders, `node_modules`, and `vendor` and `storage` beside a `composer.json` are dropped, apart from the root's `vendor/composer`. On Linux the per-folder watch does not follow symlinked folders and stops at 10,000 folders per root; running out of system watches is logged, not thrown. Changes go to PHPantom at most once every 200 ms per burst, 1,000 to a notification, and the watch closes with the server.
+
+What remains: on macOS and Windows the native recursive watch still receives events from `vendor` and `node_modules` before dropping them, so a large `npm install` costs the worker some work. Whether the native watch reports changes behind a symlinked folder depends on the platform.

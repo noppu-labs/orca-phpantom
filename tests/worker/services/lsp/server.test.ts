@@ -10,6 +10,7 @@ import {
   type RefreshKind,
   type ServerEvents,
 } from '../../../../src/services/lsp/server.ts';
+import type { TreeEvent, WatchTree } from '../../../../src/services/lsp/tree-watch.ts';
 import type { ServerState } from '../../../../src/services/status.ts';
 
 const FAKE = fileURLToPath(new URL('../../../fixtures/fake-server.mjs', import.meta.url));
@@ -22,7 +23,22 @@ interface Recorded {
   exits: string[];
 }
 
-function fakeServer(env: Record<string, string> = {}) {
+/** A tree watch the test drives: `emit` reports an event, `closed` counts closes. */
+function fakeTree() {
+  const tree = { roots: [] as string[], closed: 0, emit: (_event: TreeEvent) => {} };
+  const watchTree: WatchTree = (root, options) => {
+    tree.roots.push(root);
+    tree.emit = options.onEvent;
+    return {
+      close: () => {
+        tree.closed++;
+      },
+    };
+  };
+  return { tree, watchTree };
+}
+
+function fakeServer(env: Record<string, string> = {}, watchTree?: WatchTree) {
   const events: Recorded = { diagnostics: [], progress: [], refresh: [], logs: [], exits: [] };
   const hooks: ServerEvents = {
     diagnostics: (uri, diagnostics) => {
@@ -56,6 +72,7 @@ function fakeServer(env: Record<string, string> = {}) {
     events: hooks,
     spawnImpl,
     initializeTimeoutMs: 5000,
+    watchTree,
   });
   return { server, events, children };
 }
@@ -271,4 +288,79 @@ test('client capabilities never ask for pull diagnostics', () => {
     (CLIENT_CAPABILITIES.textDocument.semanticTokens as any).tokenModifiers.length,
     7
   );
+});
+
+test('client capabilities offer dynamic file watchers, with glob strings only', () => {
+  assert.deepEqual((CLIENT_CAPABILITIES.workspace as any).didChangeWatchedFiles, {
+    dynamicRegistration: true,
+    relativePatternSupport: false,
+  });
+});
+
+test('watches the root once PHPantom registers file watchers, and sends what changes', async () => {
+  const { tree, watchTree } = fakeTree();
+  const { server, events } = fakeServer(
+    { FAKE_WATCHERS: JSON.stringify([{ globPattern: '**/composer.json', kind: 2 }]) },
+    watchTree
+  );
+  await server.start();
+  await until(() => tree.roots.length > 0);
+  assert.deepEqual(tree.roots, [process.cwd()]);
+  // This repository has no composer.json, so its change reads as a deletion, which kind 2 does not ask for; package.json matches no watcher.
+  tree.emit({ relative: 'composer.json', type: 'change' });
+  tree.emit({ relative: 'package.json', type: 'change' });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual(
+    events.logs.filter((line) => line.startsWith('watched=')),
+    []
+  );
+  await server.stop();
+  assert.equal(tree.closed, 1);
+});
+
+test('sends a matching change to PHPantom as workspace/didChangeWatchedFiles', async () => {
+  const { tree, watchTree } = fakeTree();
+  const { server, events } = fakeServer(
+    { FAKE_WATCHERS: JSON.stringify([{ globPattern: '**/package.json' }]) },
+    watchTree
+  );
+  await server.start();
+  await until(() => tree.roots.length > 0);
+  tree.emit({ relative: 'package.json', type: 'change' });
+  await until(() => events.logs.some((line) => line.startsWith('watched=')));
+  const line = events.logs.find((entry) => entry.startsWith('watched=')) ?? '';
+  const changes = JSON.parse(line.slice('watched='.length)) as { uri: string; type: number }[];
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].type, 2);
+  assert.match(changes[0].uri, /^file:\/\/.*\/package\.json$/u);
+  await server.stop();
+});
+
+test('stops watching when PHPantom unregisters its watchers, and when it exits', async () => {
+  const { tree, watchTree } = fakeTree();
+  const { server, events } = fakeServer(
+    { FAKE_WATCHERS: JSON.stringify([{ globPattern: '**/*.php' }]) },
+    watchTree
+  );
+  await server.start();
+  await until(() => tree.roots.length > 0);
+  await server.request('fake/unwatch', {});
+  await until(() => tree.closed === 1);
+  server.notify('textDocument/didOpen', open('<?php CRASH'));
+  await until(() => events.exits.length > 0);
+  assert.equal(tree.closed, 1);
+  await server.stop();
+});
+
+test('a crash closes the watch', async () => {
+  const { tree, watchTree } = fakeTree();
+  const { server, events } = fakeServer(
+    { FAKE_WATCHERS: JSON.stringify([{ globPattern: '**/*.php' }]) },
+    watchTree
+  );
+  await server.start();
+  await until(() => tree.roots.length > 0);
+  server.notify('textDocument/didOpen', open('<?php CRASH'));
+  await until(() => events.exits.length > 0);
+  assert.equal(tree.closed, 1);
 });

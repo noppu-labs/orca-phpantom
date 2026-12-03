@@ -18,6 +18,8 @@ behaviour, and adds:
 - quick fixes, code actions, formatting, rename within the file, colouring and an outline
 - code lenses above classes and methods: how many references each has, and links to a class's
   tests and to the method a method overrides (the `codeLenses` setting turns them off)
+- packages you add with `composer require`, `install` or `update` are known as soon as Composer
+  finishes, with no restart
 
 ![Completion after $product-> in a Laravel controller, listing the Product model's properties with their types](images/completion.png)
 
