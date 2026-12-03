@@ -16,7 +16,7 @@
   "screenshots": [
     {
       "path": "images/completion.png",
-      "alt": "Completion list after $product-> in a Laravel controller, listing the Product model's properties with their types",
+      "alt": "Completion after $product-> in a Laravel controller listing the model's typed properties, with code lenses naming each action's route",
       "caption": "Completion knows an Eloquent model's properties and their types"
     },
     {
@@ -30,8 +30,13 @@
       "caption": "Peek a model's method without leaving the Blade template"
     },
     {
+      "path": "images/code-lenses.png",
+      "alt": "Code lenses above a Product model: 16 references and links to its factory, policy and migration, and reference counts above each member",
+      "caption": "Code lenses count references and link a model to its factory, policy and migration"
+    },
+    {
       "path": "images/diagnostics.png",
-      "alt": "A PHP class with a misspelled method and an unknown class underlined, and parameter names shown as inlay hints",
+      "alt": "A PHP class with a misspelled method and an unknown class underlined, parameter names shown as inlay hints, and reference counts as code lenses",
       "caption": "Mistakes are underlined as you type, and inlay hints name the parameters"
     }
   ],

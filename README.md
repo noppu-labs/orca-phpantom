@@ -21,7 +21,7 @@ behaviour, and adds:
 - packages you add with `composer require`, `install` or `update` are known as soon as Composer
   finishes, with no restart
 
-![Completion after $product-> in a Laravel controller, listing the Product model's properties with their types](images/completion.png)
+![Completion after $product-> in a Laravel controller, listing the Product model's properties with their types, under code lenses naming each action's route](images/completion.png)
 
 ## Install
 
