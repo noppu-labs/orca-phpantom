@@ -150,23 +150,15 @@ test('a twig document matches only a .twig name', async () => {
     'templates/card.html': text,
     'src/card.php': text,
   });
+  const expected = [
+    ['twig', 'templates/card.html.twig'],
+    ['php', 'src/card.php'],
+  ] as const;
   try {
-    assert.deepEqual(
-      await locateFile({ tiers: [[a]], candidates: [], language: 'twig', content: text }),
-      {
-        status: 'found',
-        path: join(a, 'templates/card.html.twig'),
-        root: a,
-      }
-    );
-    assert.deepEqual(
-      await locateFile({ tiers: [[a]], candidates: [], language: 'php', content: text }),
-      {
-        status: 'found',
-        path: join(a, 'src/card.php'),
-        root: a,
-      }
-    );
+    for (const [language, file] of expected) {
+      const found = await locateFile({ tiers: [[a]], candidates: [], language, content: text });
+      assert.deepEqual(found, { status: 'found', path: join(a, file), root: a }, language);
+    }
   } finally {
     await cleanup();
   }
