@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 
 import { assert, test } from 'orca/testing';
 
-import { PHP_EXTENSIONS, locateFile, sharedLines } from '../../../../src/services/locate/locate.ts';
+import { PHP_EXTENSIONS } from '../../../../src/constants/languages.ts';
+import { locateFile, sharedLines } from '../../../../src/services/locate/locate.ts';
 
 const made: string[] = [];
 
@@ -136,6 +137,51 @@ test('blade and php documents never match each other', async () => {
         path: join(a, 'welcome.php'),
         root: a,
       }
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a twig document matches only a .twig name', async () => {
+  const text = '<p>{{ sender }}</p>\n';
+  const a = await tree({
+    'templates/card.html.twig': text,
+    'templates/card.html': text,
+    'src/card.php': text,
+  });
+  try {
+    assert.deepEqual(
+      await locateFile({ tiers: [[a]], candidates: [], language: 'twig', content: text }),
+      {
+        status: 'found',
+        path: join(a, 'templates/card.html.twig'),
+        root: a,
+      }
+    );
+    assert.deepEqual(
+      await locateFile({ tiers: [[a]], candidates: [], language: 'php', content: text }),
+      {
+        status: 'found',
+        path: join(a, 'src/card.php'),
+        root: a,
+      }
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+test('the same template in a module and a theme is ambiguous', async () => {
+  const text = '<p>{{ greeting }}</p>\n';
+  const a = await tree({
+    'web/modules/custom/acme/templates/acme-greeting.html.twig': text,
+    'web/themes/custom/acme_theme/templates/acme-greeting.html.twig': text,
+  });
+  try {
+    assert.deepEqual(
+      await locateFile({ tiers: [[a]], candidates: [], language: 'twig', content: text }),
+      { status: 'ambiguous' }
     );
   } finally {
     await cleanup();

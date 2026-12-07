@@ -147,6 +147,14 @@ test('acceptedKinds unites the kinds of every matching watcher', () => {
   );
 });
 
+// PHPantom 1.1.0 registers this glob for templates; a Twig file edited outside the tab reaches it through FileWatch.
+test('the template watcher PHPantom registers matches Twig files and not PHP', () => {
+  const watchers = [{ glob: '**/*.{twig,html,htm}', kinds: ALL }];
+  assert.deepEqual(acceptedKinds('templates/demo/index.html.twig', watchers), ALL);
+  assert.deepEqual(acceptedKinds('web/themes/x/page.twig', watchers), ALL);
+  assert.deepEqual(acceptedKinds('src/Twig/AppExtension.php', watchers), NONE);
+});
+
 test('classify reads a rename of a file that is there as created, or as changed when only that is asked for', () => {
   assert.equal(classify(true, true, ALL), FILE_CREATED);
   assert.equal(classify(true, true, CHANGE), FILE_CHANGED);

@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, assert, test } from 'orca/testing';
 
 import { Router, type RouterHost } from '../../../src/controllers/router.ts';
-import type { LspRange } from '../../../src/protocol.ts';
+import type { Language, LspRange } from '../../../src/protocol.ts';
 import type { Resolution } from '../../../src/services/binary/resolve.ts';
 import type { WorkspaceRow } from '../../../src/services/locate/workspaces.ts';
 import { PhpantomServer, type ServerEvents } from '../../../src/services/lsp/server.ts';
@@ -160,7 +160,7 @@ async function openWhole(
   worker: Worker,
   input: {
     docId: string;
-    language: 'php' | 'blade';
+    language: Language;
     workspaceId: string | null;
     text: string;
     resync?: true;
@@ -1080,15 +1080,16 @@ test('a resolver failure answers error and shows it in the status bar', async ()
   assert.match(statuses.at(-1)!.tooltip, /no phpantom_lsp here/u);
 });
 
-test('documents of one composer root share one server, and Blade opens as blade', async () => {
+test('documents of one composer root share one server, and Blade and Twig open as blade and twig', async () => {
   const { worker, started } = await setup({
     files: {
       'a/A.php': '<?php // a\n',
       'a/B.php': '<?php // b\n',
       'a/v.blade.php': '<p>{{ $x }}</p>\n',
+      'a/templates/card.html.twig': '<p>{{ sender }}</p>\n',
     },
   });
-  const [one, two, three] = await Promise.all([
+  const [one, two, three, four] = await Promise.all([
     openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text: '<?php // a\n' }),
     openWhole(worker, { docId: 'd2', language: 'php', workspaceId: 'ws-a', text: '<?php // b\n' }),
     openWhole(worker, {
@@ -1097,8 +1098,17 @@ test('documents of one composer root share one server, and Blade opens as blade'
       workspaceId: 'ws-a',
       text: '<p>{{ $x }}</p>\n',
     }),
+    openWhole(worker, {
+      docId: 'd4',
+      language: 'twig',
+      workspaceId: 'ws-a',
+      text: '<p>{{ sender }}</p>\n',
+    }),
   ]);
-  assert.deepEqual([one.state, two.state, three.state], ['ready', 'ready', 'ready']);
+  assert.deepEqual(
+    [one.state, two.state, three.state, four.state],
+    ['ready', 'ready', 'ready', 'ready']
+  );
   assert.equal(started.length, 1);
   const opens = started[0].server.notified
     .filter((n) => n.method === 'textDocument/didOpen')
@@ -1107,6 +1117,7 @@ test('documents of one composer root share one server, and Blade opens as blade'
     [one.uri, 'php'],
     [two.uri, 'php'],
     [three.uri, 'blade'],
+    [four.uri, 'twig'],
   ];
   // The default sort's order: each pair compared as its string, by UTF-16 code units.
   const byText = (left: string[], right: string[]): number => {
