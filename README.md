@@ -249,6 +249,10 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
   formatting or rename, so the editor does not show them.
 - In Twig, unknown routes and filters are reported only once `vendor/` is installed.
 - In a Composer project that doesn't use Twig, a `.twig` file gets colouring only.
+- In a folder with no `composer.json`, a `.twig` file starts PHPantom for the whole folder, as a
+  `.php` file does there, and downloads PHPantom first if none is installed and `allowDownload` is
+  on. With PHPantom 1.1.0, template names and blocks still complete and lead to their definitions
+  there, but no errors or warnings are shown.
 - A template named `.html` or `.htm` is not opened by this plugin.
 - Workspace symbol search is not shown.
 - Code lenses are off in Blade files, where PHPantom 1.1.0 puts a stray one such as `0 references`
@@ -282,6 +286,12 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
 - A tab whose file the plugin can't identify gets highlighting only and tries again after you save.
   Two files with the same text can't be told apart, such as a Drupal template copied unchanged into
   a theme, until one of them is edited and saved.
+- A template from `vendor/` that you open other than by go to definition can attach to the
+  project's edited copy of it, such as a Symfony bundle template overridden under
+  `templates/bundles/` or a Laravel view published to `resources/views/vendor/`. The plugin doesn't
+  look in `vendor/` for the file and takes the copy, which shares most of its lines, for the
+  template with a few unsaved edits. Hover, completion and errors in that tab then come from the
+  copy.
 - A `vendor/` tab opened by go to definition gets highlighting only when you switch back to it
   with unsaved edits, or after Orca restarted the plugin.
 - Undo history and the cursor position reset when you switch back to a tab; unsaved text is kept.
