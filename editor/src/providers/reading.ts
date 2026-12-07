@@ -5,9 +5,11 @@ import { isRecord, isTruthy } from '../../../src/utils/json.ts';
 import type { LspBridge, RequestKind } from '../bridge.ts';
 import type { EditorContext } from '../editor.ts';
 import {
+  asksFor,
   completionDetails,
   completionItems,
   completionKindName,
+  completionTriggers,
   fromLspRange,
   inlayHintsWanted,
   isHover,
@@ -150,8 +152,9 @@ function registerReadingProviders(
               return { ...suggestion, ...completionDetails(resolved) };
             }
           : undefined,
-        triggerCharacters: listOrUndefined(
-          capability(capabilities, 'completionProvider', 'triggerCharacters')
+        triggerCharacters: completionTriggers(
+          language,
+          listOrUndefined(capability(capabilities, 'completionProvider', 'triggerCharacters'))
         ),
       })
     );
@@ -173,7 +176,7 @@ function registerReadingProviders(
       })
     );
   }
-  if (isTruthy(capabilities.signatureHelpProvider)) {
+  if (asksFor(language, 'signatureHelp') && isTruthy(capabilities.signatureHelpProvider)) {
     registered.push(
       monaco.languages.registerSignatureHelpProvider(language, {
         async provideSignatureHelp(textModel, position, token, context) {
@@ -230,6 +233,7 @@ function registerReadingProviders(
   // --- semantic colouring ---
   const legend = capability(capabilities, 'semanticTokensProvider', 'legend');
   if (
+    asksFor(language, 'semanticTokens') &&
     isSemanticTokensLegend(legend) &&
     isTruthy(capability(capabilities, 'semanticTokensProvider', 'full'))
   ) {
@@ -285,7 +289,7 @@ function registerReadingProviders(
   }
 
   // --- the outline ---
-  if (isTruthy(capabilities.documentSymbolProvider)) {
+  if (asksFor(language, 'documentSymbols') && isTruthy(capabilities.documentSymbolProvider)) {
     registered.push(
       monaco.languages.registerDocumentSymbolProvider(language, {
         displayName: SERVER_NAME,

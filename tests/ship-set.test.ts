@@ -42,7 +42,7 @@ interface Manifest {
   cover?: ListingImage;
   screenshots?: ListingImage[];
   contributes?: {
-    customEditors: { entry: string }[];
+    customEditors: { entry: string; extensions: string[]; id: string }[];
     syntaxes: { configuration?: string; path: string }[];
   };
 }
@@ -60,8 +60,9 @@ test('the plugin folder stays inside Orca install limits', () => {
 // 0.3.3 raised images from 1 MiB: the 1600x1000 cover is 502 KiB and the icon 40 KiB, 1.05 MiB with the screenshots.
 // 0.5.0 raised the tree from 7.25 MiB: 7.21 MiB tracked before it, 7.26 MiB with file watching, its tests and docs.
 // 0.5.0 also raised the tree from 7.5 MiB and images from 1.25 MiB, for screenshots with code lenses and a sixth of a lens's references: 7.29 MiB and 1.05 MiB before, 7.92 MiB and 1.67 MiB after.
+// 0.6.0 raised the tree from 8 MiB, for the README's Twig screenshot in docs/images/: 7.95 MiB tracked before it, 8.20 MiB after.
 const KiB = 1024;
-const TRACKED_BUDGET_BYTES = 8 * MiB;
+const TRACKED_BUDGET_BYTES = 8.25 * MiB;
 const EDITOR_DIST_BUDGET_BYTES = 5 * MiB;
 const SYNTAXES_BUDGET_BYTES = 768 * KiB;
 const IMAGES_BUDGET_BYTES = 1.75 * MiB;
@@ -198,6 +199,27 @@ test('every path the manifest names exists', () => {
     assert.ok(existsSync(root + path), `${path} is missing`);
     assert.ok(paths.includes(path), `${path} is not tracked`);
   }
+});
+
+test('each custom editor has a page that sets its id as the language, and the pages differ in nothing else', () => {
+  const editors = json('orca-plugin.json').contributes?.customEditors ?? [];
+  assert.equal(editors.length, 3);
+  assert.deepEqual(new Set(editors.map((editor) => editor.id)), new Set(['blade', 'php', 'twig']));
+  const blank = (id: string, html: string): string =>
+    html.replace(
+      `window.__PHPANTOM_LANGUAGE__ = '${id}'`,
+      'window.__PHPANTOM_LANGUAGE__ = LANGUAGE'
+    );
+  const pages = editors.map((editor) => {
+    const html = read(editor.entry);
+    assert.ok(
+      html.includes(`window.__PHPANTOM_LANGUAGE__ = '${editor.id}'`),
+      `${editor.entry} does not set ${editor.id}`
+    );
+    return blank(editor.id, html);
+  });
+  assert.equal(new Set(pages).size, 1, 'the pages differ beyond the language they set');
+  assert.deepEqual(editors.find((editor) => editor.id === 'twig')?.extensions, ['.twig']);
 });
 
 test('editor entries and the files they load stay under 10 MiB, transpiled sources under 1 MiB', () => {

@@ -1,19 +1,19 @@
 # Architecture
 
-orca-phpantom is an Orca plugin that runs as a trusted worker. It opens no listening socket. Orca starts its worker and loads its editor page in each PHP or Blade tab, and the worker starts one `phpantom_lsp` child per Composer root and talks to it over stdio. This page covers the actors, what each of them does, and every interface the plugin exposes. [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) covers what can go wrong.
+orca-phpantom is an Orca plugin that runs as a trusted worker. It opens no listening socket. Orca starts its worker and loads its editor page in each PHP, Blade or Twig tab, and the worker starts one `phpantom_lsp` child per Composer root and talks to it over stdio. This page covers the actors, what each of them does, and every interface the plugin exposes. [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) covers what can go wrong.
 
 The file-by-file layout is in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
 
 ## Actors
 
-| Actor            | What it is                                                                                                         | What it can do to the others                                                                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| User             | The person editing PHP in Orca                                                                                     | Opens and edits files, sets the three settings, runs the two commands, clicks the status bar item                                                                      |
-| Orca host        | The Orca desktop app                                                                                               | Installs and starts the plugin, relays requests and events between editor frames and the worker, lists workspaces, opens tabs, saves documents                         |
-| Worker           | `src/main.ts` and what it wires: the router, the binary lookup, the PHPantom servers                               | Walks local workspaces and reads files, watches each Composer root for changes, downloads PHPantom, starts and stops PHPantom processes, posts events to editor frames |
-| Editor frame     | One isolated frame per tab, loading `editor/pages/php.html` or `blade.html` and the Monaco bundle in `editor/dist` | Edits the tab's document through Orca's document session, sends `phpantom.*` requests to the worker                                                                    |
-| PHPantom process | `phpantom_lsp --stdio`, one per Composer root, run with the user's rights                                          | Reads the project, runs PHPStan, PHPCS, PHPMD or Mago when it finds them, answers LSP requests                                                                         |
-| GitHub releases  | `github.com/PHPantom-dev/phpantom_lsp/releases`, used only when no PHPantom is installed and `allowDownload` is on | Supplies the PHPantom archive                                                                                                                                          |
+| Actor            | What it is                                                                                                                      | What it can do to the others                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User             | The person editing PHP in Orca                                                                                                  | Opens and edits files, sets the three settings, runs the two commands, clicks the status bar item                                                                      |
+| Orca host        | The Orca desktop app                                                                                                            | Installs and starts the plugin, relays requests and events between editor frames and the worker, lists workspaces, opens tabs, saves documents                         |
+| Worker           | `src/main.ts` and what it wires: the router, the binary lookup, the PHPantom servers                                            | Walks local workspaces and reads files, watches each Composer root for changes, downloads PHPantom, starts and stops PHPantom processes, posts events to editor frames |
+| Editor frame     | One isolated frame per tab, loading `editor/pages/php.html`, `blade.html` or `twig.html` and the Monaco bundle in `editor/dist` | Edits the tab's document through Orca's document session, sends `phpantom.*` requests to the worker                                                                    |
+| PHPantom process | `phpantom_lsp --stdio`, one per Composer root, run with the user's rights                                                       | Reads the project, runs PHPStan, PHPCS, PHPMD or Mago when it finds them, answers LSP requests                                                                         |
+| GitHub releases  | `github.com/PHPantom-dev/phpantom_lsp/releases`, used only when no PHPantom is installed and `allowDownload` is on              | Supplies the PHPantom archive                                                                                                                                          |
 
 ## Actions
 
@@ -25,7 +25,7 @@ A custom editor never learns its file's path. The frame reads the document from 
 2. Finds the file (`src/services/locate/locate.ts`). It tries files the user is navigating to, then files attached before, then walks the focused workspace and then the other local ones breadth first, each for up to 3 seconds and 80,000 directories and matching files combined, looking for a file of the right type with exactly this text. Without an exact match, the file sharing most of its lines wins, if it is clearly ahead. No match or a tie answers `single-file`.
 3. Picks the nearest folder with a `composer.json` between the file and the workspace root (`src/services/locate/workspaces.ts`). A file under a project's `vendor/` belongs to that project.
 4. Starts PHPantom for that root if none runs, and sends `textDocument/didOpen`. Two tabs on one file share one open.
-5. Answers `ready` with PHPantom's capabilities, and the frame registers only the Monaco features PHPantom offers.
+5. Answers `ready` with PHPantom's capabilities, and the frame registers only the Monaco features PHPantom offers. It also skips, per language, the requests PHPantom leaves unanswered there (`asksFor` in `editor/src/lsp-convert.ts`): inlay hints and code lenses in Blade, and in Twig semantic tokens, inlay hints, code lenses, the outline, signature help, formatting and rename.
 
 ### Typing
 
@@ -76,9 +76,9 @@ After a download the plugin writes a global `.phpantom.toml` that turns on full 
 
 ### Manifest contributions
 
-`orca-plugin.json` declares the `settings:own`, `workspace:read` and `workspace:write` capabilities, two custom editors (`php` for `.php`, `.module`, `.install`, `.theme`, `.profile`, `.inc` and `.engine`; `blade` for `.blade.php`), both with an isolated frame, two settings, two commands and one status bar item.
+`orca-plugin.json` declares the `settings:own`, `workspace:read` and `workspace:write` capabilities, three custom editors (`php` for `.php`, `.module`, `.install`, `.theme`, `.profile`, `.inc` and `.engine`; `blade` for `.blade.php`; `twig` for `.twig`), each with an isolated frame, two settings, two commands and one status bar item.
 
-It also declares seven syntaxes, which are data and run no plugin code. `blade` claims `.blade.php` with the grammar `syntaxes/tm-grammars/blade.json` and the editing rules in `syntaxes/blade.configuration.json` (the `{{-- --}}` comment, brackets and auto-closing pairs). Orca's own editor uses it wherever it shows a Blade file itself: the Source view, and clients where the isolated frame can't run. The other six (`html`, `html-derivative`, `css`, `javascript`, `json`, `sql`) declare no extensions and no file names, so they never colour a file of their own; they exist because Orca resolves a grammar's `include` of another scope only to a syntax in the same plugin. The grammars include `text.xml` too, which the plugin does not ship, so an XML region stays plain. `scripts/build-syntaxes.ts` copies the grammars from the `tm-grammars` package and moves the Blade grammar's injected rules into its top-level patterns, because Orca loads only `scopeName`, `patterns` and `repository` from a plugin grammar. Blade inside an HTML tag came through the part of the injection that can't be moved, so it is not coloured as Blade.
+It also declares seven syntaxes, which are data and run no plugin code. `blade` claims `.blade.php` with the grammar `syntaxes/tm-grammars/blade.json` and the editing rules in `syntaxes/blade.configuration.json` (the `{{-- --}}` comment, brackets and auto-closing pairs). Orca's own editor uses it wherever it shows a Blade file itself: the Source view, and clients where the isolated frame can't run. The other six (`html`, `html-derivative`, `css`, `javascript`, `json`, `sql`) declare no extensions and no file names, so they never colour a file of their own; they exist because Orca resolves a grammar's `include` of another scope only to a syntax in the same plugin. The grammars include `text.xml` too, which the plugin does not ship, so an XML region stays plain. `scripts/build-syntaxes.ts` copies the grammars from the `tm-grammars` package and moves the Blade grammar's injected rules into its top-level patterns, because Orca loads only `scopeName`, `patterns` and `repository` from a plugin grammar. Blade inside an HTML tag came through the part of the injection that can't be moved, so it is not coloured as Blade. The plugin ships no Twig syntax, because Orca already colours `.twig` files in its own editor.
 
 The manifest's `icon`, `cover` and `screenshots` name the images in `images/` that Orca's plugin directory shows on the listing. The plugin itself never reads them. The icon and the cover are rendered from `docs/listing/`.
 
@@ -95,6 +95,8 @@ Declared in `src/protocol.ts`. Every request but `open` and `close` carries the 
 | `phpantom.navigate` | Document id, a URI and a range            | `opened`, or not with `outside-workspace`, `not-a-file` or `failed`     |
 | `phpantom.peek`     | Document id, URIs                         | The files read, and how many were left out                              |
 | `phpantom.ping`     | Document id                               | `ok` or `detached`                                                      |
+
+The language in `phpantom.open` is `php`, `blade` or `twig`, the one the tab's page sets, and is sent to PHPantom as the document's `languageId`. PHPantom tells a Twig template by its file name, not by that id.
 
 | Event                  | Payload                                                                          |
 | ---------------------- | -------------------------------------------------------------------------------- |

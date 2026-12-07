@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  asksFor,
   codeLensList,
   codeLensWanted,
   completionDetails,
   completionItems,
   completionKindName,
+  completionTriggers,
   diagnosticsTouching,
   fromLspRange,
   inlayHintsWanted,
@@ -223,7 +225,47 @@ test('semantic tokens become a Uint32Array', () => {
 test('inlay hints are asked for in PHP only, and only when the server offers them', () => {
   assert.equal(inlayHintsWanted('php', { inlayHintProvider: true }), true);
   assert.equal(inlayHintsWanted('blade', { inlayHintProvider: true }), false);
+  assert.equal(inlayHintsWanted('twig', { inlayHintProvider: true }), false);
   assert.equal(inlayHintsWanted('php', {}), false);
+});
+
+const FEATURES = [
+  'semanticTokens',
+  'inlayHints',
+  'codeLens',
+  'documentSymbols',
+  'signatureHelp',
+  'formatting',
+  'rename',
+] as const;
+
+// Why: PHPantom 1.1.0 answers null to each of these in a Twig file, and the semantic tokens provider treats null as an error.
+test('Twig is asked for none of what PHPantom 1.1.0 leaves unanswered there', () => {
+  for (const feature of FEATURES) {
+    assert.equal(asksFor('twig', feature), false, feature);
+    assert.equal(asksFor('php', feature), true, feature);
+  }
+});
+
+test('Blade is still asked for everything but inlay hints and code lenses', () => {
+  for (const feature of FEATURES) {
+    assert.equal(
+      asksFor('blade', feature),
+      feature !== 'inlayHints' && feature !== 'codeLens',
+      feature
+    );
+  }
+});
+
+// Why: PHPantom 1.1.0 offers no trigger for a Twig member or filter, and answers null in HTML text, so the two extra characters open nothing there.
+test('Twig also asks for completion after a dot and a bar; PHP and Blade ask only where the server says', () => {
+  const offered = ['$', '>', "'"];
+  assert.deepEqual(completionTriggers('twig', offered), ['$', '>', "'", '.', '|']);
+  assert.deepEqual(completionTriggers('twig', ['.', '$']), ['.', '$', '|']);
+  assert.deepEqual(completionTriggers('twig', undefined), ['.', '|']);
+  assert.deepEqual(completionTriggers('php', offered), offered);
+  assert.deepEqual(completionTriggers('blade', offered), offered);
+  assert.equal(completionTriggers('php', undefined), undefined);
 });
 
 const U = 'file:///w/app/A.php';
@@ -589,6 +631,7 @@ test('truthy non-boolean flags a server sends count as set', () => {
 test('code lenses are asked for in PHP only, and only when the server offers them', () => {
   assert.equal(codeLensWanted('php', { codeLensProvider: { resolveProvider: true } }), true);
   assert.equal(codeLensWanted('blade', { codeLensProvider: { resolveProvider: true } }), false);
+  assert.equal(codeLensWanted('twig', { codeLensProvider: { resolveProvider: true } }), false);
   assert.equal(codeLensWanted('php', {}), false);
 });
 

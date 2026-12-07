@@ -9,7 +9,7 @@ interface LspRange {
   end: LspPosition;
 }
 type LspContentChange = { range: LspRange; text: string } | { text: string };
-type Language = 'php' | 'blade';
+type Language = 'php' | 'blade' | 'twig';
 type AttachStatus =
   | {
       state: 'ready';

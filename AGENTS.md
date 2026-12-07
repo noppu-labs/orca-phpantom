@@ -1,6 +1,6 @@
 # orca-phpantom
 
-Orca plugin that opens PHP files, Blade templates and Drupal's PHP files (`.module`, `.theme` and the rest) in a Monaco editor backed by the PHPantom language server. A trusted worker (`src/`) finds which file on disk each tab holds, runs one `phpantom_lsp --stdio` per Composer root, and relays LSP traffic between it and the editor frames (`editor/src/`, bundled into `editor/dist/`). It finds PHPantom on `PATH` or downloads the pinned 1.1.0 release, checked against its SHA-256. Orca installs the plugin from this repository's files, with no build step and no `node_modules`.
+Orca plugin that opens PHP files, Blade and Twig templates and Drupal's PHP files (`.module`, `.theme` and the rest) in a Monaco editor backed by the PHPantom language server. A trusted worker (`src/`) finds which file on disk each tab holds, runs one `phpantom_lsp --stdio` per Composer root, and relays LSP traffic between it and the editor frames (`editor/src/`, bundled into `editor/dist/`). It finds PHPantom on `PATH` or downloads the pinned 1.1.0 release, checked against its SHA-256. Orca installs the plugin from this repository's files, with no build step and no `node_modules`.
 
 ## Commands
 
@@ -23,7 +23,7 @@ Node 24.3 or newer runs `scripts/build-editor.ts` directly. `@types/node` stays 
 ## Layout
 
 ```
-orca-plugin.json               # manifest: main src/main.ts, the php and blade editors, the Blade syntax and its helpers, settings, commands, status bar item, listing images
+orca-plugin.json               # manifest: main src/main.ts, the php, blade and twig editors, the Blade syntax and its helpers, settings, commands, status bar item, listing images
 src/
 ├── main.ts                    # worker entry: builds the Router, registers the phpantom.* handlers, commands and the settings listener
 ├── protocol.ts                # the editor <-> worker requests and events (declare module 'orca'), types only
@@ -54,20 +54,23 @@ src/
 │   └── status.ts              # aggregate and renderStatus for the status bar item
 ├── utils/                     # pure, also imported by the editor bundle
 │   ├── json.ts                # isRecord, isTruthy
+│   ├── language.ts            # languageOfName: a file's language by its name, for the locator and peek previews; pageLanguage
 │   ├── size.ts                # orcaSize: a value measured the way Orca measures it; fitsIn, leadingThatFit
 │   └── uri.ts                 # uriKey, sameUri, isFileUri
 └── constants/                 # no imports; the editor bundle reads them, the build script reads units.ts
     ├── characters.ts          # line-ending and surrogate code units
+    ├── languages.ts           # PHP_EXTENSIONS, BLADE_SUFFIX, TWIG_SUFFIX: the file names each language claims
     ├── orca-measure.ts        # the bytes Orca counts per number, array and slot
     └── units.ts               # BYTES_PER_KIB
 editor/
 ├── pages/
 │   ├── blade.html             # the blade editor entry: sets the language, loads dist/main.js
-│   └── php.html               # the php editor entry, the same page for PHP
+│   ├── php.html               # the php editor entry, the same page for PHP
+│   └── twig.html              # the twig editor entry, the same page for Twig
 ├── src/
 │   ├── main.ts                # bundle entry: startEditor, then attachLanguageServer
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
-│   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML and Blade; commandRunner runs a Monaco command that takes several arguments
+│   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
 │   ├── editor.worker.ts       # Monaco's editor worker entry
 │   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers
 │   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
@@ -114,7 +117,7 @@ tests/
 └── release-workflow.test.ts   # structural checks on release.yml
 ```
 
-Other top-level files: `docs/` (`CONTRIBUTING.md`, `UPGRADE.md`, `ARCHITECTURE.md`, `SECURITY_ASSESSMENT.md`, `GOVERNANCE.md`, manual smoke runs in `smoke/`, the locator experiment in `spike/`, the HTML sources of the listing icon and cover in `listing/`), `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `.github/` (workflows `ci`, `fuzz`, `scorecard`, `release`; the `setup-orca` action; Dependabot; CODEOWNERS).
+Other top-level files: `docs/` (`CONTRIBUTING.md`, `UPGRADE.md`, `ARCHITECTURE.md`, `SECURITY_ASSESSMENT.md`, `GOVERNANCE.md`, manual smoke runs in `smoke/`, the locator experiment in `spike/`, the HTML sources of the listing icon and cover in `listing/`, the README's screenshots that are not listing images in `images/`), `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `.github/` (workflows `ci`, `fuzz`, `scorecard`, `release`; the `setup-orca` action; Dependabot; CODEOWNERS).
 
 Where new code goes:
 
@@ -133,8 +136,8 @@ Where new code goes:
 - `syntaxes/tm-grammars` is committed build output too: never edit it by hand. Rebuild and commit it after bumping `tm-grammars` or changing the manifest's `syntaxes`. Only the `blade` syntax declares `extensions`; a helper grammar with an extension or file name would take over files Orca colours itself.
 - No symlinks, archives, files with the executable bit, native modules, bytecode or TTF/OTF fonts in the repo. Orca refuses a plugin that holds one; `tests/ship-set.test.ts` checks every tracked file. That is why `AGENTS.md` and `CLAUDE.md` are two files.
 - Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file, 1 MiB per grammar and 16 syntaxes. Listing images: a square PNG or WEBP icon of 128x128 or more and at most 256 KB, at most 6 screenshots of 1280x800 or more and 1536 KB each, a cover of 800x500 or more and 1024 KB, 8 MB together. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).
-- `orca-plugin.json` keeps `main` at `src/main.ts` and the two `entry` paths as they are. Its `version` and `package.json`'s must match.
-- `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README.
+- `orca-plugin.json` keeps `main` at `src/main.ts` and the three `entry` paths as they are. Its `version` and `package.json`'s must match.
+- `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README. It also means probing again what `NOT_ASKED` and `TWIG_COMPLETION_TRIGGERS` in `editor/src/lsp-convert.ts` record: which requests the editor skips in Blade and Twig, and the characters PHPantom completes after in Twig without offering them as triggers.
 - The frame drops an answer that edits text (formatting, rename, a resolved code action) when the text moved while it waited, and refuses an edit that reaches another file.
 - Every GitHub Action is pinned to a full commit SHA with a version comment, every workflow declares `permissions`, and checkouts use `persist-credentials: false`.
 - Releases go through `.github/workflows/release.yml`: a push to `main` whose `orca-plugin.json` version has no `v*` tag is pre-checked, tagged, and published from a run dispatched at the tag. Do not tag or publish by hand.

@@ -9,6 +9,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import type { Language } from '../../protocol.ts';
+import { languageOfName } from '../../utils/language.ts';
 
 type Located =
   | { status: 'found'; path: string; root: string; approximate?: true }
@@ -56,27 +57,9 @@ interface Options {
   alikeBudgetMs?: number;
 }
 
-/** The extensions a php document can have: .php and the ones Drupal uses for PHP. */
-const PHP_EXTENSIONS: readonly string[] = [
-  '.php',
-  '.module',
-  '.install',
-  '.theme',
-  '.profile',
-  '.inc',
-  '.engine',
-];
-
-/** A blade document matches only names ending .blade.php; a php document a longer name ending in a PHP extension, other than .blade.php. */
+/** A document matches only a file of its own language, so a template is never taken for a PHP file with the same text, nor the other way round. */
 function nameMatches(name: string, language: Language): boolean {
-  const lower = name.toLowerCase();
-  if (language === 'blade') {
-    return lower.endsWith('.blade.php');
-  }
-  return (
-    !lower.endsWith('.blade.php') &&
-    PHP_EXTENSIONS.some((extension) => lower.endsWith(extension) && lower.length > extension.length)
-  );
+  return languageOfName(name) === language;
 }
 
 /** The lines that say something: trimmed, without the empty ones. */
@@ -379,5 +362,5 @@ async function locateInRoots(
   return locateAlike(others, content, size, options.alikeBudgetMs ?? ALIKE_BUDGET_MS);
 }
 
-export { COMPOSER_JSON, PHP_EXTENSIONS, sharedLines, locateFile, walksInto };
+export { COMPOSER_JSON, sharedLines, locateFile, walksInto };
 export type { Located, LocateInput };

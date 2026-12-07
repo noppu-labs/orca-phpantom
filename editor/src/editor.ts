@@ -1,6 +1,7 @@
 // Adapted from actus7/orca-autocomplete editor/src/main.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Monaco in Orca's frame, bound to the open file through Orca's document session, in Orca's theme and font.
 import type { Language } from '../../src/protocol.ts';
+import { pageLanguage } from '../../src/utils/language.ts';
 import { modelView } from './model-view.ts';
 import { commandRunner, monaco, nameModel, type CommandRunner } from './monaco.ts';
 import { showNote } from './notes.ts';
@@ -49,7 +50,7 @@ async function startEditor(): Promise<EditorContext> {
     throw new Error('the page has no #root element');
   }
   // oxlint-disable-next-line eslint/no-underscore-dangle -- the entry pages (editor/pages/*.html) set this global before the bundle loads
-  const language: Language = globalThis.__PHPANTOM_LANGUAGE__ === 'blade' ? 'blade' : 'php';
+  const language = pageLanguage(globalThis.__PHPANTOM_LANGUAGE__);
   const docId = crypto.randomUUID();
   const model = monaco.editor.createModel(
     '',

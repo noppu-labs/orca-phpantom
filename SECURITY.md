@@ -18,7 +18,7 @@ version that fixes it.
 ## Scope
 
 This repository ships an Orca plugin that runs a worker with your user account and starts
-`phpantom_lsp` for PHP and Blade editing. In scope:
+`phpantom_lsp` for PHP, Blade and Twig editing. In scope:
 
 - The PHPantom download and its SHA-256 pin (`ASSETS` in `src/services/binary/release.ts`), including
   any way to run a binary that doesn't match the pin.
