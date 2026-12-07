@@ -3,11 +3,14 @@
 import { BLADE_SUFFIX, PHP_EXTENSIONS, TWIG_SUFFIX } from '../constants/languages.ts';
 import type { Language } from '../protocol.ts';
 
-/** A name that is only the suffix, such as `.twig`, is a hidden file, not a template. */
+/** For Twig and PHP only: a name that is only the suffix, such as `.twig` or `.php`, is a hidden file, not one to open. */
 const endsWithLonger = (name: string, suffix: string): boolean =>
   name.endsWith(suffix) && name.length > suffix.length;
 
-/** The language of a file name in any case, or null for a file this plugin does not open. Blade is checked first: a Blade file ends in .php too. */
+/**
+ * The language of a file name in any case, or null for a file this plugin does not open. Blade is checked first: a Blade file ends in .php too.
+ * Unlike Twig and PHP, a file named exactly `.blade.php` is Blade: it was before this function existed, and that is kept.
+ */
 function languageOfName(name: string): Language | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(BLADE_SUFFIX)) {

@@ -1,5 +1,5 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
-import type { LspContentChange } from '../../src/protocol.ts';
+import type { Language, LspContentChange } from '../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../src/utils/json.ts';
 import { sameUri } from '../../src/utils/uri.ts';
 
@@ -576,7 +576,11 @@ type Feature =
  * inlayHintsWanted and codeLensWanted. Twig: PHPantom 1.1.0 answers null to all seven there, so asking
  * would only spend the tab's share of Orca's frame calls, and the semantic tokens provider takes null for busy.
  */
-const NOT_ASKED = new Map<string, ReadonlySet<Feature>>([
+// Why built as Map<Language> and read as Map<string>: a misspelt language key fails to typecheck, and callers pass Monaco's language id, a string.
+const NOT_ASKED: ReadonlyMap<string, ReadonlySet<Feature>> = new Map<
+  Language,
+  ReadonlySet<Feature>
+>([
   ['blade', new Set<Feature>(['inlayHints', 'codeLens'])],
   [
     'twig',
@@ -612,8 +616,7 @@ function completionTriggers(
 
 /**
  * Whether to ask for inlay hints: when the server offers them, and not in Blade, where PHPantom 1.1.0
- * hints its compiled view (`value:` after each `{{`, `args:` inside directives) rather than the code,
- * nor in Twig, where it answers null.
+ * hints its compiled view (`value:` after each `{{`, `args:` inside directives) rather than the code.
  */
 const inlayHintsWanted = (language: string, capabilities: Record<string, unknown>): boolean =>
   Boolean(capabilities.inlayHintProvider) && asksFor(language, 'inlayHints');
@@ -691,8 +694,7 @@ function lensTargets(command: LspCommand, documentUri: string): LensTargets | nu
 
 /**
  * Whether to ask for code lenses: when the server offers them, and not in Blade, where PHPantom 1.1.0
- * counts references to something in its compiled view and puts the lens on a line of the template's HTML,
- * nor in Twig, where it answers null.
+ * counts references to something in its compiled view and puts the lens on a line of the template's HTML.
  */
 const codeLensWanted = (language: string, capabilities: Record<string, unknown>): boolean =>
   Boolean(capabilities.codeLensProvider) && asksFor(language, 'codeLens');
