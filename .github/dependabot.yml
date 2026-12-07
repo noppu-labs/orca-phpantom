@@ -11,6 +11,7 @@ updates:
       # A bump here changes editor/dist. Check out the branch, run npm run build, commit the result.
       editor-bundle:
         patterns:
+          - 'dompurify'
           - 'esbuild'
           - 'monaco-editor'
       # A bump here changes syntaxes/tm-grammars. Check out the branch, run npm run build, commit the result.
@@ -23,6 +24,7 @@ updates:
           - minor
           - patch
         exclude-patterns:
+          - 'dompurify'
           - 'esbuild'
           - 'monaco-editor'
           - 'tm-grammars'

@@ -16,6 +16,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.4",
+    "dompurify": "3.5.1",
     "esbuild": "0.28.2",
     "fast-check": "^4.11.0",
     "monaco-editor": "0.58.0",
@@ -24,6 +25,9 @@
     "oxlint-tsgolint": "^7.0.2009",
     "tm-grammars": "1.32.22",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "dompurify": "$dompurify"
   },
   "engines": {
     "node": ">=24.3"
