@@ -6,8 +6,8 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17318/badge)](https://www.bestpractices.dev/projects/17318)
 [![OpenSSF Baseline](https://www.bestpractices.dev/projects/17318/baseline)](https://www.bestpractices.dev/projects/17318/baseline-2)
 
-This plugin opens PHP files, Blade templates and Drupal's PHP files (`.module`, `.theme` and the
-rest) in [Orca](https://github.com/stablyai/orca) with an editor backed by the
+This plugin opens PHP files, Blade and Twig templates and Drupal's PHP files (`.module`, `.theme`
+and the rest) in [Orca](https://github.com/stablyai/orca) with an editor backed by the
 [PHPantom](https://github.com/PHPantom-dev/phpantom_lsp) language server. PHPantom understands
 Laravel, Symfony, WordPress, Drupal, Yii 3, Tempest, PHPUnit and Pest, and detects each one from
 the project, with nothing to switch on. The editor follows Orca's theme, font and save
@@ -64,8 +64,15 @@ More in [PHPantom's Laravel example](https://github.com/PHPantom-dev/phpantom_ls
 
 - A service ID such as `'app.welcome_mailer'` in a controller goes to its definition in
   `config/services.php`. A template name such as `'demo/index.html.twig'` goes to the Twig file,
-  which opens in Orca's editor.
+  which opens in PHPantom's Twig editor.
 - Route names complete inside `generateUrl('')`, and an unknown one such as `'app_demoo'` is flagged.
+- In a Twig template, names inside `{% extends %}` and `{% include %}` complete and go to the
+  template, and a block goes to the block it overrides.
+- A Twig filter or function goes to the PHP method behind it, and hover shows its signature. Hover on
+  a variable shows its type and the PHP file that passes it.
+- `user.` completes the entity's attributes and `|` the filters, as soon as the dot or the bar is typed.
+- `path('...')` goes to the route, whether it is declared in PHP or in `config/routes.yaml`.
+- An unknown template, route or filter is underlined.
 
 More in [PHPantom's Symfony example](https://github.com/PHPantom-dev/phpantom_lsp/tree/1.1.0/examples/symfony).
 
@@ -84,6 +91,8 @@ More in [PHPantom's WordPress example](https://github.com/PHPantom-dev/phpantom_
   interfaces, so `$route_match->` in `hook_help()` completes `getRouteName()`.
 - A service ID such as `'acme.greeter'` goes to its entry in the module's `.services.yml`, which
   opens in Orca's editor. A method called on an injected service goes to the service class.
+- In a Twig template, hover on a variable names the theme hook that declares it and the controller
+  that passes it.
 
 More in [PHPantom's Drupal example](https://github.com/PHPantom-dev/phpantom_lsp/tree/1.1.0/examples/drupal).
 
@@ -148,7 +157,7 @@ All the keys are in [PHPantom's configuration reference](https://phpantom-dev.gi
 | `.php`                                                         | PHPantom's editor       | Includes Tempest's `.view.php` views                                                                                                                                                                                                  |
 | `.blade.php`                                                   | PHPantom's Blade editor | In Source, and where the Blade editor can't run, Orca colours the file with the Blade grammar this plugin ships                                                                                                                       |
 | `.module`, `.install`, `.theme`, `.profile`, `.inc`, `.engine` | PHPantom's editor       | Drupal's PHP files, opened here in every project. One that isn't PHP (a Debian `.install`, say) shows as plain text, and PHPCS, if present, reports `Internal.NoCodeFound` on it; pick Source in the view toggle to use Orca's editor |
-| `.twig`                                                        | Orca's editor           | Not supported yet, see [issue #3](https://github.com/noppu-labs/orca-phpantom/issues/3)                                                                                                                                               |
+| `.twig`                                                        | PHPantom's Twig editor  | Also `.html.twig`. In Source, Orca colours the file with its own Twig grammar                                                                                                                                                         |
 | `.yaml`, `.yml`, `.xml`, `.env`                                | Orca's editor           | This plugin doesn't open them                                                                                                                                                                                                         |
 
 Outside a Drupal site, list Drupal's extensions without the dot (`module`, `inc` and so on) under
@@ -186,6 +195,9 @@ macOS, `~/Library/Caches/noppu-labs.phpantom`); hover the status bar item for th
 With its `[semantic-tokens]` mode set to `full`, PHPantom colours classes, methods, functions,
 properties, variables, attributes and Blade tokens. Its own default, `contextual`, marks only
 parameters, template parameters, deprecated symbols and static member references.
+
+Twig files are coloured by Monaco's Twig grammar only: PHPantom 1.1.0 sends no semantic colours for
+Twig.
 
 When the plugin downloads PHPantom, it also writes a global PHPantom config that turns full
 colouring on, unless you already have one. The file is `~/.config/phpantom_lsp/.phpantom.toml`
@@ -226,9 +238,16 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
 
 ## Known gaps
 
-- Twig templates ([issue #3](https://github.com/noppu-labs/orca-phpantom/issues/3)), Symfony's YAML and
-  XML files, Drupal's `.yml` files and `.env` open in Orca's editor without PHPantom's completion and
-  navigation. Go to definition from PHP still opens a Twig template or a Drupal `.services.yml` file.
+- Symfony's YAML and XML files, Drupal's `.yml` files and `.env` open in Orca's editor without
+  PHPantom's completion and navigation. Go to definition still opens them, such as a Drupal
+  `.services.yml` file from PHP or `config/routes.yaml` from Twig.
+- Go to definition from Twig into a YAML or XML file opens it in Orca's editor at the top of the
+  file, not at the line.
+- In Twig files PHPantom 1.1.0 offers no outline, inlay hints, code lenses, signature help,
+  formatting or rename, so the editor does not show them.
+- In Twig, unknown routes and filters are reported only once `vendor/` is installed.
+- In a Composer project that doesn't use Twig, a `.twig` file gets colouring only.
+- A template named `.html` or `.htm` is not opened by this plugin.
 - Workspace symbol search is not shown.
 - Code lenses are off in Blade files, where PHPantom 1.1.0 puts a stray one such as `0 references`
   on a line of the template's HTML.
@@ -250,7 +269,8 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
 - PHPantom documents that most `.phpantom.toml` changes apply within seconds, and that the PHP
   version and indexing strategy need a restart. We haven't checked this through the plugin, so if a
   change has no effect, run `PHPantom: Restart language servers`.
-- Rename works within the open file only. A rename or quick fix that would touch other files is refused.
+- Rename works within the open file only. A rename or quick fix that would touch other files is
+  refused, and so is the Twig quick fix that creates a missing template.
 - Inlay hints are off in Blade files, where PHPantom 1.1.0 adds stray ones such as `value:` after `{{`.
 - In Orca's own editor (Source), Blade written inside an HTML tag is not coloured as Blade. Laravel's
   grammar adds those rules through TextMate injections, which Orca's plugin grammars don't load yet,
@@ -258,6 +278,8 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
   PHPantom's Blade editor is not affected.
 - The outline can come up empty for a very large class, such as one with 5,820 methods.
 - A tab whose file the plugin can't identify gets highlighting only and tries again after you save.
+  Two files with the same text can't be told apart, such as a Drupal template copied unchanged into
+  a theme, until one of them is edited and saved.
 - A `vendor/` tab opened by go to definition gets highlighting only when you switch back to it
   with unsaved edits, or after Orca restarted the plugin.
 - Undo history and the cursor position reset when you switch back to a tab; unsaved text is kept.

@@ -1,6 +1,6 @@
 # Security assessment
 
-This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed for version 0.5.1. A change to the binary lookup, extraction, the `phpantom.*` requests, file location, file watching or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
+This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed for version 0.6.0. A change to the binary lookup, extraction, the `phpantom.*` requests, file location, file watching or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -49,7 +49,7 @@ What remains: `Content-Length` has no limit, so a frame is buffered in full what
 
 Impact: medium. Likelihood: low.
 
-The file search walks only local workspaces and does not enter symlinked folders. A document attaches only to a file inside a local workspace, and its Composer root stays inside that workspace. `phpantom.navigate` refuses a URI that is not `file:`, that names no existing file, or that lies outside every local workspace, and it asks Orca to open a workspace-relative path.
+The file search walks only local workspaces and does not enter symlinked folders. It reads only files whose name is of the tab's language: PHP's and Drupal's PHP extensions, `.blade.php`, and since 0.6.0 `.twig`; the same checks apply to each. A document attaches only to a file inside a local workspace, and its Composer root stays inside that workspace. `phpantom.navigate` refuses a URI that is not `file:`, that names no existing file, or that lies outside every local workspace, and it asks Orca to open a workspace-relative path.
 
 What remains: `navigate` does not resolve symlinks, so a link inside a workspace can lead to a file outside it. `phpantom.peek` reads any `file:` URI the frame sends with no workspace check, so script running in a frame can read any file the user can. Those URIs also come from PHPantom's answers: definition and reference locations, and the places a code lens links to. Peek reads only regular files, at most 25, and checks a file's size before reading it, stopping at 600 KiB in all, so a device, a FIFO or a huge file is never read.
 

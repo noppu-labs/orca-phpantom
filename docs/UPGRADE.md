@@ -1,13 +1,18 @@
 # Upgrading
 
-Every version from 0.2.0 to 0.5.1 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
+Every version from 0.2.0 to 0.6.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
 has the same commands. The settings are the same too, except that 0.4.0 adds `codeLenses`. If you
 are more than one version behind, read each section from yours up.
 
-## From 0.5.0
+## From 0.5.x
 
-Nothing to do. 0.5.1 replaces the DOMPurify that renders hovers and documentation, 3.4.17, with
-3.5.1, which fixes two advisories. The editor never used the option they are in.
+Nothing to do. Behaviour you may notice:
+
+- **DOMPurify** (0.5.1). 0.5.1 replaces the DOMPurify that renders hovers and documentation,
+  3.4.17, with 3.5.1, which fixes two advisories. The editor never used the option they are in.
+- **Twig templates** (0.6.0). A `.twig` file now opens in PHPantom's Twig editor, where it opened in
+  Orca's editor before. To use Orca's editor for one, pick Source in the view toggle at the top
+  right of the tab.
 
 ## From 0.4.x
 
