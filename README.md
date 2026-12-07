@@ -74,7 +74,7 @@ More in [PHPantom's Laravel example](https://github.com/PHPantom-dev/phpantom_ls
 - `path('...')` goes to the route, whether it is declared in PHP or in `config/routes.yaml`.
 - An unknown template, route or filter is underlined.
 
-![Completion after user. in a Symfony Twig template, listing the attributes of the User entity the controller passes, with email marked as a string](images/twig.png)
+![Completion after user. in a Symfony Twig template, listing the attributes of the User entity the controller passes, with email marked as a string](docs/images/twig.png)
 
 More in [PHPantom's Symfony example](https://github.com/PHPantom-dev/phpantom_lsp/tree/1.1.0/examples/symfony).
 
