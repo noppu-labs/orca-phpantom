@@ -12,7 +12,7 @@ import { registerReadingProviders } from '../../../editor/src/providers/reading.
 
 const disposable = { dispose: () => {} };
 
-function fakeContext() {
+function fakeContext(language = 'php') {
   const registrations: { name: string; provider: any }[] = [];
   const languages = new Proxy(
     {
@@ -63,7 +63,7 @@ function fakeContext() {
     },
   };
   const model = {
-    getLanguageId: () => 'php',
+    getLanguageId: () => language,
     uri: { toString: () => 'inmemory://model/1' },
     getVersionId: () => 1,
     getValueInRange: () => 'name',
@@ -74,7 +74,7 @@ function fakeContext() {
     model,
     editor: { getOption: () => false },
     docId: 'd1',
-    language: 'php',
+    language,
   } as unknown as EditorContext;
   const provider = (name: string): any => {
     const found = registrations.find((registration) => registration.name === name);
@@ -127,8 +127,12 @@ const READING_KEYS = [
   'inlayHintProvider',
 ];
 
-function registerAll(capabilities: Record<string, unknown>, answers: Record<string, unknown> = {}) {
-  const context = fakeContext();
+function registerAll(
+  capabilities: Record<string, unknown>,
+  answers: Record<string, unknown> = {},
+  language = 'php'
+) {
+  const context = fakeContext(language);
   const { bridge, asked } = fakeBridge(answers);
   registerEditingProviders(context.ctx, bridge, capabilities);
   registerReadingProviders(context.ctx, bridge, capabilities);
@@ -379,4 +383,42 @@ test('a code action a server marks preferred with a truthy non-boolean is prefer
     token
   );
   assert.deepEqual(list.actions, [{ title: 'a', isPreferred: true }]);
+});
+
+test('Twig registers only the providers PHPantom answers there, and adds the dot and the bar to completion', () => {
+  const offered = ['$', '>'];
+  const everything = {
+    ...Object.fromEntries([...EDITING_KEYS, ...READING_KEYS].map((key) => [key, true])),
+    completionProvider: { triggerCharacters: offered },
+    semanticTokensProvider: { legend: { tokenTypes: [], tokenModifiers: [] }, full: true },
+  };
+  const askedFor = [
+    'registerDocumentSemanticTokensProvider',
+    'registerDocumentSymbolProvider',
+    'registerSignatureHelpProvider',
+    'registerInlayHintsProvider',
+    'registerDocumentFormattingEditProvider',
+    'registerDocumentRangeFormattingEditProvider',
+    'registerRenameProvider',
+  ];
+  const always = [
+    'registerCompletionItemProvider',
+    'registerHoverProvider',
+    'registerDefinitionProvider',
+    'registerReferenceProvider',
+  ];
+  const php = registerAll(everything, {}, 'php');
+  const phpNames = php.registrations.map((registration) => registration.name);
+  for (const name of [...askedFor, ...always]) assert.ok(phpNames.includes(name), `php: ${name}`);
+  assert.deepEqual(php.provider('registerCompletionItemProvider').triggerCharacters, offered);
+
+  const twig = registerAll(everything, {}, 'twig');
+  const twigNames = twig.registrations.map((registration) => registration.name);
+  for (const name of askedFor) assert.ok(!twigNames.includes(name), `twig: ${name}`);
+  for (const name of always) assert.ok(twigNames.includes(name), `twig: ${name}`);
+  assert.deepEqual(twig.provider('registerCompletionItemProvider').triggerCharacters, [
+    ...offered,
+    '.',
+    '|',
+  ]);
 });
