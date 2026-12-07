@@ -562,12 +562,61 @@ interface SemanticTokensLegend {
 
 const isSemanticTokensLegend = (value: unknown): value is SemanticTokensLegend => isRecord(value);
 
+type Feature =
+  | 'semanticTokens'
+  | 'inlayHints'
+  | 'codeLens'
+  | 'documentSymbols'
+  | 'signatureHelp'
+  | 'formatting'
+  | 'rename';
+
+/**
+ * What the editor never asks PHPantom for in a language, though the server offers it. Blade: see
+ * inlayHintsWanted and codeLensWanted. Twig: PHPantom 1.1.0 answers null to all seven there, so asking
+ * would only spend the tab's share of Orca's frame calls, and the semantic tokens provider takes null for busy.
+ */
+const NOT_ASKED = new Map<string, ReadonlySet<Feature>>([
+  ['blade', new Set<Feature>(['inlayHints', 'codeLens'])],
+  [
+    'twig',
+    new Set<Feature>([
+      'semanticTokens',
+      'inlayHints',
+      'codeLens',
+      'documentSymbols',
+      'signatureHelp',
+      'formatting',
+      'rename',
+    ]),
+  ],
+]);
+
+/** Whether to ask PHPantom for a feature in a language, when the server offers it. */
+const asksFor = (language: string, feature: Feature): boolean =>
+  NOT_ASKED.get(language)?.has(feature) !== true;
+
+// Why: PHPantom 1.1.0 completes a Twig attribute after `.` and a filter after `|` but offers neither as a trigger character.
+// Both are safe in prose: PHPantom answers null in HTML text and in `{# #}` comments, so no list opens there.
+const TWIG_COMPLETION_TRIGGERS: readonly string[] = ['.', '|'];
+
+/** The characters that open completion as they are typed: the server's, and in Twig the dot and the bar as well. */
+function completionTriggers(
+  language: string,
+  offered: readonly string[] | undefined
+): string[] | undefined {
+  if (language !== 'twig') return offered === undefined ? undefined : [...offered];
+  const own = offered ?? [];
+  return [...own, ...TWIG_COMPLETION_TRIGGERS.filter((character) => !own.includes(character))];
+}
+
 /**
  * Whether to ask for inlay hints: when the server offers them, and not in Blade, where PHPantom 1.1.0
- * hints its compiled view (`value:` after each `{{`, `args:` inside directives) rather than the code.
+ * hints its compiled view (`value:` after each `{{`, `args:` inside directives) rather than the code,
+ * nor in Twig, where it answers null.
  */
 const inlayHintsWanted = (language: string, capabilities: Record<string, unknown>): boolean =>
-  Boolean(capabilities.inlayHintProvider) && language !== 'blade';
+  Boolean(capabilities.inlayHintProvider) && asksFor(language, 'inlayHints');
 
 interface LspCommand {
   title: string;
@@ -642,12 +691,15 @@ function lensTargets(command: LspCommand, documentUri: string): LensTargets | nu
 
 /**
  * Whether to ask for code lenses: when the server offers them, and not in Blade, where PHPantom 1.1.0
- * counts references to something in its compiled view and puts the lens on a line of the template's HTML.
+ * counts references to something in its compiled view and puts the lens on a line of the template's HTML,
+ * nor in Twig, where it answers null.
  */
 const codeLensWanted = (language: string, capabilities: Record<string, unknown>): boolean =>
-  Boolean(capabilities.codeLensProvider) && language !== 'blade';
+  Boolean(capabilities.codeLensProvider) && asksFor(language, 'codeLens');
 
 export {
+  asksFor,
+  completionTriggers,
   toLspPosition,
   fromLspRange,
   toLspRange,
@@ -686,6 +738,7 @@ export {
   isWorkspaceEdit,
 };
 export type {
+  Feature,
   LspPosition,
   LspRange,
   MonacoRange,

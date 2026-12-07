@@ -2,10 +2,12 @@
 // Monaco's editing features answered by PHPantom through the bridge: going to definitions and references, code lenses, formatting, rename and code actions.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 import { isRecord, isTruthy } from '../../../src/utils/json.ts';
+import { languageOfName } from '../../../src/utils/language.ts';
 import { isFileUri } from '../../../src/utils/uri.ts';
 import type { AskOptions, LspBridge } from '../bridge.ts';
 import type { EditorContext } from '../editor.ts';
 import {
+  asksFor,
   diagnosticsTouching,
   fromLspRange,
   isCodeAction,
@@ -57,8 +59,18 @@ const MOVED_FIX = 'The file changed after this fix was offered. Ask for it again
 const renameReachesOtherFiles = (count: number): string =>
   `Renaming here would also change ${count} other ${count === 1 ? 'file' : 'files'}. Cross-file rename isn't supported yet.`;
 
-/** Blade or PHP by the file name, as PHPantom tells them apart. */
-const languageOfUri = (uri: string): string => (/\.blade\.php$/iu.test(uri) ? 'blade' : 'php');
+/**
+ * A peeked file's language by its name, as PHPantom tells them apart. A file this plugin does not
+ * open, such as the YAML a Twig route goes to, is plain text rather than coloured as PHP.
+ */
+function languageOfUri(uri: string): string {
+  const name = uri.slice(uri.lastIndexOf('/') + 1);
+  try {
+    return languageOfName(decodeURIComponent(name)) ?? 'plaintext';
+  } catch {
+    return 'plaintext';
+  }
+}
 
 const atCursor = (position: monaco.Position): { position: LspPosition } => ({
   position: toLspPosition(position),
@@ -225,7 +237,7 @@ function registerEditingProviders(
   }
 
   // --- formatting ---
-  if (isTruthy(capabilities.documentFormattingProvider)) {
+  if (asksFor(language, 'formatting') && isTruthy(capabilities.documentFormattingProvider)) {
     registered.push(
       monaco.languages.registerDocumentFormattingEditProvider(language, {
         displayName: SERVER_NAME,
@@ -240,7 +252,7 @@ function registerEditingProviders(
       })
     );
   }
-  if (isTruthy(capabilities.documentRangeFormattingProvider)) {
+  if (asksFor(language, 'formatting') && isTruthy(capabilities.documentRangeFormattingProvider)) {
     registered.push(
       monaco.languages.registerDocumentRangeFormattingEditProvider(language, {
         displayName: SERVER_NAME,
@@ -260,7 +272,7 @@ function registerEditingProviders(
   }
 
   // --- rename, within this file only ---
-  if (isTruthy(capabilities.renameProvider)) {
+  if (asksFor(language, 'rename') && isTruthy(capabilities.renameProvider)) {
     const prepares = Boolean(capability(capabilities, 'renameProvider', 'prepareProvider'));
     registered.push(
       monaco.languages.registerRenameProvider(language, {
