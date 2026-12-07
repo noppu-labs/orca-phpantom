@@ -1,6 +1,6 @@
 # Security assessment
 
-This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed for version 0.5.0. A change to the binary lookup, extraction, the `phpantom.*` requests, file location, file watching or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
+This page lists what could go wrong in orca-phpantom, how likely and costly each problem is, and what the code does about it. It was last reviewed for version 0.5.1. A change to the binary lookup, extraction, the `phpantom.*` requests, file location, file watching or the release pipeline should update it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actors and interfaces named here.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -57,9 +57,9 @@ What remains: `navigate` does not resolve symlinks, so a link inside a workspace
 
 Impact: medium, because script in a frame can send every `phpantom.*` request, `peek` included. Likelihood: low.
 
-PHPantom's hovers and its completion and signature documentation are rendered by Monaco's Markdown renderer, which sanitizes with DOMPurify. The plugin never marks Markdown as trusted, so command links stay off. The editor does not set Monaco's `markdownImages` option, and the standalone editor defaults its allowed origins to none, so a hover shows no remote image. The Orca 1.4.278 app bundle also serves plugin files with a Content-Security-Policy whose `img-src` and `connect-src` allow only the plugin's own files, `data:` and `blob:`. The bundle holds Monaco 0.58.0 with DOMPurify 3.4.17, with no advisory in `npm audit`. Each frame is isolated (`"frame": "isolated"`).
+PHPantom's hovers and its completion and signature documentation are rendered by Monaco's Markdown renderer, which sanitizes with DOMPurify. The plugin never marks Markdown as trusted, so command links stay off. The editor does not set Monaco's `markdownImages` option, and the standalone editor defaults its allowed origins to none, so a hover shows no remote image. The Orca 1.4.278 app bundle also serves plugin files with a Content-Security-Policy whose `img-src` and `connect-src` allow only the plugin's own files, `data:` and `blob:`. The bundle holds Monaco 0.58.0 with DOMPurify 3.5.1. Monaco ships its own copy, 3.4.17, which has two advisories (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q), both in the `SAFE_FOR_TEMPLATES` option, which Monaco never sets. The build replaces that copy with the `dompurify` package this repository pins (`scripts/build-editor.ts`), and `tests/ship-set.test.ts` fails when the bundle, the lockfile and the notices disagree on its version. Each frame is isolated (`"frame": "isolated"`).
 
-What remains: a fix in Monaco or DOMPurify reaches users only after `npm run build` and a release; Dependabot raises those bumps as their own group. Whether Orca's Content-Security-Policy covers the editor frame was read from the app bundle, not tested in a tab.
+What remains: a fix reaches users only after `npm run build` and a release. A DOMPurify fix needs only a `dompurify` bump, a build and a release; a Monaco fix still needs a Monaco bump. Dependabot raises those bumps as their own group. Whether Orca's Content-Security-Policy covers the editor frame was read from the app bundle, not tested in a tab.
 
 ### 6. Opening an untrusted project runs its tools
 

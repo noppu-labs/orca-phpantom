@@ -206,8 +206,9 @@ Monaco's `vs/base/common/marked/marked.js` is marked 14.0.0. Its `LICENSE.md`:
 
 ### DOMPurify
 
-Monaco's `vs/base/browser/dompurify/dompurify.js` is DOMPurify 3.4.17, (c) Cure53 and other
-contributors, dual licensed under the Apache License 2.0 and the Mozilla Public License 2.0. This
+The bundle's sanitizer is DOMPurify 3.5.1, (c) Cure53 and other
+contributors, taken from the `dompurify` npm package in place of the copy Monaco ships. It is
+dual licensed under the Apache License 2.0 and the Mozilla Public License 2.0. This
 plugin uses it under the Apache License 2.0:
 
 

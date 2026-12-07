@@ -128,7 +128,8 @@ Where new code goes:
 ## Rules
 
 - Worker code imports only `orca` modules, Node builtins and relative files: Orca loads it without a bundler, and `orca plugin test` refuses any other bare import. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`.
-- `editor/dist` is committed and must match a fresh `npm run build`; CI fails on any difference. Rebuild and commit it after changing `editor/src` or bumping `monaco-editor` or `esbuild`.
+- `editor/dist` is committed and must match a fresh `npm run build`; CI fails on any difference. Rebuild and commit it after changing `editor/src` or bumping `monaco-editor`, `esbuild` or `dompurify`.
+- `dompurify` is a direct dev dependency with an override, and the build swaps Monaco's own copy for it. Bump it there, never through `npm audit fix`.
 - `syntaxes/tm-grammars` is committed build output too: never edit it by hand. Rebuild and commit it after bumping `tm-grammars` or changing the manifest's `syntaxes`. Only the `blade` syntax declares `extensions`; a helper grammar with an extension or file name would take over files Orca colours itself.
 - No symlinks, archives, files with the executable bit, native modules, bytecode or TTF/OTF fonts in the repo. Orca refuses a plugin that holds one; `tests/ship-set.test.ts` checks every tracked file. That is why `AGENTS.md` and `CLAUDE.md` are two files.
 - Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file, 1 MiB per grammar and 16 syntaxes. Listing images: a square PNG or WEBP icon of 128x128 or more and at most 256 KB, at most 6 screenshots of 1280x800 or more and 1536 KB each, a cover of 800x500 or more and 1024 KB, 8 MB together. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).

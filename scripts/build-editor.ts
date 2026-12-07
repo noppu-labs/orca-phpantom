@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 // Adapted from actus7/orca-autocomplete editor/build.mjs @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Builds the editor into editor/dist: Orca installs a plugin as files and runs it with no network and no node_modules, so Monaco and our code ship prebuilt.
 // Run `npm run build` after changing editor/src and commit the result; CI rebuilds and fails when editor/dist differs.
-import { build, type BuildOptions } from 'esbuild';
+import { build, type BuildOptions, type Plugin } from 'esbuild';
 
 import { BYTES_PER_KIB } from '../src/constants/units.ts';
 
@@ -19,6 +19,29 @@ const pluginDir = fileURLToPath(new URL('..', import.meta.url));
 const dist = join(pluginDir, 'editor/dist');
 
 rmSync(dist, { force: true, recursive: true });
+// Why: Monaco imports its own copy of DOMPurify (vs/base/browser/dompurify/dompurify.js), pinned to the version in its package.json.
+// This sends that import to the dompurify package this repository pins, so a fix reaches the bundle without waiting for a Monaco release.
+let redirected = 0;
+const stockDompurify: Plugin = {
+  name: 'stock-dompurify',
+  setup(pluginBuild) {
+    // oxlint-disable-next-line eslint/require-unicode-regexp -- esbuild compiles the filter as a Go regular expression, which rejects the u flag
+    pluginBuild.onResolve({ filter: /^\.\/dompurify\/dompurify\.js$/ }, async (args) => {
+      if (!args.importer.replaceAll('\\', '/').includes('/node_modules/monaco-editor/')) {
+        return null;
+      }
+      const found = await pluginBuild.resolve('dompurify', {
+        kind: 'import-statement',
+        resolveDir: pluginDir,
+      });
+      if (found.errors.length > 0) {
+        return { errors: found.errors };
+      }
+      redirected += 1;
+      return { path: found.path };
+    });
+  },
+};
 const shared: BuildOptions = {
   absWorkingDir: pluginDir,
   bundle: true,
@@ -27,6 +50,7 @@ const shared: BuildOptions = {
   logLevel: 'warning',
   minify: true,
   outdir: 'editor/dist',
+  plugins: [stockDompurify],
   target: 'es2022',
 };
 await build({
@@ -75,6 +99,11 @@ const problems = [
     .filter((file) => file.bytes > MAX_FILE_BYTES)
     .map((file) => `${file.path} is over 10 MiB (${file.bytes} bytes)`),
   ...(built.length > MAX_FILES ? [`${built.length} files, more than ${MAX_FILES}`] : []),
+  ...(redirected === 0
+    ? [
+        'Monaco no longer imports ./dompurify/dompurify.js, so the bundle holds its own DOMPurify, not the pinned one',
+      ]
+    : []),
 ];
 if (problems.length > 0) {
   // oxlint-disable-next-line eslint/no-console -- the build script names the files over Orca's limits before it exits 1

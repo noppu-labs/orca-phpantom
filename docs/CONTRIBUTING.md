@@ -58,11 +58,11 @@ A failure prints a seed, a path and the smallest failing input. Reproduce it by 
 
 ## Dependencies
 
-The plugin has no runtime dependencies. Orca loads the worker without a bundler, so worker code imports only `orca` modules, Node builtins and relative files. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`. `editor/src/vendor/diff3.mjs` is a copied file for that reason (see `THIRD_PARTY_NOTICES.md`). Everything in `package.json` is under `devDependencies`: `monaco-editor` ends up in `editor/dist`, `esbuild` builds it, `tm-grammars` supplies the grammars copied into `syntaxes/tm-grammars`, and the rest is tooling.
+The plugin has no runtime dependencies. Orca loads the worker without a bundler, so worker code imports only `orca` modules, Node builtins and relative files. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`. `editor/src/vendor/diff3.mjs` is a copied file for that reason (see `THIRD_PARTY_NOTICES.md`). Everything in `package.json` is under `devDependencies`: `monaco-editor` and `dompurify` end up in `editor/dist`, `esbuild` builds it, `tm-grammars` supplies the grammars copied into `syntaxes/tm-grammars`, and the rest is tooling.
 
 A dependency is added or changed only in a pull request, where it is reviewed like any other change. `package-lock.json` pins the whole tree and is committed. CI installs with `npm ci --ignore-scripts`, so it uses the locked versions and runs no install script. GitHub Actions are pinned to a commit SHA.
 
-Dependabot opens weekly pull requests for npm packages and GitHub Actions (`.github/dependabot.yml`). `esbuild` and `monaco-editor` come in their own group, because a bump there changes the bundle: check out the branch, run `npm run build` and commit `editor/dist`. `tm-grammars` has its own group for the same reason: a bump changes `syntaxes/tm-grammars`, so run `npm run build` and commit that folder.
+Dependabot opens weekly pull requests for npm packages and GitHub Actions (`.github/dependabot.yml`). `esbuild`, `monaco-editor` and `dompurify` come in their own group, because a bump there changes the bundle: check out the branch, run `npm run build` and commit `editor/dist`. `tm-grammars` has its own group for the same reason: a bump changes `syntaxes/tm-grammars`, so run `npm run build` and commit that folder.
 
 ## Layout
 

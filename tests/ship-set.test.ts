@@ -91,6 +91,31 @@ test('the plugin stays inside its size budget', () => {
   );
 });
 
+// Why: Monaco bundles its own DOMPurify; the build swaps it for the npm package (scripts/build-editor.ts), and this keeps the three places that name its version together.
+test('the bundle carries the DOMPurify that package-lock.json pins, and no other', () => {
+  const lock = JSON.parse(read('package-lock.json')) as {
+    packages: Record<string, { version: string }>;
+  };
+  const { version } = lock.packages['node_modules/dompurify'];
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  assert.ok(
+    major > 3 || (major === 3 && minor >= 5),
+    `dompurify ${version} is below 3.5.0, which fixes GHSA-hrxw-jjj6-2g2j`
+  );
+  const bundled = new Set(
+    paths
+      .filter((path) => path.startsWith('editor/dist/') && path.endsWith('.js'))
+      .flatMap((path) =>
+        [...read(path).matchAll(/DOMPurify (?<v>\d+\.\d+\.\d+)/gu)].map((match) => match.groups?.v)
+      )
+  );
+  assert.deepEqual([...bundled], [version]);
+  assert.ok(
+    read('THIRD_PARTY_NOTICES.md').includes(`is DOMPurify ${version},`),
+    `THIRD_PARTY_NOTICES.md does not name DOMPurify ${version}`
+  );
+});
+
 const BANNED_EXTENSIONS = new Set(
   (
     '.zip .tar .gz .tgz .bz2 .xz .zst .7z .rar .jar .war .apk .deb .rpm .dmg .iso ' +
