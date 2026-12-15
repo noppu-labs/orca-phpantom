@@ -323,6 +323,7 @@ test('integration: a full gitBlame answer carries the model version, not the wor
     return { authors: ['Ada'], id: 'h:1', lines: [0], times: [1], version: 1 };
   };
   const answer = await bridge.gitBlame(null);
-  assert.equal((answer as { version: number }).version, doc.getVersion());
+  assert.ok(answer !== null && 'version' in answer);
+  assert.equal(answer.version, doc.getVersion());
   assert.notEqual(doc.getVersion(), 1);
 });

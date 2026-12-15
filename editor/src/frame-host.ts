@@ -1,7 +1,7 @@
 // Orca's frame API as a BridgeHost, and the code lens and author lens settings as the frame follows them. No Monaco here, so its save hook can be tested against Orca's mock host.
 import type { PluginRequestArgs } from 'orca';
 
-import type { AuthorState } from './author-rows.ts';
+import type { AuthorMode, AuthorState } from './author-rows.ts';
 import type { BridgeHost, WorkspaceContext } from './bridge.ts';
 
 function context(
@@ -69,6 +69,8 @@ function frameHost(): BridgeHost {
 const CODE_LENSES_SETTING = 'codeLenses';
 const AUTHOR_LENS_SETTING = 'authorLens';
 const AUTHOR_LENS_MODE_SETTING = 'authorLensMode';
+/** How long the author lens waits to read `authorLens` again after a failed read: one poll. */
+const SETTINGS_RETRY_MS = 10_000;
 
 /** What the watchers need of Orca's settings; tests pass their own. */
 interface LensSettings {
@@ -123,28 +125,48 @@ function watchCodeLenses(
 
 /**
  * Tells `apply` whether the author lens is wanted and what it shows, now and after each settings
- * change. It is on unless `authorLens` is false, shows the newest author only when `authorLensMode`
- * is `recent`, and is on with `lines` when the settings cannot be read.
+ * change. It is on unless `authorLens` is false, and shows the newest author only when
+ * `authorLensMode` is `recent`. Each setting is read on its own, and a failed read keeps the last
+ * value read: off until `authorLens` has been read once, which is tried again after `retryMs`.
  */
 function watchAuthorLens(
   apply: (state: AuthorState) => void,
-  settings: LensSettings = orca.settings
+  settings: LensSettings = orca.settings,
+  retryMs = SETTINGS_RETRY_MS
 ): { dispose: () => void } {
-  return watchSettings(
-    async (from) => {
-      const [on, mode] = await Promise.all([
-        from.get(AUTHOR_LENS_SETTING),
-        from.get(AUTHOR_LENS_MODE_SETTING),
-      ]);
-      return {
-        mode: mode === 'recent' ? ('recent' as const) : ('lines' as const),
-        on: on !== false,
-      };
+  let state: AuthorState = { mode: 'lines', on: false };
+  // Counts the reads, so an answer that arrives after a later read's, or after dispose, is dropped.
+  let latest = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const read = async <Value>(
+    key: string,
+    parse: (value: unknown) => Value
+  ): Promise<Value | null> => settings.get(key).then(parse, () => null);
+  const reread = (): void => {
+    latest += 1;
+    const mine = latest;
+    clearTimeout(retry);
+    void Promise.all([
+      read(AUTHOR_LENS_SETTING, (value) => value !== false),
+      read(AUTHOR_LENS_MODE_SETTING, (value): AuthorMode =>
+        value === 'recent' ? 'recent' : 'lines'
+      ),
+    ]).then(([on, mode]) => {
+      if (mine !== latest) return;
+      state = { mode: mode ?? state.mode, on: on ?? state.on };
+      apply(state);
+      if (on === null) retry = setTimeout(reread, retryMs);
+    });
+  };
+  reread();
+  const listening = settings.onDidChange(reread);
+  return {
+    dispose() {
+      latest += 1;
+      clearTimeout(retry);
+      listening.dispose();
     },
-    { mode: 'lines', on: true },
-    apply,
-    settings
-  );
+  };
 }
 
 export { frameHost, watchAuthorLens, watchCodeLenses };

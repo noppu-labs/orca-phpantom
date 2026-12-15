@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing';
 
-import { authorRows, rowLabel, rowTooltip } from '../../editor/src/author-rows.ts';
+import { authorRows, rowLabel, rowTooltip, TIP_MAX_AUTHORS } from '../../editor/src/author-rows.ts';
 import type { LspSymbol } from '../../editor/src/lsp-convert.ts';
 
 const range = (start: number, end: number) => ({
@@ -59,6 +59,13 @@ test('ties break on newest line then name', () => {
   assert.equal(authorRows([symbol('A', 5, 0, 1)], same, 'recent')[0]?.name, 'Ada Example');
 });
 
+test('the last tie-break compares names by code unit, whatever the locale', () => {
+  // A locale order puts 'ada' before 'Bob'; by code unit an upper-case B comes first.
+  const blame = { authors: ['ada', 'Bob'], lines: [0, 1], times: [4, 4] };
+  assert.equal(authorRows([symbol('A', 5, 0, 1)], blame, 'lines')[0]?.name, 'Bob');
+  assert.equal(authorRows([symbol('A', 5, 0, 1)], blame, 'recent')[0]?.name, 'Bob');
+});
+
 test('nested methods each get a row', () => {
   const blame = { authors: AUTHORS, lines: [0, 0, 0, 1, 2, 2], times: [1, 1, 1, 2, 3, 3] };
   const rows = authorRows(
@@ -104,4 +111,27 @@ test('rowLabel and rowTooltip copy', () => {
   assert.equal(rowLabel(row), 'Ada Example +1');
   assert.equal(rowLabel({ ...row, others: 0 }), 'Ada Example');
   assert.equal(rowTooltip(row), 'Ada Example: 3 lines\nGrace Sample: 1 line');
+});
+
+test('rowTooltip lists at most TIP_MAX_AUTHORS authors, then how many more', () => {
+  const authors = Array.from({ length: TIP_MAX_AUTHORS + 3 }, (_, index) => ({
+    lines: 1,
+    name: `Author ${index}`,
+  }));
+  const lines = rowTooltip({
+    authors,
+    line: 1,
+    name: 'Author 0',
+    others: authors.length - 1,
+  }).split('\n');
+  assert.equal(lines.length, TIP_MAX_AUTHORS + 1);
+  assert.equal(lines[0], 'Author 0: 1 line');
+  assert.equal(lines.at(-2), `Author ${TIP_MAX_AUTHORS - 1}: 1 line`);
+  assert.equal(lines.at(-1), 'and 3 more');
+  const exact = authors.slice(0, TIP_MAX_AUTHORS);
+  assert.equal(
+    rowTooltip({ authors: exact, line: 1, name: 'Author 0', others: exact.length - 1 }).split('\n')
+      .length,
+    TIP_MAX_AUTHORS
+  );
 });

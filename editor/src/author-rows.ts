@@ -26,7 +26,7 @@ interface Tally {
   newest: number;
 }
 
-/** LSP SymbolKind values for a class, method, constructor, enum, interface, function and struct. */
+/** LSP SymbolKind values. */
 const SYMBOL_KIND = {
   class: 5,
   constructor: 9,
@@ -38,7 +38,11 @@ const SYMBOL_KIND = {
 } as const;
 const ROW_KINDS: ReadonlySet<number> = new Set(Object.values(SYMBOL_KIND));
 
-const byName = (left: Tally, right: Tally): number => left.name.localeCompare(right.name);
+// By code unit, not locale, so every machine picks the same name.
+function byName(left: Tally, right: Tally): number {
+  if (left.name === right.name) return 0;
+  return left.name < right.name ? -1 : 1;
+}
 
 const byLines = (left: Tally, right: Tally): number =>
   right.lines - left.lines || right.newest - left.newest || byName(left, right);
@@ -86,7 +90,7 @@ function* walk(symbols: readonly LspSymbol[]): Generator<LspSymbol> {
   }
 }
 
-/** One row per class, interface, enum, function, method and constructor with a committed line, sorted by line. */
+/** One row per outline symbol of a row kind (traits arrive as classes) with a committed line, sorted by line. */
 function authorRows(symbols: readonly LspSymbol[], blame: Blame, mode: AuthorMode): AuthorRow[] {
   const rank = mode === 'recent' ? byRecent : byLines;
   const rows = new Map<number, AuthorRow>();
@@ -122,10 +126,17 @@ function authorRows(symbols: readonly LspSymbol[], blame: Blame, mode: AuthorMod
 const rowLabel = (row: AuthorRow): string =>
   row.others > 0 ? `${row.name} +${row.others}` : row.name;
 
-const rowTooltip = (row: AuthorRow): string =>
-  row.authors
-    .map((author) => `${author.name}: ${author.lines} ${author.lines === 1 ? 'line' : 'lines'}`)
-    .join('\n');
+/** The tooltip names this many authors at most, then says how many more there are. */
+const TIP_MAX_AUTHORS = 15;
+
+function rowTooltip(row: AuthorRow): string {
+  const listed = row.authors
+    .slice(0, TIP_MAX_AUTHORS)
+    .map((author) => `${author.name}: ${author.lines} ${author.lines === 1 ? 'line' : 'lines'}`);
+  const more = row.authors.length - listed.length;
+  if (more > 0) listed.push(`and ${more} more`);
+  return listed.join('\n');
+}
 
 export type { AuthorMode, AuthorRow, AuthorState };
-export { authorRows, rowLabel, rowTooltip };
+export { authorRows, rowLabel, rowTooltip, TIP_MAX_AUTHORS };

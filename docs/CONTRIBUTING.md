@@ -81,7 +81,6 @@ src/                  # the worker Orca runs (manifest main: src/main.ts)
 editor/
 ├── pages/            # blade.html, php.html, twig.html: the manifest's editor entries
 ├── src/              # Monaco, the bridge to the worker, the language feature providers, the Git gutter, the author rows
-│                     # (author-rows.ts, author-lens.ts, author-lens.css, blame-refused.ts)
 └── dist/             # build output, committed
 scripts/build-editor.ts
 tests/

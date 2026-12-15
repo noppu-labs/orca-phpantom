@@ -20,7 +20,6 @@ const LINE_PX = 21;
 /** Monaco's MouseTargetType: text and a view zone in the content area. */
 const CONTENT_TEXT = 6;
 const CONTENT_VIEW_ZONE = 8;
-/** The fake editor's box on the page, and its size; the fake tooltip's size. */
 const EDITOR_BOX = { left: 100, top: 50 };
 const EDITOR_SIZE = { height: 400, width: 600 };
 const TIP_SIZE = { height: 40, width: 200 };
@@ -178,11 +177,18 @@ function lens(
     [...zones.values()]
       .filter((zone) => zone.afterLineNumber < line)
       .reduce((sum, zone) => sum + (zone.heightInPx ?? 0), 0);
+  // The model's lines; a test may change one, as an edit would.
+  const text = [...TEXT];
   const model = {
     version: 1,
     getVersionId: () => model.version,
-    getLineContent: (line: number) => TEXT[line - 1] ?? '',
-    getLineMaxColumn: (line: number) => (TEXT[line - 1] ?? '').length + 1,
+    // As Monaco's model does, a line past the end throws.
+    getLineContent: (line: number) => {
+      const content = text[line - 1];
+      if (content === undefined) throw new Error(`Illegal value for lineNumber: ${line}`);
+      return content;
+    },
+    getLineMaxColumn: (line: number) => (text[line - 1] ?? '').length + 1,
     getOptions: () => ({ tabSize: 4 }),
     onDidChangeContent: (listener: () => void) => {
       contentListeners.add(listener);
@@ -356,7 +362,7 @@ function lens(
     mouse,
     overlayLayouts,
     overlays,
-    /** The tooltip as drawn: its text and position, or null while it is hidden. */
+    /** The drawn tooltip, null while it is hidden, undefined before Monaco holds it. */
     tip() {
       const widget = overlays.get('phpantom.authorLens.tip');
       if (widget === undefined) return undefined;
@@ -368,6 +374,7 @@ function lens(
     log,
     model,
     page,
+    text,
     view,
     zones,
   };
@@ -1025,4 +1032,143 @@ test('a zone that is not a row shows no tooltip', async () => {
   await tick(TIP_DELAY_MS);
   assert.equal(current.tip(), null);
   current.installed.dispose();
+});
+
+test('an outline that stays empty is asked for less often, until it has symbols or the text changes', async () => {
+  enable();
+  let outline: unknown[] = [];
+  // One token per text, so an unchanged blame is answered with the token alone.
+  const current = lens((_call, it) => it.blame(`h:${it.model.version}`), {
+    outline: () => outline,
+  });
+  await settle();
+  for (let miss = 1; miss < MISSES_BEFORE_BACKOFF; miss++) await tick();
+  assert.equal(current.log.asked.length, MISSES_BEFORE_BACKOFF);
+  for (let idle = 1; idle < BACKOFF_TICKS; idle++) await tick();
+  assert.equal(current.log.calls, MISSES_BEFORE_BACKOFF);
+  assert.equal(current.log.asked.length, MISSES_BEFORE_BACKOFF);
+  await tick();
+  assert.equal(current.log.asked.length, MISSES_BEFORE_BACKOFF + 1);
+  // An outline with symbols puts the poll back at its full rate.
+  outline = OUTLINE;
+  for (let idle = 0; idle < BACKOFF_TICKS; idle++) await tick();
+  assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
+  const { calls } = current.log;
+  await tick();
+  assert.equal(current.log.calls, calls + 1);
+  // So does an edit, once empty outlines have backed the poll off again.
+  outline = [];
+  current.edit();
+  await tick();
+  for (let miss = 1; miss < MISSES_BEFORE_BACKOFF; miss++) await tick();
+  const before = current.log.calls;
+  await tick();
+  assert.equal(current.log.calls, before);
+  current.edit();
+  await tick();
+  assert.equal(current.log.calls, before + 1);
+  current.installed.dispose();
+});
+
+test('after an outline that failed, the next tick asks about the same blame and for the outline alone', async () => {
+  enable();
+  let outline: unknown = null;
+  const current = lens((_call, it) => it.blame(), { outline: () => outline });
+  await settle();
+  assert.equal(current.zones.size, 0);
+  outline = OUTLINE;
+  await tick();
+  assert.deepEqual(current.log.previous, [null, 'h:1']);
+  assert.equal(current.log.asked.length, 2);
+  assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
+  current.installed.dispose();
+});
+
+test('re-indenting a declaration line moves its row with it', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  const method = (): string | undefined =>
+    [...current.zones.values()][1]?.domNode.style.paddingLeft;
+  assert.equal(method(), '28px');
+  current.text[3] = '        function f()';
+  current.edit();
+  assert.equal(method(), '56px');
+  current.text[3] = 'function f()';
+  current.edit();
+  assert.equal(method(), '0px');
+  assert.deepEqual(current.log.laidOut, []);
+  current.installed.dispose();
+});
+
+test('a font change after an edit lays the rows out again without a new blame', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  const ids = [...current.zones.keys()];
+  current.edit();
+  const asked = current.log.previous.length;
+  current.configure('codeLensFontSize', 20);
+  const zones = [...current.zones.values()];
+  assert.deepEqual(
+    zones.map((zone) => [
+      zone.heightInPx,
+      zone.domNode.style.fontSize,
+      zone.domNode.style.lineHeight,
+    ]),
+    [
+      [30, '20px', '30px'],
+      [30, '20px', '30px'],
+    ]
+  );
+  assert.deepEqual(current.log.laidOut, ids);
+  assert.equal(current.log.previous.length, asked);
+  current.installed.dispose();
+});
+
+test('the tooltip is no taller than the editor', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  const [first] = current.zones.keys();
+  current.hover(first ?? null);
+  await tick(TIP_DELAY_MS);
+  const tip = current.overlays.get('phpantom.authorLens.tip')?.getDomNode();
+  assert.equal(tip?.style.maxHeight, `${EDITOR_SIZE.height}px`);
+  current.installed.dispose();
+});
+
+test('a row that cannot be built leaves the rows drawn before, and no zone behind', async () => {
+  enable();
+  const logged = mock.method(console, 'error', () => undefined);
+  let outlines = 0;
+  try {
+    const current = lens(
+      (call, it) => {
+        if (call === 0) return it.blame();
+        // A blame of more lines than the model has, with an outline that reaches past its end.
+        const longer = it.blame('h:2');
+        return { ...longer, lines: [...longer.lines, 0, 0, 0], times: [...longer.times, 1, 1, 1] };
+      },
+      {
+        outline: () =>
+          outlines++ === 0
+            ? OUTLINE
+            : [
+                ...OUTLINE,
+                { kind: 12, name: 'g', range: range(7, 9), selectionRange: range(8, 8) },
+              ],
+      }
+    );
+    await settle();
+    const before = [...current.zones.keys()];
+    assert.equal(before.length, 2);
+    await current.installed.refresh();
+    assert.equal(logged.mock.callCount(), 1);
+    assert.deepEqual([...current.zones.keys()], before);
+    assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
+    current.installed.dispose();
+  } finally {
+    logged.mock.restore();
+  }
 });

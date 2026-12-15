@@ -519,7 +519,7 @@ class LspBridge {
     if (attachment === null || !isTruthy(attachment.session)) {
       throw new BlameRefusedError('no session');
     }
-    // Why: changes Orca refused are not in the worker's copy yet, so the blame would be of older text.
+    // As in askDetailed: the worker's copy lacks the changes Orca refused.
     if (this.unsent.length > 0) throw new BlameRefusedError('edits unsent');
     const { session, uri } = attachment;
     const askedAt = this.source.getVersion();

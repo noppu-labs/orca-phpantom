@@ -978,9 +978,9 @@ test('a ping that never answers does not stop the pings of the next attach', asy
 
 // --- Orca's rate limit ---
 
-/** A refusal as Orca's frame shell builds it: an Error with `code`, `retryable` and, sometimes, `retryAfterMs`. */
 const refusedBlame = (error: unknown): boolean => error instanceof BlameRefusedError;
 
+/** A refusal as Orca's frame shell builds it: an Error with `code`, `retryable` and, sometimes, `retryAfterMs`. */
 function hostError(code: string, message: string, retryAfterMs?: number): Error {
   return Object.assign(new Error(message), {
     code,
@@ -1544,7 +1544,9 @@ test('gitBlame answers version -1 when an edit lands while it is in flight', asy
   const bridge = new LspBridge(host, doc, FAST);
   await bridge.attach();
   stubBlame(host, FULL_BLAME, () => doc.edit(0, 0, '// typed meanwhile\n'));
-  assert.equal(((await bridge.gitBlame(null)) as { version: number }).version, STALE_VERSION);
+  const answer = await bridge.gitBlame(null);
+  assert.ok(answer !== null && 'version' in answer);
+  assert.equal(answer.version, STALE_VERSION);
   bridge.dispose();
 });
 

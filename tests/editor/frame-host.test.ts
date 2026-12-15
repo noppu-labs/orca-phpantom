@@ -143,7 +143,8 @@ test('a slow read of the setting never overrides a later one, and nothing is app
 
 function keyedSettings(values: Record<string, unknown>) {
   const listeners = new Set<() => void>();
-  const state = { asked: [] as string[], fail: false, values };
+  // `failing` names the keys whose reads fail; `fail` fails them all.
+  const state = { asked: [] as string[], fail: false, failing: [] as string[], values };
   return {
     state,
     change(next: Record<string, unknown>) {
@@ -154,7 +155,7 @@ function keyedSettings(values: Record<string, unknown>) {
     settings: {
       get: async (key: string) => {
         state.asked.push(key);
-        if (state.fail) throw new Error('settings unavailable');
+        if (state.fail || state.failing.includes(key)) throw new Error('settings unavailable');
         return state.values[key];
       },
       onDidChange(listener: () => void) {
@@ -192,11 +193,91 @@ test('watchAuthorLens defaults on and lines, and reads recent', async () => {
   assert.equal(fake.listeners.size, 0);
 });
 
-test('a failed read means on and lines', async () => {
-  const fake = keyedSettings({ authorLens: false, authorLensMode: 'recent' });
+test('a failed read never turns the rows on', async () => {
+  const fake = keyedSettings({ authorLens: true, authorLensMode: 'recent' });
   fake.state.fail = true;
   const applied: unknown[] = [];
-  watchAuthorLens((state) => applied.push(state), fake.settings);
+  const watching = watchAuthorLens((state) => applied.push(state), fake.settings);
   await turn();
-  assert.deepEqual(applied, [{ mode: 'lines', on: true }]);
+  assert.deepEqual(applied, [{ mode: 'lines', on: false }]);
+  // Read once, the values hold when a later read fails.
+  fake.state.fail = false;
+  fake.change({ authorLens: true, authorLensMode: 'recent' });
+  await turn();
+  fake.state.fail = true;
+  fake.change({ authorLens: false, authorLensMode: 'lines' });
+  await turn();
+  assert.deepEqual(applied, [
+    { mode: 'lines', on: false },
+    { mode: 'recent', on: true },
+    { mode: 'recent', on: true },
+  ]);
+  watching.dispose();
+});
+
+test('authorLens set to false stays off when the mode cannot be read', async () => {
+  const fake = keyedSettings({ authorLens: false, authorLensMode: 'recent' });
+  fake.state.failing = ['authorLensMode'];
+  const applied: unknown[] = [];
+  const watching = watchAuthorLens((state) => applied.push(state), fake.settings);
+  await turn();
+  fake.change({ authorLens: false, authorLensMode: 'recent' });
+  await turn();
+  assert.deepEqual(applied, [
+    { mode: 'lines', on: false },
+    { mode: 'lines', on: false },
+  ]);
+  // A mode that cannot be read keeps the last one read and leaves on and off to authorLens.
+  fake.state.failing = [];
+  fake.change({ authorLens: true, authorLensMode: 'recent' });
+  await turn();
+  fake.state.failing = ['authorLensMode'];
+  fake.change({ authorLens: true, authorLensMode: 'lines' });
+  await turn();
+  assert.deepEqual(applied.slice(2), [
+    { mode: 'recent', on: true },
+    { mode: 'recent', on: true },
+  ]);
+  watching.dispose();
+});
+
+const wait = async (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+test('authorLens is read again a while after a failed read', async () => {
+  const fake = keyedSettings({ authorLens: true });
+  fake.state.failing = ['authorLens'];
+  const applied: unknown[] = [];
+  const watching = watchAuthorLens((state) => applied.push(state), fake.settings, 1);
+  try {
+    await turn();
+    assert.deepEqual(applied, [{ mode: 'lines', on: false }]);
+    fake.state.failing = [];
+    await wait(20);
+    assert.deepEqual(applied, [
+      { mode: 'lines', on: false },
+      { mode: 'lines', on: true },
+    ]);
+    // Once read, nothing is asked again until the settings change.
+    const asked = fake.state.asked.length;
+    await wait(20);
+    assert.equal(fake.state.asked.length, asked);
+  } finally {
+    watching.dispose();
+  }
+});
+
+test('dispose stops a pending read of authorLens', async () => {
+  const fake = keyedSettings({ authorLens: true });
+  fake.state.failing = ['authorLens'];
+  const applied: unknown[] = [];
+  const watching = watchAuthorLens((state) => applied.push(state), fake.settings, 1);
+  await turn();
+  watching.dispose();
+  const asked = fake.state.asked.length;
+  await wait(20);
+  assert.equal(fake.state.asked.length, asked);
+  assert.equal(applied.length, 1);
 });

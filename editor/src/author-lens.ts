@@ -19,8 +19,8 @@ const AUTHOR_REFRESH_MS = 10_000;
 /** The poll waits until the model has been still this long, so it does not blame text mid-word. */
 const AUTHOR_QUIET_MS = 2000;
 /**
- * Monaco orders view zones after one line by ordinal, lowest first (linesLayout.js). The code-lens
- * zone has none, so its afterColumn of 1073741824 stands in (viewZones.js); a lower one draws above it.
+ * Monaco orders zones after one line by ordinal, lowest first. The code-lens zone has none, so its
+ * afterColumn of 1073741824 (codelensWidget.js) stands in; a lower ordinal draws above it.
  */
 const AUTHOR_ZONE_ORDINAL = 1_000_000;
 /** Monaco's code-lens row: never shorter than 1.3 times its font, which is 90% of the editor's unless set. */
@@ -51,7 +51,6 @@ interface Layout {
 
 type Page = Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener' | 'createElement'>;
 
-/** A row's zone and the tooltip text for it. */
 interface ZoneEntry {
   id: string;
   zone: monaco.editor.IViewZone;
@@ -87,7 +86,9 @@ function installAuthorLens(
   const option = api.editor.EditorOption;
   // Off until the setting is read: someone who turned it off must not have Git run for it.
   let state: AuthorState = { mode: 'lines', on: false };
+  // The token of the rows drawn, and the last full blame of the model's text, which may not be drawn yet.
   let id: string | null = null;
+  let full: GitBlame | null = null;
   let drawn: Drawn | null = null;
   let zones: ZoneEntry[] = [];
   // Track each row's line through edits, as Monaco's own lenses do, for a relayout that re-reads afterLineNumber.
@@ -130,16 +131,25 @@ function installAuthorLens(
     };
   }
 
-  function rowNode(row: AuthorRow, size: Layout): HTMLElement {
-    const node = page.createElement('div');
-    node.className = 'phpantom-author-lens';
+  // Monaco places a lens at its line's first non-blank column (codelensWidget.js, updatePosition).
+  function indent(node: HTMLElement, line: number, spaceWidth: number): void {
+    const columns = indentColumns(model.getLineContent(line), model.getOptions().tabSize);
+    const padding = `${columns * spaceWidth}px`;
+    if (node.style.paddingLeft !== padding) node.style.paddingLeft = padding;
+  }
+
+  function style(node: HTMLElement, line: number, size: Layout): void {
     node.style.fontSize = `${size.fontSize}px`;
     node.style.lineHeight = `${size.height}px`;
     node.style.fontFeatureSettings = size.fontFeatureSettings;
-    if (size.fontFamily) node.style.fontFamily = size.fontFamily;
-    // Monaco places a lens at its line's first non-blank column (codelensWidget.js, updatePosition).
-    const indent = indentColumns(model.getLineContent(row.line), model.getOptions().tabSize);
-    node.style.paddingLeft = `${indent * size.spaceWidth}px`;
+    node.style.fontFamily = size.fontFamily;
+    indent(node, line, size.spaceWidth);
+  }
+
+  function rowNode(row: AuthorRow, size: Layout): HTMLElement {
+    const node = page.createElement('div');
+    node.className = 'phpantom-author-lens';
+    style(node, row.line, size);
     const icon = page.createElement('span');
     icon.className = 'codicon codicon-organization';
     // A string appended is a text node: a name is never read as markup.
@@ -195,17 +205,35 @@ function installAuthorLens(
 
   function replaceZones(rows: AuthorRow[], size: Layout): void {
     hideTip();
+    // Every node is built before Monaco is touched, so a row that fails leaves the old zones as they were.
+    const built = rows.map((row) => ({
+      tip: rowTooltip(row),
+      zone: {
+        afterLineNumber: row.line - 1,
+        domNode: rowNode(row, size),
+        heightInPx: size.height,
+        ordinal: AUTHOR_ZONE_ORDINAL,
+        suppressMouseDown: true,
+      },
+    }));
     editor.changeViewZones((accessor) => {
       for (const old of zones) accessor.removeZone(old.id);
-      zones = rows.map((row) => {
-        const zone: monaco.editor.IViewZone = {
-          afterLineNumber: row.line - 1,
-          domNode: rowNode(row, size),
-          heightInPx: size.height,
-          ordinal: AUTHOR_ZONE_ORDINAL,
-          suppressMouseDown: true,
-        };
-        return { id: accessor.addZone(zone), tip: rowTooltip(row), zone };
+      zones = built.map(({ tip, zone }) => ({ id: accessor.addZone(zone), tip, zone }));
+    });
+  }
+
+  /** A font or line height change: the rows take the lens row's new size without a new blame. */
+  function restyle(): void {
+    if (zones.length === 0) return;
+    const size = layout();
+    hideTip();
+    keepingScroll(() => {
+      editor.changeViewZones((accessor) => {
+        for (const { id: zoneId, zone } of zones) {
+          zone.heightInPx = size.height;
+          style(zone.domNode, zone.afterLineNumber + 1, size);
+          accessor.layoutZone(zoneId);
+        }
       });
     });
   }
@@ -237,11 +265,11 @@ function installAuthorLens(
     editor.layoutOverlayWidget(tipWidget);
   }
 
-  /** Shows `text` below the pointer, or above it when there is no room below, kept inside the editor. */
   function showTip(text: string): void {
-    tip.textContent = text;
-    tip.style.display = '';
     const { height, width } = editor.getLayoutInfo();
+    tip.textContent = text;
+    tip.style.maxHeight = `${height}px`;
+    tip.style.display = '';
     const below = pointer.top + TIP_OFFSET_PX;
     const top =
       below + tip.offsetHeight > height ? pointer.top - TIP_OFFSET_PX - tip.offsetHeight : below;
@@ -269,7 +297,6 @@ function installAuthorLens(
     };
     if (tipZone === entry.id) return;
     if (tipAt === null) {
-      // The pointer came onto a row: show its tooltip once it rests there.
       clearTimeout(tipTimer);
       tipZone = entry.id;
       tipTimer = setTimeout(() => {
@@ -286,10 +313,11 @@ function installAuthorLens(
   function clear(): void {
     drawn = null;
     id = null;
+    full = null;
     draw();
   }
 
-  /** Asks now, or when the blame out now ends: that one may be dropped, its epoch passed. */
+  /** Asks now, or once the blame in flight ends, since that one may be dropped as outdated. */
   function askSoon(): void {
     if (refreshing) again = true;
     else void run(false);
@@ -308,11 +336,12 @@ function installAuthorLens(
    */
   async function fetchRows(asked: number): Promise<Drawn | 'clear' | null> {
     const version = model.getVersionId();
+    // A full blame of this text that was never drawn (its outline failed) is the one to ask about.
+    const previous = full?.version === version ? full.id : id;
     let next: Awaited<ReturnType<typeof bridge.gitBlame>>;
     try {
-      next = await bridge.gitBlame(id);
+      next = await bridge.gitBlame(previous);
     } catch (error) {
-      // Git could not finish (a timeout, say): no poll asks again until something changes. A refusal is asked again on the next tick.
       if (!(error instanceof BlameRefusedError)) failedAt = version;
       return null;
     }
@@ -322,6 +351,7 @@ function installAuthorLens(
     // Detached: the next ask is for a full answer.
     if ('detached' in next) {
       id = null;
+      full = null;
       return null;
     }
     let blame: GitBlame;
@@ -329,9 +359,14 @@ function installAuthorLens(
       // About text the model has left (-1 from the bridge): the rows stay as they are.
       if (next.version !== model.getVersionId()) return null;
       blame = next;
-    } else if (drawn?.symbols.length === 0 && drawn.blame.version === model.getVersionId()) {
-      // Unchanged over an empty outline, which PHPantom may send while it indexes: ask it alone again.
-      ({ blame } = drawn);
+      full = next;
+    } else if (
+      next.id === full?.id &&
+      full.version === model.getVersionId() &&
+      (drawn?.blame !== full || drawn.symbols.length === 0)
+    ) {
+      // Unchanged, over an outline that failed or came back empty, as PHPantom's may while it indexes: ask it alone again.
+      blame = full;
     } else {
       return null;
     }
@@ -360,13 +395,15 @@ function installAuthorLens(
         misses += 1;
         clear();
       } else if (found !== null) {
-        misses = 0;
+        // An empty outline counts as a miss, so a file with no symbols is asked about less often.
+        misses = found.symbols.length === 0 ? misses + 1 : 0;
         draw(found);
-        // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
         drawn = found;
         ({ id } = found.blame);
       }
     } catch (error) {
+      // A blame whose rows failed to draw is not asked about as unchanged.
+      full = null;
       // oxlint-disable-next-line eslint/no-console -- last resort for rows that failed to draw: Orca copies a frame's console errors into orca plugin logs
       console.error('PHPantom author lens failed to draw', error);
     } finally {
@@ -390,6 +427,7 @@ function installAuthorLens(
     if (options.full === true) {
       // Ready, perhaps from a new worker whose revisions start again: an old id could falsely match.
       id = null;
+      full = null;
       epoch += 1;
       if (refreshing) {
         again = true;
@@ -408,6 +446,7 @@ function installAuthorLens(
     const gone: ZoneEntry[] = [];
     const moved: ZoneEntry[] = [];
     const lines = new Set<number>();
+    const { spaceWidth } = zones.length > 0 ? layout() : { spaceWidth: 0 };
     for (const [index, entry] of zones.entries()) {
       const range = anchors.getRange(index);
       if (range === null || range.isEmpty() || lines.has(range.startLineNumber)) {
@@ -416,6 +455,8 @@ function installAuthorLens(
       }
       lines.add(range.startLineNumber);
       kept.push({ entry, range });
+      // A re-indented line moves its row with it.
+      indent(entry.zone.domNode, range.startLineNumber, spaceWidth);
       if (entry.zone.afterLineNumber !== range.startLineNumber - 1) {
         entry.zone.afterLineNumber = range.startLineNumber - 1;
         moved.push(entry);
@@ -443,7 +484,7 @@ function installAuthorLens(
         option.codeLensFontFamily,
       ].some((changedOption) => event.hasChanged(changedOption))
     ) {
-      redraw();
+      restyle();
     }
   });
   const poll = setInterval(() => {
