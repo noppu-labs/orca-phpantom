@@ -31,8 +31,8 @@
     },
     {
       "path": "images/code-lenses.png",
-      "alt": "Code lenses above a Product model: 16 references and links to its factory, policy and migration, and reference counts above each member",
-      "caption": "Code lenses count references and link a model to its factory, policy and migration"
+      "alt": "Author rows such as Priya Raman +2 above a Laravel controller's code lenses, which name each action's route, and the gutter marking uncommitted lines",
+      "caption": "See who wrote each method, the route it answers and what changed since the last commit"
     },
     {
       "path": "images/references.png",
