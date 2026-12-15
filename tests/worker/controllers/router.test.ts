@@ -1771,6 +1771,32 @@ test('gitBaseline logs once and answers null when Git is missing', async () => {
   assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
 });
 
+test('restartAll forgets the Git lookup, so the next request looks again', async () => {
+  let probes = 0;
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const open = async () =>
+    openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text: '<?php // ok\n' });
+  const first = await open();
+  assert.equal(
+    await router.gitBaseline({ docId: 'd1', session: first.session, previous: null }),
+    null
+  );
+  await router.restartAll();
+  const second = await open();
+  assert.equal(
+    await router.gitBaseline({ docId: 'd1', session: second.session, previous: null }),
+    null
+  );
+  assert.equal(probes, 2);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 2);
+});
+
 test('a rejecting Git lookup answers null and logs once', async () => {
   const { worker, router, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },

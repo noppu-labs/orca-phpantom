@@ -9,6 +9,13 @@ const PROBE_TIMEOUT_MS = 3000;
 const POSIX_DIRS_BEFORE_NIX = ['/usr/bin', '/usr/local/bin', '/opt/homebrew/bin', '/opt/local/bin'];
 const POSIX_DIRS_AFTER_NIX = ['/run/current-system/sw/bin', '/nix/var/nix/profiles/default/bin'];
 const NIX_PROFILE = '.nix-profile/bin';
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/u;
+const WINDOWS_UNC_PATH = /^\\\\[^\\]+\\[^\\]+/u;
+
+// On Windows only a drive path or a UNC path counts. Node resolves a root-relative `\tools` against the drive of the child's cwd.
+// The probe and the real calls run in different folders, so they could find different executables.
+const isAbsoluteDir = (dir: string, windows: boolean): boolean =>
+  windows ? WINDOWS_DRIVE_PATH.test(dir) || WINDOWS_UNC_PATH.test(dir) : path.posix.isAbsolute(dir);
 
 // Where Git is looked for. A relative PATH entry is dropped, because Git runs in the document's folder.
 // That folder could otherwise supply the executable.
@@ -17,7 +24,7 @@ function gitCandidates(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: 
   const flavour = windows ? path.win32 : path.posix;
   const dirs = (env.PATH ?? '')
     .split(flavour.delimiter)
-    .filter((dir) => dir !== '' && flavour.isAbsolute(dir));
+    .filter((dir) => dir !== '' && isAbsoluteDir(dir, windows));
   if (windows) {
     const folders: [string | undefined, string[]][] = [
       [env.ProgramFiles, ['Git', 'cmd']],

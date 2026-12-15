@@ -59,7 +59,7 @@ On macOS and Windows one native recursive watch covers the root. Elsewhere each 
 
 ### Restart
 
-`PHPantom: Restart language servers` stops every PHPantom, forgets the binary, and posts `restarting` to each open tab, which then attaches again. When a PHPantom exits on its own, its tabs get an `error` status and attach again later. A root is started again after a crash at most 3 times in 5 minutes. After that, opening a file there answers an error until the oldest of those restarts is 5 minutes old or the command runs.
+`PHPantom: Restart language servers` stops every PHPantom, forgets the binary and the Git lookup, and posts `restarting` to each open tab, which then attaches again. When a PHPantom exits on its own, its tabs get an `error` status and attach again later. A root is started again after a crash at most 3 times in 5 minutes. After that, opening a file there answers an error until the oldest of those restarts is 5 minutes old or the command runs.
 
 ### Binary lookup and download
 
@@ -134,7 +134,7 @@ The worker writes nothing in workspaces. It watches each Composer root it runs P
 
 The worker writes to Orca's plugin log: which binary it uses, server starts and stops, released documents, PHPantom's error and warning log messages, messages from PHPantom it could not use, and its stderr tail when it exits.
 
-When Git is not found, the worker logs `Git not found in PATH or the usual folders; the Git gutter stays empty.` once, and the gutter stays empty.
+When Git is not found, the worker logs `Git not found in PATH or the usual folders; the Git gutter stays empty.` once per lookup, and the gutter stays empty.
 
 ### Git gutter
 
@@ -142,7 +142,7 @@ The frame marks the lines that differ from `HEAD` in the margin: green for added
 
 The frame asks when the editor takes focus, when the tab becomes visible and every 10 seconds while it is visible. After three answers of null in a row it asks about once a minute, until an answer is not null. An answer of `detached` is not counted: the frame keeps its marks and baseline id, as it does when Orca holds a request back. Each request counts against the tab's share of Orca's frame calls that passive requests use (`takePassive` in `editor/src/pacer.ts`), and a request Orca holds back is retried on the next visible tick. The previous blob id travels with each request, so an unchanged file costs one short answer.
 
-The worker finds Git once, on the first request, and keeps the answer. It looks in the absolute folders of `PATH` (a relative entry is dropped, because Git runs in the document's folder and that folder could otherwise supply the executable), then in folders where Git is usually installed: `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/opt/local/bin`, `~/.nix-profile/bin` and Nix's system folders on macOS and Linux; the Git for Windows and Scoop folders on Windows. A candidate counts when it is executable and answers `git --version` within 3 seconds. Each candidate is probed once per worker, not on every request. On a Mac without the Command Line Tools, `/usr/bin/git` is the `xcode-select` stub, and probing it may show Apple's install dialog once each time the worker starts. That has not been tried.
+The worker finds Git on the first request and keeps the answer until the servers are restarted, so a restart looks again and, when Git is still missing, logs the line again. It looks in the absolute folders of `PATH` (a relative entry is dropped, because Git runs in the document's folder and that folder could otherwise supply the executable; on Windows only a drive path such as `C:\tools` or a UNC path counts, since a root-relative `\tools` would resolve against the drive of whichever folder Git runs in), then in folders where Git is usually installed: `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/opt/local/bin`, `~/.nix-profile/bin` and Nix's system folders on macOS and Linux; the Git for Windows and Scoop folders on Windows. A candidate counts when it is executable and answers `git --version` within 3 seconds. Each candidate is probed once per lookup, not on every request. On a Mac without the Command Line Tools, `/usr/bin/git` is the `xcode-select` stub, and probing it may show Apple's install dialog once each time the worker starts or the servers are restarted. That has not been tried.
 
 Git runs in the document's folder with no shell, and repository config must not run code. Each command that reads the repository carries `-c core.fsmonitor=` (an empty value, because Git 2.35 and older read `false` as a hook path), `-c protocol.allow=never`, `-c safe.bareRepository=explicit`, `--no-optional-locks` and `--literal-pathspecs`. The environment drops every `GIT_*` variable the shell exported, so a `GIT_DIR` or `GIT_INDEX_FILE` cannot redirect the lookup, and sets `GIT_ALLOW_PROTOCOL=` (empty), `GIT_NO_LAZY_FETCH=1` and `GIT_TERMINAL_PROMPT=0`.
 

@@ -220,7 +220,7 @@ class Router {
     events: ServerEvents
   ) => PhpantomServer;
   private readonly findGit: () => Promise<string | null>;
-  /** The one Git lookup of this worker; its `null` is logged once. */
+  /** The Git lookup, kept until `restartAll`; its `null` is logged once per lookup. */
   private git: Promise<string | null> | null = null;
   private readonly idleMs: number;
   private readonly leaseMs: number;
@@ -494,6 +494,8 @@ class Router {
     this.reveals.clear();
     this.forgetBinary();
     this.resolveError = null;
+    // Why: someone who installed Git after seeing the log line expects a restart to look again.
+    this.git = null;
     await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
     this.updateStatus();
     const running = entries.filter((entry) => entry.state.phase !== 'error').length;

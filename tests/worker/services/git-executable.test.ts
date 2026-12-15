@@ -69,6 +69,20 @@ test('Windows PATH is split on semicolons and a relative entry is dropped', () =
   assert.ok(!list.some((item) => item.includes('rel')));
 });
 
+test('Windows PATH keeps drive and UNC entries and drops root-relative ones', () => {
+  const list = gitCandidates(
+    { PATH: String.raw`\tools;/tools;C:/fwd;\\server\share\bin;C:rel;E:\three` },
+    'win32',
+    String.raw`C:\Users\u`
+  );
+  assert.deepEqual(list.slice(0, 3), [
+    String.raw`C:\fwd\git.exe`,
+    String.raw`\\server\share\bin\git.exe`,
+    String.raw`E:\three\git.exe`,
+  ]);
+  assert.ok(!list.some((item) => item.includes('tools') || item.includes('rel')));
+});
+
 test('the default probe accepts only an executable that runs and exits 0', async () => {
   if (process.platform === 'win32') return;
   const dir = await mkdtemp(join(tmpdir(), 'phpantom-probe-'));

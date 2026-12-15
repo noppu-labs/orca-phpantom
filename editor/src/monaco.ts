@@ -117,5 +117,5 @@ async function lineDiff(original: monaco.Uri, modified: monaco.Uri): Promise<Lin
     false
   );
 }
-export { commandRunner, DIFF_BUDGET_MS, isDiffWorker, lineDiff, monaco, nameModel };
-export type { CommandRunner, LineChange, LineDiff, LineSpan };
+export { commandRunner, lineDiff, monaco, nameModel };
+export type { CommandRunner, LineChange };
