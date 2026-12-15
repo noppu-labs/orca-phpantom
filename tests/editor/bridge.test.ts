@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing';
 
+import { BlameRefusedError } from '../../editor/src/blame-refused.ts';
 import { LspBridge, type BridgeHost, type WorkspaceContext } from '../../editor/src/bridge.ts';
 import { encodedSize } from '../../editor/src/split.ts';
 import { STALE_VERSION } from '../../src/constants/blame.ts';
@@ -978,6 +979,8 @@ test('a ping that never answers does not stop the pings of the next attach', asy
 // --- Orca's rate limit ---
 
 /** A refusal as Orca's frame shell builds it: an Error with `code`, `retryable` and, sometimes, `retryAfterMs`. */
+const refusedBlame = (error: unknown): boolean => error instanceof BlameRefusedError;
+
 function hostError(code: string, message: string, retryAfterMs?: number): Error {
   return Object.assign(new Error(message), {
     code,
@@ -1506,7 +1509,7 @@ test('gitBlame throws when the pacer refuses', async () => {
   await bridge.attach();
   await bridge.gitBlame(null);
   assert.equal(host.calls('phpantom.gitBlame').length, 1);
-  await assert.rejects(bridge.gitBlame(null), /Git blame unavailable/u);
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
   assert.equal(host.calls('phpantom.gitBlame').length, 1);
   bridge.dispose();
 });
@@ -1564,7 +1567,43 @@ test('gitBlame throws while changes the worker refused are unsent', async () => 
       ? Object.assign(new Error('busy'), { code: 'unavailable' })
       : undefined;
   doc.edit(0, 0, '// held\n');
-  await assert.rejects(bridge.gitBlame(null), /Git blame unavailable/u);
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
   assert.equal(host.calls('phpantom.gitBlame').length, 0);
+  bridge.dispose();
+});
+
+// Fails phpantom.gitBlame with `error`, and answers everything else as the fake host does.
+function failBlame(host: FakeHost, error: Error): void {
+  const real = host.request.bind(host);
+  host.request = (async (name: string, input: any, options?: any) => {
+    if (name !== 'phpantom.gitBlame') return real(name as any, input, options);
+    throw error;
+  }) as FakeHost['request'];
+}
+
+test('gitBlame refuses, as the bridge does, when Orca rate-limits it', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), FAST);
+  await bridge.attach();
+  failBlame(host, hostError('rate_limited', 'too many panel requests'));
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
+  bridge.dispose();
+});
+
+test('gitBlame answers detached when the worker is unavailable', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), FAST);
+  await bridge.attach();
+  failBlame(host, hostError('unavailable', 'the worker stopped'));
+  assert.deepEqual(await bridge.gitBlame(null), { detached: true });
+  bridge.dispose();
+});
+
+test('gitBlame passes on a worker failure as it is, not as a refusal', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), FAST);
+  await bridge.attach();
+  failBlame(host, hostError('action_failed', 'Git was killed'));
+  await assert.rejects(bridge.gitBlame(null), (error) => !refusedBlame(error));
   bridge.dispose();
 });

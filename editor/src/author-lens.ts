@@ -8,8 +8,10 @@ import {
   type AuthorRow,
   type AuthorState,
 } from './author-rows.ts';
+import { BlameRefusedError } from './blame-refused.ts';
 import type { LspBridge } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
+import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from './git-gutter.ts';
 import { isSymbolList, type LspSymbol } from './lsp-convert.ts';
 import type { monaco } from './monaco.ts';
 
@@ -80,8 +82,11 @@ function installAuthorLens(
   // Bumped when the change token must not be trusted: a blame asked before then neither keeps its id nor draws.
   let epoch = 0;
   let changedAt = Number.NEGATIVE_INFINITY;
-  // The model version when the last blame request failed; the poll waits for another.
+  // The model version when Git last could not finish a blame; the poll waits for another.
   let failedAt: number | null = null;
+  // Answers in a row that drew nothing (no blame, or an empty outline), as the gutter counts its misses.
+  let misses = 0;
+  let idleTicks = 0;
   const abort = new AbortController();
 
   // Copied from Monaco's CodeLensContribution._getLayoutInfo and _updateLensStyle (codelensController.js).
@@ -217,24 +222,34 @@ function installAuthorLens(
    * one keeps the rows until the next tick.
    */
   async function fetchRows(asked: number): Promise<Drawn | 'clear' | null> {
+    const version = model.getVersionId();
     let next: Awaited<ReturnType<typeof bridge.gitBlame>>;
     try {
       next = await bridge.gitBlame(id);
-    } catch {
-      // Refused, rate-limited, or Git could not finish (a timeout, say): no poll asks again until something changes.
-      failedAt = model.getVersionId();
+    } catch (error) {
+      // Git could not finish (a timeout, say): no poll asks again until something changes. A refusal is asked again on the next tick.
+      if (!(error instanceof BlameRefusedError)) failedAt = version;
       return null;
     }
     failedAt = null;
     if (outdated(asked)) return null;
     if (next === null) return 'clear';
-    // Detached: the worker is between sessions, whose counter restarts, so the next ask is for a full answer.
+    // Detached: the next ask is for a full answer.
     if ('detached' in next) {
       id = null;
       return null;
     }
-    // Unchanged, or about text the model has left (-1 from the bridge): the rows stay as they are.
-    if (!('lines' in next) || next.version !== model.getVersionId()) return null;
+    let blame: GitBlame;
+    if ('lines' in next) {
+      // About text the model has left (-1 from the bridge): the rows stay as they are.
+      if (next.version !== model.getVersionId()) return null;
+      blame = next;
+    } else if (drawn?.symbols.length === 0 && drawn.blame.version === model.getVersionId()) {
+      // Unchanged over an empty outline, which PHPantom may send while it indexes: ask it alone again.
+      ({ blame } = drawn);
+    } else {
+      return null;
+    }
     let outline: unknown;
     try {
       outline = await bridge.ask('textDocument/documentSymbol', {}, abort.signal, {
@@ -244,8 +259,8 @@ function installAuthorLens(
       return null;
     }
     if (outdated(asked)) return null;
-    if (!isSymbolList(outline) || model.getVersionId() !== next.version) return null;
-    return { blame: next, symbols: outline };
+    if (!isSymbolList(outline) || model.getVersionId() !== blame.version) return null;
+    return { blame, symbols: outline };
   }
 
   async function run(poll: boolean): Promise<void> {
@@ -257,13 +272,14 @@ function installAuthorLens(
     try {
       const found = await fetchRows(epoch);
       if (found === 'clear') {
+        misses += 1;
         clear();
       } else if (found !== null) {
+        misses = found.symbols.length > 0 ? 0 : misses + 1;
         draw(found);
         // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
-        // An empty outline may be PHPantom still indexing: no rows, and no id, so the next tick asks again.
         drawn = found;
-        id = found.symbols.length > 0 ? found.blame.id : null;
+        ({ id } = found.blame);
       }
     } catch (error) {
       // oxlint-disable-next-line eslint/no-console -- last resort for rows that failed to draw: Orca copies a frame's console errors into orca plugin logs
@@ -277,11 +293,17 @@ function installAuthorLens(
     }
   }
 
-  async function refresh(options: { full?: boolean } = {}): Promise<void> {
-    // Focus, a shown tab or ready: the poll may ask again after a failure.
+  /** An edit, focus, a shown tab or ready: the poll asks at its full rate again, and after a failure. */
+  function wake(): void {
     failedAt = null;
+    misses = 0;
+    idleTicks = 0;
+  }
+
+  async function refresh(options: { full?: boolean } = {}): Promise<void> {
+    wake();
     if (options.full === true) {
-      // Ready after a restart: the worker's counter starts again at 1, so an old id could falsely match.
+      // Ready, perhaps from a new worker whose revisions start again: an old id could falsely match.
       id = null;
       epoch += 1;
       if (refreshing) {
@@ -294,6 +316,7 @@ function installAuthorLens(
 
   const changed = model.onDidChangeContent(() => {
     changedAt = Date.now();
+    wake();
     // An edit, handled as Monaco's lens controller does (codelensController.js):
     // A row goes when its line was deleted or another row holds that line; one whose line moved is laid out again.
     const kept: { entry: (typeof zones)[number]; range: monaco.IRange }[] = [];
@@ -339,6 +362,9 @@ function installAuthorLens(
     }
   });
   const poll = setInterval(() => {
+    // A file that keeps drawing nothing (no repository, untracked, no symbols) is asked about once a minute.
+    if (misses >= MISSES_BEFORE_BACKOFF && ++idleTicks < BACKOFF_TICKS) return;
+    idleTicks = 0;
     void run(true);
   }, AUTHOR_REFRESH_MS);
   const shown = (): void => {

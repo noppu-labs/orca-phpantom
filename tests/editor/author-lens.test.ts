@@ -8,6 +8,8 @@ import {
   AUTHOR_ZONE_ORDINAL,
   installAuthorLens,
 } from '../../editor/src/author-lens.ts';
+import { BlameRefusedError } from '../../editor/src/blame-refused.ts';
+import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from '../../editor/src/git-gutter.ts';
 import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { GitBlame } from '../../src/protocol.ts';
 
@@ -386,7 +388,7 @@ test('detached and refused answers keep the rows', async () => {
   const current = lens(
     (call, it) => {
       if (call === 1) return { detached: true };
-      if (call === 2) return new Error('Git blame unavailable');
+      if (call === 2) return new BlameRefusedError('rate-limited');
       return it.blame(`h:${call}`);
     },
     { outline: () => outline }
@@ -410,7 +412,6 @@ test('a detached answer drops the change token', async () => {
   await settle();
   await current.installed.refresh();
   await current.installed.refresh();
-  // The worker's counter restarts with a new session, so the next ask is for a full answer.
   assert.deepEqual(current.log.previous, [null, 'h:1', null]);
   current.installed.dispose();
 });
@@ -615,23 +616,76 @@ test('rows follow their lines when the model changes', async () => {
   current.installed.dispose();
 });
 
-test('an empty outline clears the rows and the next poll asks again', async () => {
+test('an empty outline keeps the token, and the next poll asks PHPantom alone', async () => {
   enable();
   let outline: unknown[] = [];
-  const current = lens((call, it) => it.blame(`h:${call}`), { outline: () => outline });
+  const current = lens((_call, it) => it.blame(), { outline: () => outline });
   await settle();
   assert.equal(current.zones.size, 0);
-  // PHPantom has indexed by the next tick: the token was not kept, so Git answers in full and the rows appear.
+  // PHPantom has indexed by the next tick: the blame is unchanged, so only the outline is asked again.
   outline = OUTLINE;
   await tick();
-  assert.deepEqual(current.log.previous, [null, null]);
+  assert.deepEqual(current.log.previous, [null, 'h:1']);
+  assert.equal(current.log.asked.length, 2);
   assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
-  // And an empty outline after rows were drawn clears them, again without keeping the token.
+  // With rows drawn, an unchanged blame asks nothing more.
+  await tick();
+  assert.equal(current.log.asked.length, 2);
+  current.installed.dispose();
+});
+
+test('an empty outline after an edit clears the rows', async () => {
+  enable();
+  let outline: unknown[] = OUTLINE;
+  const current = lens((call, it) => it.blame(`h:${call}`), { outline: () => outline });
+  await settle();
+  assert.equal(current.zones.size, 2);
   outline = [];
+  current.edit();
   await tick();
   assert.equal(current.zones.size, 0);
+  assert.deepEqual(current.log.previous, [null, 'h:0']);
+  current.installed.dispose();
+});
+
+test('a file that keeps drawing nothing is polled once every few ticks, until an edit or focus', async () => {
+  enable();
+  const current = lens(() => null);
+  await settle();
+  for (let miss = 1; miss < MISSES_BEFORE_BACKOFF; miss++) await tick();
+  assert.equal(current.log.calls, MISSES_BEFORE_BACKOFF);
+  for (let idle = 1; idle < BACKOFF_TICKS; idle++) await tick();
+  assert.equal(current.log.calls, MISSES_BEFORE_BACKOFF);
   await tick();
-  assert.deepEqual(current.log.previous, [null, null, 'h:1', null]);
+  assert.equal(current.log.calls, MISSES_BEFORE_BACKOFF + 1);
+  // An edit puts the poll back at its full rate.
+  current.edit();
+  await tick();
+  assert.equal(current.log.calls, MISSES_BEFORE_BACKOFF + 2);
+  // So does focus, which also asks at once.
+  for (let tickCount = 0; tickCount < MISSES_BEFORE_BACKOFF; tickCount++) await tick();
+  const before = current.log.calls;
+  await tick();
+  assert.equal(current.log.calls, before);
+  current.focus();
+  await settle();
+  await tick();
+  assert.equal(current.log.calls, before + 2);
+  current.installed.dispose();
+});
+
+test('a file with no symbols backs off too', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame(), { outline: () => [] });
+  await settle();
+  for (let tickCount = 2; tickCount < MISSES_BEFORE_BACKOFF + BACKOFF_TICKS; tickCount++) {
+    await tick();
+  }
+  assert.equal(current.log.asked.length, MISSES_BEFORE_BACKOFF);
+  // The token was kept: each ask after the first is an unchanged blame and the outline alone.
+  assert.deepEqual(current.log.previous.slice(1), ['h:1', 'h:1']);
+  await tick();
+  assert.equal(current.log.asked.length, MISSES_BEFORE_BACKOFF + 1);
   current.installed.dispose();
 });
 
@@ -694,9 +748,7 @@ test('a failure to draw is logged, and the lens keeps asking', async () => {
 
 test('a blame that fails keeps the rows, and the poll waits until something changes', async () => {
   enable();
-  const current = lens((call, it) =>
-    call === 0 ? it.blame() : new Error('Git blame unavailable')
-  );
+  const current = lens((call, it) => (call === 0 ? it.blame() : new Error('Git was killed')));
   await settle();
   const { changes } = current.log;
   await current.installed.refresh();
@@ -718,6 +770,38 @@ test('a blame that fails keeps the rows, and the poll waits until something chan
   assert.equal(current.log.calls, 4);
   await tick();
   assert.equal(current.log.calls, 4);
+  current.installed.dispose();
+});
+
+test('a blame the bridge refuses is asked again on the next tick', async () => {
+  enable();
+  const current = lens((call, it) => {
+    if (call === 1) return new BlameRefusedError('rate-limited');
+    return it.blame(`h:${call}`);
+  });
+  await settle();
+  current.edit();
+  await tick();
+  assert.equal(current.log.calls, 2);
+  await tick();
+  assert.equal(current.log.calls, 3);
+  assert.deepEqual(current.log.previous, [null, 'h:0', 'h:0']);
+  current.installed.dispose();
+});
+
+test('a blame that fails after an edit holds back the poll only for the text it asked about', async () => {
+  enable();
+  const current = lens((call, it) => {
+    if (call !== 1) return it.blame(`h:${call}`);
+    // Typed while Git ran, then Git was killed.
+    it.edit();
+    return new Error('Git was killed');
+  });
+  await settle();
+  await current.installed.refresh();
+  assert.equal(current.log.calls, 2);
+  await tick();
+  assert.equal(current.log.calls, 3);
   current.installed.dispose();
 });
 

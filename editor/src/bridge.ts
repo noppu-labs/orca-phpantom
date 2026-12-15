@@ -10,6 +10,7 @@ import type {
 import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { AttachStatus, Language, LspContentChange, LspRange } from '../../src/protocol.ts';
 import { isTruthy } from '../../src/utils/json.ts';
+import { BlameRefusedError } from './blame-refused.ts';
 import { isRateLimited, Pacer } from './pacer.ts';
 import { chunkText, splitChanges } from './split.ts';
 
@@ -510,22 +511,27 @@ class LspBridge {
     previous: string | null
   ): Promise<PluginRequestOutput<'phpantom.gitBlame'>> {
     const first = this.attachedTo?.session;
-    if (first === undefined || !isTruthy(first) || !this.pacer.takePassive()) {
-      throw new Error('Git blame unavailable');
-    }
+    if (first === undefined || !isTruthy(first)) throw new BlameRefusedError('no session');
+    if (!this.pacer.takePassive()) throw new BlameRefusedError("over this editor's share");
     await this.flush(true);
     const attachment = this.attachedTo;
-    // Why compare with null: TypeScript still narrows `attachedTo` from before the flush, which can clear it.
+    // The flush can detach.
     if (attachment === null || !isTruthy(attachment.session)) {
-      throw new Error('Git blame unavailable');
+      throw new BlameRefusedError('no session');
     }
     // Why: changes Orca refused are not in the worker's copy yet, so the blame would be of older text.
-    if (this.unsent.length > 0) {
-      throw new Error('Git blame unavailable');
-    }
+    if (this.unsent.length > 0) throw new BlameRefusedError('edits unsent');
     const { session, uri } = attachment;
     const askedAt = this.source.getVersion();
-    const answer = await this.send('phpantom.gitBlame', { docId: this.docId, previous, session });
+    let answer: PluginRequestOutput<'phpantom.gitBlame'>;
+    try {
+      answer = await this.send('phpantom.gitBlame', { docId: this.docId, previous, session });
+    } catch (error) {
+      if (isRateLimited(error)) throw new BlameRefusedError('rate-limited');
+      // The worker is not running: as between sessions, the next ask is for a full answer.
+      if (codeOf(error) === 'unavailable') return { detached: true };
+      throw error;
+    }
     if (answer === null || !('lines' in answer)) return answer;
     // The worker's counter is not the model's: a fresh answer carries the model version asked at, a stale one -1, which no model has.
     const fresh =
