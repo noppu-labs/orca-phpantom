@@ -1,0 +1,295 @@
+// The author row over each class and method: Git's blame of the live text and PHPantom's outline, drawn as a Monaco view zone above the code-lens row.
+import type { GitBlame } from '../../src/protocol.ts';
+import { isRecord } from '../../src/utils/json.ts';
+import {
+  authorRows,
+  rowLabel,
+  rowTooltip,
+  type AuthorMode,
+  type AuthorRow,
+} from './author-rows.ts';
+import type { LspBridge } from './bridge.ts';
+import type { EditorContext } from './editor.ts';
+import { isSymbolList, type LspSymbol } from './lsp-convert.ts';
+import type { monaco } from './monaco.ts';
+
+const AUTHOR_REFRESH_MS = 10_000;
+/** The poll waits until the model has been still this long, so it does not blame text mid-word. */
+const AUTHOR_QUIET_MS = 2000;
+/**
+ * Monaco orders view zones after one line by ordinal, lowest first (linesLayout.js). The code-lens
+ * zone has none, so its afterColumn of 1073741824 stands in (viewZones.js); a lower one draws above it.
+ */
+const AUTHOR_ZONE_ORDINAL = 1_000_000;
+/** Monaco's code-lens row: never shorter than 1.3 times its font, which is 90% of the editor's unless set. */
+const MIN_LINE_HEIGHT_FACTOR = 1.3;
+const DEFAULT_FONT_SCALE = 0.9;
+const MIN_FONT_SIZE = 5;
+const TAB = 9;
+const SPACE = 32;
+
+interface AuthorState {
+  on: boolean;
+  mode: AuthorMode;
+}
+
+/** What the rows on screen were drawn from: the blame and outline of one model version. */
+interface Drawn {
+  blame: GitBlame;
+  symbols: LspSymbol[];
+}
+
+interface Layout {
+  height: number;
+  fontSize: number;
+  fontFamily: string;
+  fontFeatureSettings: string;
+  spaceWidth: number;
+}
+
+type Page = Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener' | 'createElement'>;
+
+/** Columns the line's leading blanks take, a tab reaching the next stop. */
+function indentColumns(text: string, tabSize: number): number {
+  let columns = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.codePointAt(index);
+    if (code === TAB) columns += tabSize - (columns % tabSize);
+    else if (code === SPACE) columns += 1;
+    else return columns;
+  }
+  // A blank line has no first non-blank column; Monaco's lens starts at column 1 there.
+  return 0;
+}
+
+function installAuthorLens(
+  { editor, model, monaco: api }: EditorContext,
+  bridge: Pick<LspBridge, 'gitBlame' | 'ask'>,
+  page: Page = document
+): {
+  dispose: () => void;
+  refresh: (options?: { full?: boolean }) => Promise<void>;
+  setState: (state: AuthorState) => void;
+} {
+  const option = api.editor.EditorOption;
+  // Off until the setting is read: someone who turned it off must not have Git run for it.
+  let state: AuthorState = { mode: 'lines', on: false };
+  let id: string | null = null;
+  let drawn: Drawn | null = null;
+  let zones: { id: string; zone: monaco.editor.IViewZone }[] = [];
+  // Track each row's line through edits, as Monaco's own lenses do, for a relayout that re-reads afterLineNumber.
+  const anchors = editor.createDecorationsCollection();
+  let disposed = false;
+  let refreshing = false;
+  let again = false;
+  // Bumped when the change token must not be trusted: a blame asked before then neither keeps its id nor draws.
+  let epoch = 0;
+  let changedAt = Number.NEGATIVE_INFINITY;
+  const abort = new AbortController();
+
+  // Copied from Monaco's CodeLensContribution._getLayoutInfo and _updateLensStyle (codelensController.js).
+  function layout(): Layout {
+    const editorFont = editor.getOption(option.fontSize);
+    const factor = Math.max(
+      MIN_LINE_HEIGHT_FACTOR,
+      editor.getOption(option.lineHeight) / editorFont
+    );
+    let fontSize = editor.getOption(option.codeLensFontSize);
+    if (!fontSize || fontSize < MIN_FONT_SIZE) {
+      // Monaco's `| 0`, which is Math.trunc for a positive size.
+      fontSize = Math.trunc(editorFont * DEFAULT_FONT_SCALE);
+    }
+    // Monaco types this option as any.
+    const fontInfo: unknown = editor.getOption(option.fontInfo);
+    const info = isRecord(fontInfo) ? fontInfo : {};
+    return {
+      fontFamily: editor.getOption(option.codeLensFontFamily),
+      fontFeatureSettings:
+        typeof info.fontFeatureSettings === 'string' ? info.fontFeatureSettings : '',
+      fontSize,
+      height: Math.trunc(fontSize * factor),
+      spaceWidth: typeof info.spaceWidth === 'number' ? info.spaceWidth : 0,
+    };
+  }
+
+  function rowNode(row: AuthorRow, size: Layout): HTMLElement {
+    const node = page.createElement('div');
+    node.className = 'phpantom-author-lens';
+    node.title = rowTooltip(row);
+    node.style.fontSize = `${size.fontSize}px`;
+    node.style.lineHeight = `${size.height}px`;
+    node.style.fontFeatureSettings = size.fontFeatureSettings;
+    if (size.fontFamily) node.style.fontFamily = size.fontFamily;
+    // Monaco places a lens at its line's first non-blank column (codelensWidget.js, updatePosition).
+    const indent = indentColumns(model.getLineContent(row.line), model.getOptions().tabSize);
+    node.style.paddingLeft = `${indent * size.spaceWidth}px`;
+    const icon = page.createElement('span');
+    icon.className = 'codicon codicon-organization';
+    // A string appended is a text node: a name is never read as markup.
+    node.append(icon, rowLabel(row));
+    return node;
+  }
+
+  /** Replaces every row with those of `drawn` in the current mode; no rows when there is nothing drawn. */
+  function draw(): void {
+    const rows = drawn ? authorRows(drawn.symbols, drawn.blame, state.mode) : [];
+    if (rows.length === 0 && zones.length === 0) return;
+    const size = layout();
+    editor.changeViewZones((accessor) => {
+      for (const old of zones) accessor.removeZone(old.id);
+      zones = rows.map((row) => {
+        const zone: monaco.editor.IViewZone = {
+          afterLineNumber: row.line - 1,
+          domNode: rowNode(row, size),
+          heightInPx: size.height,
+          ordinal: AUTHOR_ZONE_ORDINAL,
+          suppressMouseDown: true,
+        };
+        return { id: accessor.addZone(zone), zone };
+      });
+    });
+    anchors.set(
+      rows.map((row) => ({
+        options: {
+          description: 'phpantom-author-lens',
+          stickiness: api.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+        },
+        range: new api.Range(row.line, 1, row.line, 1),
+      }))
+    );
+  }
+
+  function clear(): void {
+    drawn = null;
+    id = null;
+    draw();
+  }
+
+  /** Asks now, or when the blame out now ends: that one may be dropped, its epoch passed. */
+  function askSoon(): void {
+    if (refreshing) again = true;
+    else void run(false);
+  }
+
+  /** Draws from what is held when it is still about the model's text; otherwise asks again. */
+  function redraw(): void {
+    if (drawn?.blame.version === model.getVersionId()) draw();
+    else askSoon();
+  }
+
+  // oxlint-disable-next-line eslint/complexity -- each early return is one answer the lens keeps its rows for
+  async function run(poll: boolean): Promise<void> {
+    if (disposed || !state.on || page.hidden || refreshing) return;
+    if (poll && Date.now() - changedAt < AUTHOR_QUIET_MS) return;
+    refreshing = true;
+    const asked = epoch;
+    try {
+      const next = await bridge.gitBlame(id);
+      if (disposed || !state.on || asked !== epoch) return;
+      if (next === null) {
+        clear();
+        return;
+      }
+      // Detached: the worker is between sessions, whose counter restarts, so the next ask is for a full answer.
+      if ('detached' in next) {
+        id = null;
+        return;
+      }
+      // Unchanged, or about text the model has left (-1 from the bridge): the rows stay as they are.
+      if (!('lines' in next) || next.version !== model.getVersionId()) return;
+      const outline = await bridge.ask('textDocument/documentSymbol', {}, abort.signal, {
+        kind: 'background',
+      });
+      if (disposed || !state.on || asked !== epoch) return;
+      if (!isSymbolList(outline) || model.getVersionId() !== next.version) return;
+      // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
+      ({ id } = next);
+      drawn = { blame: next, symbols: outline };
+      draw();
+    } catch {
+      // A refused or rate-limited request: keep the rows and try again on the next tick.
+    } finally {
+      refreshing = false;
+      if (again) {
+        again = false;
+        void run(false);
+      }
+    }
+  }
+
+  async function refresh(options: { full?: boolean } = {}): Promise<void> {
+    if (options.full === true) {
+      // Ready after a restart: the worker's counter starts again at 1, so an old id could falsely match.
+      id = null;
+      epoch += 1;
+      if (refreshing) {
+        again = true;
+        return;
+      }
+    }
+    await run(false);
+  }
+
+  const changed = model.onDidChangeContent(() => {
+    changedAt = Date.now();
+    for (const [index, entry] of zones.entries()) {
+      const line = anchors.getRange(index)?.startLineNumber;
+      if (line !== undefined) entry.zone.afterLineNumber = line - 1;
+    }
+  });
+  const configured = editor.onDidChangeConfiguration((event) => {
+    if (
+      zones.length > 0 &&
+      [
+        option.fontInfo,
+        option.fontSize,
+        option.lineHeight,
+        option.codeLensFontSize,
+        option.codeLensFontFamily,
+      ].some((changedOption) => event.hasChanged(changedOption))
+    ) {
+      redraw();
+    }
+  });
+  const poll = setInterval(() => {
+    void run(true);
+  }, AUTHOR_REFRESH_MS);
+  const shown = (): void => {
+    if (!page.hidden) void refresh();
+  };
+  page.addEventListener('visibilitychange', shown);
+  const focus = editor.onDidFocusEditorWidget(() => {
+    void refresh();
+  });
+
+  return {
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      abort.abort();
+      clearInterval(poll);
+      page.removeEventListener('visibilitychange', shown);
+      changed.dispose();
+      configured.dispose();
+      focus.dispose();
+      clear();
+      anchors.clear();
+    },
+    refresh,
+    setState(next) {
+      const previous = state;
+      state = next;
+      if (disposed || (previous.on === next.on && previous.mode === next.mode)) return;
+      if (!next.on) {
+        clear();
+        epoch += 1;
+      } else if (previous.on) {
+        redraw();
+      } else {
+        askSoon();
+      }
+    },
+  };
+}
+
+export { AUTHOR_QUIET_MS, AUTHOR_REFRESH_MS, AUTHOR_ZONE_ORDINAL, installAuthorLens };

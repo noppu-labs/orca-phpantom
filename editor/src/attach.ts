@@ -1,8 +1,10 @@
 // The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
 import type { AttachStatus } from '../../src/protocol.ts';
+import { installAuthorLens } from './author-lens.ts';
+import type { AuthorMode } from './author-rows.ts';
 import { LspBridge, type DocumentSource } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
-import { frameHost, watchCodeLenses } from './frame-host.ts';
+import { frameHost, watchAuthorLens, watchCodeLenses } from './frame-host.ts';
 import { installGitGutter } from './git-gutter.ts';
 import { fromLspRange, toLspContentChange } from './lsp-convert.ts';
 import { lineDiff } from './monaco.ts';
@@ -12,6 +14,8 @@ import { showDiagnostics } from './providers/diagnostics.ts';
 import { registerEditingProviders } from './providers/editing.ts';
 import { registerReadingProviders } from './providers/reading.ts';
 
+// oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the author rows' styles with the editor.
+import './author-lens.css';
 // oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the margin styles with the editor.
 import './git-gutter.css';
 
@@ -107,6 +111,36 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     gutter?.dispose();
     gutter = null;
   };
+  // The author rows, PHP only (Blade and Twig have almost no outline), held like the gutter. The setting can be read before ready.
+  let authorState: { on: boolean; mode: AuthorMode } | null = null;
+  let authors: (ReturnType<typeof installAuthorLens> & { uri: string }) | null = null;
+  const dropAuthors = (): void => {
+    authors?.dispose();
+    authors = null;
+  };
+  const authorSetting =
+    ctx.language === 'php'
+      ? watchAuthorLens((state) => {
+          authorState = state;
+          authors?.setState(state);
+        })
+      : null;
+  const showAuthors = (uri: string): void => {
+    if (ctx.language !== 'php') return;
+    if (authors?.uri === uri) {
+      // The worker's change token restarts with the session, so ask for a full answer.
+      void authors.refresh({ full: true });
+      return;
+    }
+    dropAuthors();
+    try {
+      authors = { uri, ...installAuthorLens(ctx, bridge) };
+      if (authorState) authors.setState(authorState);
+    } catch (error) {
+      // oxlint-disable-next-line eslint/no-console -- last resort for an author lens that failed to install: Orca copies a frame's console errors into orca plugin logs
+      console.error('PHPantom author lens failed to register', error);
+    }
+  };
   bridge.onReady((status) => {
     ctx.nameModel(status.uri);
     unregister();
@@ -122,6 +156,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
         console.error('PHPantom Git gutter failed to register', error);
       }
     }
+    showAuthors(status.uri);
     register('language features', () => registerReadingProviders(ctx, bridge, status.capabilities));
     register('navigation and edits', () =>
       registerEditingProviders(ctx, bridge, status.capabilities)
@@ -147,6 +182,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     if (status.state !== 'ready') {
       unregister();
       dropGutter();
+      dropAuthors();
       ctx.nameModel(null);
     }
     showStatus(status);
@@ -156,6 +192,8 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     () => {
       unregister();
       dropGutter();
+      dropAuthors();
+      authorSetting?.dispose();
       lensSetting.dispose();
       bridge.dispose();
     },

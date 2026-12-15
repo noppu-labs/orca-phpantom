@@ -1,0 +1,16 @@
+.phpantom-author-lens {
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--vscode-editorCodeLens-foreground, #999999);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.phpantom-author-lens .codicon[class*='codicon-'] {
+  margin-right: 4px;
+  vertical-align: text-bottom;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
