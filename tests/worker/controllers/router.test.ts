@@ -1771,6 +1771,162 @@ test('gitBaseline logs once and answers null when Git is missing', async () => {
   assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
 });
 
+test('gitBlame answers detached for a stale session or an unknown document', async () => {
+  const { worker, router } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => null,
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  assert.deepEqual(await router.gitBlame({ docId: 'd1', session: 'old', previous: null }), {
+    detached: true,
+  });
+  assert.deepEqual(
+    await router.gitBlame({ docId: 'nope', session: status.session, previous: null }),
+    { detached: true }
+  );
+});
+
+test('a blame Git cannot finish rejects the gitBlame request', async () => {
+  if (process.platform === 'win32') return;
+  // A Git whose blame is killed, as a timeout or the output cap would kill it.
+  const bin = mkdtempSync(join(tmpdir(), 'phpantom-git-'));
+  const git = join(bin, 'git');
+  writeFileSync(
+    git,
+    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' config '*) exit 1 ;;\n  *) kill -9 $$ ;;\nesac\n`,
+    { mode: 0o755 }
+  );
+  try {
+    const { worker, router } = await setup({
+      files: { 'a/A.php': '<?php // ok\n' },
+      findGit: async () => git,
+    });
+    const status = await openWhole(worker, {
+      docId: 'd1',
+      language: 'php',
+      workspaceId: 'ws-a',
+      text: '<?php // ok\n',
+    });
+    await assert.rejects(router.gitBlame({ docId: 'd1', session: status.session, previous: null }));
+  } finally {
+    rmSync(bin, { force: true, recursive: true });
+  }
+});
+
+// A Git that knows one commit, no config keys, and blames every line as not committed.
+const blamingGit = (bin: string): string => {
+  const git = join(bin, 'git');
+  writeFileSync(
+    git,
+    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' config '*) exit 1 ;;\n  *' blame '*) cat > /dev/null ;;\n  *) exit 2 ;;\nesac\n`,
+    { mode: 0o755 }
+  );
+  return git;
+};
+
+test('after a resync, edits that bring the version back to the stored one still get a full blame', async () => {
+  if (process.platform === 'win32') return;
+  const bin = mkdtempSync(join(tmpdir(), 'phpantom-git-'));
+  try {
+    const git = blamingGit(bin);
+    const { worker, router } = await setup({
+      files: { 'a/A.php': '<?php // ok\n' },
+      findGit: async () => git,
+    });
+    const open = async (text: string, resync?: true) =>
+      openWhole(worker, {
+        docId: 'd1',
+        language: 'php',
+        workspaceId: 'ws-a',
+        text,
+        ...(resync ? { resync } : {}),
+      });
+    const status = await open('<?php // ok\n');
+    const change = async (version: number, text: string, length: number) =>
+      worker.request('phpantom.change', {
+        docId: 'd1',
+        session: status.session,
+        version,
+        changes: [{ range: { start: at(0, 0), end: at(0, 0) }, text }],
+        length,
+      });
+    assert.deepEqual(await change(2, 'x', 13), { ok: true });
+    const blame = async (previous: string | null) =>
+      router.gitBlame({ docId: 'd1', session: status.session, previous });
+    const first = await blame(null);
+    assert.ok(first && 'lines' in first);
+    // The resync restarts the editor's versions at 1; one edit brings them back to 2, over other text.
+    await open('<?php // edited\n', true);
+    assert.deepEqual(await change(2, 'y', 17), { ok: true });
+    const second = await blame(first.id);
+    assert.ok(second && 'lines' in second, JSON.stringify(second));
+    assert.notEqual(second.id, first.id);
+    assert.deepEqual(await blame(second.id), { id: second.id });
+  } finally {
+    rmSync(bin, { force: true, recursive: true });
+  }
+});
+
+test('gitBlame answers detached, without running Git, for a document waiting for its resync', async () => {
+  let probes = 0;
+  const { worker, router } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  // A wrong length: the worker's copy is no longer the editor's text.
+  assert.deepEqual(
+    await worker.request('phpantom.change', {
+      docId: 'd1',
+      session: status.session,
+      version: 2,
+      changes: [{ range: { start: at(0, 0), end: at(0, 0) }, text: 'x' }],
+      length: 99,
+    }),
+    { resync: true }
+  );
+  assert.deepEqual(
+    await router.gitBlame({ docId: 'd1', session: status.session, previous: null }),
+    { detached: true }
+  );
+  assert.equal(probes, 0);
+});
+
+test('gitBlame shares the single missing-Git log with gitBaseline', async () => {
+  let probes = 0;
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const input = { docId: 'd1', session: status.session, previous: null };
+  assert.equal(await router.gitBaseline(input), null);
+  assert.equal(await router.gitBlame(input), null);
+  assert.equal(probes, 1);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
+});
+
 test('restartAll forgets the Git lookup, so the next request looks again', async () => {
   let probes = 0;
   const { worker, router, logs } = await setup({
