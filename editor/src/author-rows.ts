@@ -1,0 +1,127 @@
+import type { GitBlame } from '../../src/protocol.ts';
+import type { LspSymbol } from './lsp-convert.ts';
+
+type AuthorMode = 'lines' | 'recent';
+
+interface AuthorRow {
+  /** 1-based line the row sits above: the symbol's selectionRange start line + 1. */
+  line: number;
+  name: string;
+  others: number;
+  /** Every author with committed lines in the range, most lines first. */
+  authors: { name: string; lines: number }[];
+}
+
+type Blame = Pick<GitBlame, 'authors' | 'lines' | 'times'>;
+
+interface Tally {
+  name: string;
+  lines: number;
+  newest: number;
+}
+
+/** LSP SymbolKind values for a class, method, constructor, enum, interface, function and struct. */
+const SYMBOL_KIND = {
+  class: 5,
+  constructor: 9,
+  enum: 10,
+  function: 12,
+  interface: 11,
+  method: 6,
+  struct: 23,
+} as const;
+const ROW_KINDS: ReadonlySet<number> = new Set(Object.values(SYMBOL_KIND));
+
+const byName = (left: Tally, right: Tally): number => left.name.localeCompare(right.name);
+
+const byLines = (left: Tally, right: Tally): number =>
+  right.lines - left.lines || right.newest - left.newest || byName(left, right);
+const byRecent = (left: Tally, right: Tally): number =>
+  right.newest - left.newest || right.lines - left.lines || byName(left, right);
+
+/** A sorted copy; the editor's TypeScript lib predates `toSorted`. */
+function sorted<Item>(items: Iterable<Item>, compare: (left: Item, right: Item) => number): Item[] {
+  // oxlint-disable-next-line unicorn/no-array-sort -- sorts the copy made here
+  return [...items].sort(compare);
+}
+
+/** Committed lines of `first`..`last` (1-based, inclusive) per author, in the order `compare` ranks them. */
+function tally(
+  blame: Blame,
+  first: number,
+  last: number,
+  compare: (left: Tally, right: Tally) => number
+): Tally[] {
+  const found = new Map<number, Tally>();
+  for (let line = first; line <= last; line += 1) {
+    const index = blame.lines[line - 1] ?? -1;
+    const name = blame.authors[index];
+    if (index < 0 || name === undefined) {
+      continue;
+    }
+    const time = blame.times[line - 1] ?? 0;
+    const entry = found.get(index);
+    if (entry) {
+      entry.lines += 1;
+      entry.newest = Math.max(entry.newest, time);
+    } else {
+      found.set(index, { lines: 1, name, newest: time });
+    }
+  }
+  return sorted(found.values(), compare);
+}
+
+function* walk(symbols: readonly LspSymbol[]): Generator<LspSymbol> {
+  for (const symbol of symbols) {
+    yield symbol;
+    if (symbol.children) {
+      yield* walk(symbol.children);
+    }
+  }
+}
+
+/** One row per class, interface, enum, function, method and constructor with a committed line, sorted by line. */
+function authorRows(symbols: readonly LspSymbol[], blame: Blame, mode: AuthorMode): AuthorRow[] {
+  const rank = mode === 'recent' ? byRecent : byLines;
+  const rows = new Map<number, AuthorRow>();
+  for (const symbol of walk(symbols)) {
+    if (!ROW_KINDS.has(symbol.kind)) {
+      continue;
+    }
+    const range = symbol.range ?? symbol.location?.range;
+    if (!range) {
+      continue;
+    }
+    const first = range.start.line + 1;
+    const last = Math.min(range.end.line + 1, blame.lines.length);
+    const line = (symbol.selectionRange ?? range).start.line + 1;
+    if (first > last || rows.has(line)) {
+      continue;
+    }
+    const ranked = tally(blame, first, last, rank);
+    const [top] = ranked;
+    if (top === undefined) {
+      continue;
+    }
+    rows.set(line, {
+      authors: sorted(ranked, byLines).map((entry) => ({ lines: entry.lines, name: entry.name })),
+      line,
+      name: top.name,
+      others: ranked.length - 1,
+    });
+  }
+  return sorted(rows.values(), (first, second) => first.line - second.line);
+}
+
+/** "Name", or "Name +2" when two other authors have committed lines in the range. */
+const rowLabel = (row: AuthorRow): string =>
+  row.others > 0 ? `${row.name} +${row.others}` : row.name;
+
+/** One line per author, most lines first: "Name: 3 lines". */
+const rowTooltip = (row: AuthorRow): string =>
+  row.authors
+    .map((author) => `${author.name}: ${author.lines} ${author.lines === 1 ? 'line' : 'lines'}`)
+    .join('\n');
+
+export type { AuthorMode, AuthorRow };
+export { authorRows, rowLabel, rowTooltip };
