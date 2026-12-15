@@ -84,17 +84,18 @@ The manifest's `icon`, `cover` and `screenshots` name the images in `images/` th
 
 ### Panel requests and events
 
-Declared in `src/protocol.ts`. Every request but `open` and `close` carries the worker's `session`. For a stale session or a document the worker no longer holds, `change`, `request` and `ping` answer `detached`, `navigate` answers `failed`, and `peek` returns no files.
+Declared in `src/protocol.ts`. Every request but `open` and `close` carries the worker's `session`. For a stale session or a document the worker no longer holds, `change`, `request` and `ping` answer `detached`, `navigate` answers `failed`, `peek` returns no files and `gitBaseline` answers `null`.
 
-| Request             | Input                                     | Output                                                                  |
-| ------------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
-| `phpantom.open`     | Document id, language, workspace, a chunk | `ready`, `pending`, `single-file`, `remote` or `error`                  |
-| `phpantom.change`   | Document id, version, LSP changes, length | `ok`, `detached` or `resync`                                            |
-| `phpantom.request`  | Document id, LSP method and params        | The result (with `truncated` when a list is cut), `detached` or `error` |
-| `phpantom.close`    | Document id                               | `ok`                                                                    |
-| `phpantom.navigate` | Document id, a URI and a range            | `opened`, or not with `outside-workspace`, `not-a-file` or `failed`     |
-| `phpantom.peek`     | Document id, URIs                         | The files read, and how many were left out                              |
-| `phpantom.ping`     | Document id                               | `ok` or `detached`                                                      |
+| Request                | Input                                     | Output                                                                                                        |
+| ---------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `phpantom.open`        | Document id, language, workspace, a chunk | `ready`, `pending`, `single-file`, `remote` or `error`                                                        |
+| `phpantom.change`      | Document id, version, LSP changes, length | `ok`, `detached` or `resync`                                                                                  |
+| `phpantom.request`     | Document id, LSP method and params        | The result (with `truncated` when a list is cut), `detached` or `error`                                       |
+| `phpantom.close`       | Document id                               | `ok`                                                                                                          |
+| `phpantom.navigate`    | Document id, a URI and a range            | `opened`, or not with `outside-workspace`, `not-a-file` or `failed`                                           |
+| `phpantom.peek`        | Document id, URIs                         | The files read, and how many were left out                                                                    |
+| `phpantom.ping`        | Document id                               | `ok` or `detached`                                                                                            |
+| `phpantom.gitBaseline` | Document id, the previous blob id         | The HEAD blob id and text, the id alone when unchanged, `new` with empty text for a file not in HEAD, or null |
 
 The language in `phpantom.open` is `php`, `blade` or `twig`, the one the tab's page sets, and is sent to PHPantom as the document's `languageId`. PHPantom tells a Twig template by its file name, not by that id.
 
@@ -133,4 +134,20 @@ The worker writes nothing in workspaces. It watches each Composer root it runs P
 
 The worker writes to Orca's plugin log: which binary it uses, server starts and stops, released documents, PHPantom's error and warning log messages, messages from PHPantom it could not use, and its stderr tail when it exits.
 
-The editor requests `phpantom.gitBaseline` for its attached document on focus and every ten seconds while visible. The worker resolves the document path from the session and returns the HEAD blob, an empty baseline for a new file, or null. An unchanged blob ID skips the content transfer. Monaco compares that baseline with the live model in its editor worker and draws line decorations.
+When Git is not found, the worker logs `Git not found in PATH or the usual folders; the Git gutter stays empty.` once, and the gutter stays empty.
+
+### Git gutter
+
+The frame marks the lines that differ from `HEAD` in the margin: green for added, blue for modified, red for deleted. It asks `phpantom.gitBaseline` for the attached document and compares the baseline with the live model in Monaco's editor worker.
+
+The frame asks when the editor takes focus, when the tab becomes visible and every 10 seconds while it is visible. After three answers of null in a row it asks about once a minute, until an answer is not null. Each request counts against the tab's share of Orca's frame calls that passive requests use (`takePassive` in `editor/src/pacer.ts`), and a request Orca holds back is retried on the next visible tick. The previous blob id travels with each request, so an unchanged file costs one short answer.
+
+The worker finds Git once, on the first request, and keeps the answer. It looks in the absolute folders of `PATH` (a relative entry is dropped, because Git runs in the document's folder and that folder could otherwise supply the executable), then in folders where Git is usually installed: `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/opt/local/bin`, `~/.nix-profile/bin` and Nix's system folders on macOS and Linux; the Git for Windows and Scoop folders on Windows. A candidate counts when it is executable and answers `git --version` within 3 seconds. Each candidate is probed once per worker, not on every request. On a Mac without the Command Line Tools, `/usr/bin/git` is the `xcode-select` stub, and probing it may show Apple's install dialog once each time the worker starts. That has not been tried, because the development machine has Xcode.
+
+Git runs in the document's folder with no shell, and repository config must not run code. Each command carries `-c core.fsmonitor=` (an empty value, because Git 2.35 and older read `false` as a hook path), `-c protocol.allow=never`, `--no-optional-locks` and `--literal-pathspecs`. The environment drops every `GIT_*` variable the shell exported, so a `GIT_DIR` or `GIT_INDEX_FILE` cannot redirect the lookup, and sets `GIT_NO_LAZY_FETCH=1` and `GIT_TERMINAL_PROMPT=0`. Git honours `GIT_NO_LAZY_FETCH` from 2.45.0. `protocol.allow=never` refuses every transport before the remote's `upload-pack` runs, so it stops a lazy fetch on any Git; that was checked on Git 2.54, not on older Git. Windows hides the console window. Each command stops after 3 seconds or 512 KiB of output.
+
+The worker reads the file's name in `HEAD` with `git ls-tree`, then the blob with `git cat-file`. A file that is not in `HEAD` but is tracked or not ignored gets the id `new` and an empty baseline, so every line shows as added.
+
+The gutter shows nothing for a file outside a Git repository, an ignored file, a binary file, a file over 512 KiB, a name that is a folder, a symlink or a submodule in `HEAD`, a name Git cannot read, and a case-only rename on a case-insensitive file system.
+
+The marks follow PHPantom's attach. They appear when the tab is `ready`, are dropped when its status is anything else (including `error`), and stay across a restart, which fires `ready` again for the same file without a new baseline request. A document the locator matched only by shared lines (the approximate match above) still gets a baseline. The usual cause is the right file with unsaved edits, and the lines that differ are then the edits.

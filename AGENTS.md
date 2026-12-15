@@ -49,6 +49,8 @@ src/
 │   │   ├── tree-watch.ts      # watchTree: one native recursive watch on macOS and Windows, a watch per followed folder elsewhere
 │   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
+│   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
+│   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
 │   └── status.ts              # aggregate and renderStatus for the status bar item
@@ -74,6 +76,8 @@ editor/
 │   ├── editor.worker.ts       # Monaco's editor worker entry
 │   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers
 │   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
+│   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
+│   ├── git-gutter.css         # the margin marks' colours and shapes
 │   ├── frame-host.ts          # Orca's frame API as a BridgeHost
 │   ├── sync.ts                # bindDocument: Monaco <-> Orca document session; flushWhenHidden
 │   ├── model-view.ts          # applies Orca's outside writes to the Monaco model
