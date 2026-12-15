@@ -128,6 +128,9 @@ function harness(options: { leaseMs?: number; sweepMs?: number } = {}) {
           case 'phpantom.navigate': {
             return current.navigate(typed);
           }
+          case 'phpantom.gitBaseline': {
+            return current.gitBaseline(typed);
+          }
           case 'phpantom.peek': {
             return current.peek(typed);
           }

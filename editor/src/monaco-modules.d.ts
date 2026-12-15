@@ -28,3 +28,9 @@ declare module 'monaco-editor/base/common/resources' {
   import type { Uri } from 'monaco-editor/editor';
   const dirname: (resource: Uri) => Uri;
 }
+
+declare module 'monaco-editor/editor/common/services/editorWorker' {
+  const IEditorWorkerService: unknown;
+}
+
+declare module '*.css';

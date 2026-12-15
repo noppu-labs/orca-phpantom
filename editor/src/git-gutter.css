@@ -1,0 +1,21 @@
+.git-gutter-added,
+.git-gutter-modified {
+  border-left: 3px solid #39965d;
+}
+.git-gutter-modified {
+  border-color: #4285cf;
+}
+.git-gutter-deleted::before,
+.git-gutter-deleted-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid #dc5656;
+}
+.git-gutter-deleted-after::after {
+  top: auto;
+  bottom: 0;
+}

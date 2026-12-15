@@ -132,3 +132,5 @@ The worker writes nothing in workspaces. It watches each Composer root it runs P
 ### Logs
 
 The worker writes to Orca's plugin log: which binary it uses, server starts and stops, released documents, PHPantom's error and warning log messages, messages from PHPantom it could not use, and its stderr tail when it exits.
+
+The editor requests `phpantom.gitBaseline` for its attached document on focus and every ten seconds while visible. The worker resolves the document path from the session and returns the HEAD blob, an empty baseline for a new file, or null. An unchanged blob ID skips the content transfer. Monaco compares that baseline with the live model in its editor worker and draws line decorations.

@@ -1,0 +1,119 @@
+import type { LspBridge } from './bridge.ts';
+import type { EditorContext } from './editor.ts';
+import type { lineDiff } from './monaco.ts';
+
+const REFRESH_MS = 10_000;
+const EDIT_DELAY_MS = 160;
+
+interface Span {
+  startLineNumber: number;
+  endLineNumberExclusive: number;
+}
+interface Mark {
+  from: number;
+  to: number;
+  kind: string;
+}
+
+function gutterRanges(change: { original: Span; modified: Span }, lineCount: number): Mark[] {
+  const first = change.modified.startLineNumber;
+  const end = change.modified.endLineNumberExclusive;
+  const removed = change.original.endLineNumberExclusive - change.original.startLineNumber;
+  if (first === end) {
+    const line = Math.min(first, lineCount);
+    return [{ from: line, kind: first > line ? 'deleted-after' : 'deleted', to: line }];
+  }
+  const split = Math.min(first + removed, end);
+  return [
+    ...(first < split ? [{ from: first, kind: 'modified', to: split - 1 }] : []),
+    ...(split < end ? [{ from: split, kind: 'added', to: end - 1 }] : []),
+  ];
+}
+
+function installGitGutter(
+  { editor, model, monaco }: EditorContext,
+  bridge: LspBridge,
+  computeDiff: typeof lineDiff
+): { dispose: () => void } {
+  const marks = editor.createDecorationsCollection();
+  const original = monaco.editor.createModel('', 'plaintext');
+  let id: string | null = null;
+  let disposed = false;
+  let refreshing = false;
+  let generation = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const add = (
+    from: number,
+    to: number,
+    kind: string
+  ): Parameters<typeof marks.set>[0][number] => ({
+    options: { linesDecorationsClassName: `git-gutter-${kind}` },
+    range: new monaco.Range(from, 1, to, 1),
+  });
+  async function render(version: number): Promise<void> {
+    if (original.getValueLength() === 0 || model.getValueLength() === 0) {
+      const count = model.getLineCount();
+      const last = count > 1 && model.getLineMaxColumn(count) === 1 ? count - 1 : count;
+      if (model.getValueLength() > 0) marks.set([add(1, last, 'added')]);
+      else if (original.getValueLength() > 0) marks.set([add(1, 1, 'deleted')]);
+      else marks.clear();
+      return;
+    }
+    const diff = await computeDiff(original.uri, model.uri);
+    if (generation !== version || disposed) return;
+    const decorations = (diff?.quitEarly === true ? [] : (diff?.changes ?? [])).flatMap((change) =>
+      gutterRanges(change, model.getLineCount()).map(({ from, to, kind }) => add(from, to, kind))
+    );
+    marks.set(decorations);
+  }
+  function schedule(): void {
+    generation++;
+    const version = generation;
+    clearTimeout(timer);
+    if (id === null) {
+      marks.clear();
+      return;
+    }
+    timer = setTimeout(() => {
+      void render(version).catch(() => {
+        if (!disposed && generation === version) marks.clear();
+      });
+    }, EDIT_DELAY_MS);
+  }
+  async function refresh(): Promise<void> {
+    if (disposed || refreshing || document.hidden) return;
+    refreshing = true;
+    try {
+      const next = await bridge.gitBaseline(id);
+      if (disposed || (next?.id ?? null) === id) return;
+      id = next?.id ?? null;
+      original.setValue(next?.text ?? '');
+      schedule();
+    } catch {
+      // A frame request can be rate-limited. Retry on the next visible tick.
+    } finally {
+      refreshing = false;
+    }
+  }
+  const changed = model.onDidChangeContent(schedule);
+  const poll = setInterval(() => {
+    void refresh();
+  }, REFRESH_MS);
+  const focus = editor.onDidFocusEditorWidget(() => {
+    void refresh();
+  });
+  void refresh();
+  return {
+    dispose() {
+      disposed = true;
+      clearTimeout(timer);
+      clearInterval(poll);
+      changed.dispose();
+      focus.dispose();
+      marks.clear();
+      original.dispose();
+    },
+  };
+}
+
+export { gutterRanges, installGitGutter };

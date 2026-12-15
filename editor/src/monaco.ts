@@ -13,6 +13,7 @@ import 'monaco-editor/languages/definitions/twig/register';
 // Monaco with only what this plugin uses: the editor, its features, PHP, HTML, Twig and Blade.
 // oxlint-disable-next-line import/no-namespace, oxc/no-barrel-file, unicorn/prefer-export-from -- the module that imports monaco-editor for the editor: it registers Blade with the namespace and re-exports it whole as Monaco's API for the rest of editor/src
 import * as monaco from 'monaco-editor/editor';
+import { IEditorWorkerService } from 'monaco-editor/editor/common/services/editorWorker';
 import { StandaloneServices } from 'monaco-editor/editor/standalone/browser/standaloneServices';
 import { conf, language } from 'monaco-editor/languages/definitions/html/html';
 import { ICommandService } from 'monaco-editor/platform/commands/common/commands';
@@ -76,5 +77,35 @@ function commandRunner(accessor: unknown): CommandRunner {
   return async (id, ...args) => service.executeCommand(id, ...args);
 }
 
-export { commandRunner, monaco, nameModel };
+interface LineSpan {
+  startLineNumber: number;
+  endLineNumberExclusive: number;
+}
+interface DiffWorker {
+  computeDiff: (
+    original: monaco.Uri,
+    modified: monaco.Uri,
+    options: object,
+    algorithm: string,
+    verify: boolean
+  ) => Promise<{
+    changes: { original: LineSpan; modified: LineSpan }[];
+    quitEarly: boolean;
+  } | null>;
+}
+async function lineDiff(
+  original: monaco.Uri,
+  modified: monaco.Uri
+): ReturnType<DiffWorker['computeDiff']> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Monaco ships its worker service without TypeScript declarations.
+  const worker = StandaloneServices.get(IEditorWorkerService) as DiffWorker;
+  return worker.computeDiff(
+    original,
+    modified,
+    { computeMoves: false, ignoreTrimWhitespace: false, maxComputationTimeMs: 1000 },
+    'advanced',
+    false
+  );
+}
+export { commandRunner, lineDiff, monaco, nameModel };
 export type { CommandRunner };

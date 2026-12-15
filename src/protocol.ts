@@ -61,6 +61,10 @@ declare module 'orca' {
         | { opened: true }
         | { opened: false; reason: 'outside-workspace' | 'not-a-file' | 'failed' };
     };
+    'phpantom.gitBaseline': {
+      input: { docId: string; session: string; previous: string | null };
+      output: { id: string; text?: string } | null;
+    };
     'phpantom.peek': {
       input: { docId: string; session: string; uris: string[] };
       output: { files: { uri: string; text: string }[]; omitted: number };

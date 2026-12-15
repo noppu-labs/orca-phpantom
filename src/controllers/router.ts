@@ -11,6 +11,7 @@ import { ORCA_NUMBER_BYTES, ORCA_SLOT_BYTES } from '../constants/orca-measure.ts
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { resolveBinary, type Resolution } from '../services/binary/resolve.ts';
+import { gitBaseline } from '../services/git-baseline.ts';
 import { locateFile } from '../services/locate/locate.ts';
 import {
   composerRoot,
@@ -409,6 +410,13 @@ class Router {
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async ping(input: Input<'phpantom.ping'>): Promise<Output<'phpantom.ping'>> {
     return this.attached(input.docId, input.session) ? { ok: true } : { detached: true };
+  }
+
+  public async gitBaseline(
+    input: Input<'phpantom.gitBaseline'>
+  ): Promise<Output<'phpantom.gitBaseline'>> {
+    const doc = this.attached(input.docId, input.session);
+    return doc ? gitBaseline(doc.path, input.previous) : null;
   }
 
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {

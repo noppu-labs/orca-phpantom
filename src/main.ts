@@ -90,6 +90,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   );
   orca.panels.handle('phpantom.close', async (input) => active.close(input));
   orca.panels.handle('phpantom.navigate', async (input) => active.navigate(input));
+  orca.panels.handle('phpantom.gitBaseline', async (input) => active.gitBaseline(input));
   orca.panels.handle('phpantom.peek', async (input) => active.peek(input));
   orca.panels.handle('phpantom.ping', async (input) => active.ping(input));
   orca.commands.register('phpantom.status', () => active.describe());

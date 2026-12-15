@@ -495,6 +495,16 @@ class LspBridge {
     );
   }
 
+  public async gitBaseline(
+    previous: string | null
+  ): Promise<PluginRequestOutput<'phpantom.gitBaseline'>> {
+    const session = this.attachedTo?.session;
+    if (session === undefined || !isTruthy(session) || this.pacer.wait() > 0) {
+      throw new Error('Git baseline unavailable');
+    }
+    return this.send('phpantom.gitBaseline', { docId: this.docId, previous, session });
+  }
+
   /** The text of files on disk, for Monaco's previews; null when not attached, aborted or failed. */
   public async peek(
     uris: string[],

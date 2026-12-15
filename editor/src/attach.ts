@@ -3,12 +3,17 @@ import type { AttachStatus } from '../../src/protocol.ts';
 import { LspBridge, type DocumentSource } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
 import { frameHost, watchCodeLenses } from './frame-host.ts';
+import { installGitGutter } from './git-gutter.ts';
 import { fromLspRange, toLspContentChange } from './lsp-convert.ts';
+import { lineDiff } from './monaco.ts';
 import { installOpener } from './navigation.ts';
 import { clearNote, showNote } from './notes.ts';
 import { showDiagnostics } from './providers/diagnostics.ts';
 import { registerEditingProviders } from './providers/editing.ts';
 import { registerReadingProviders } from './providers/reading.ts';
+
+// oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the margin styles with the editor.
+import './git-gutter.css';
 
 const NOTE = 'phpantom-attach';
 const BUSY_NOTE = 'phpantom-busy';
@@ -99,6 +104,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   bridge.onReady((status) => {
     ctx.nameModel(status.uri);
     unregister();
+    register('Git gutter', () => installGitGutter(ctx, bridge, lineDiff));
     register('language features', () => registerReadingProviders(ctx, bridge, status.capabilities));
     register('navigation and edits', () =>
       registerEditingProviders(ctx, bridge, status.capabilities)
@@ -130,6 +136,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   window.addEventListener(
     'pagehide',
     () => {
+      unregister();
       lensSetting.dispose();
       bridge.dispose();
     },
