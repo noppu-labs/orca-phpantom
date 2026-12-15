@@ -4,6 +4,11 @@ import type { LspSymbol } from './lsp-convert.ts';
 
 type AuthorMode = 'lines' | 'recent';
 
+interface AuthorState {
+  on: boolean;
+  mode: AuthorMode;
+}
+
 interface AuthorRow {
   /** 1-based line the row sits above: the symbol's selectionRange start line + 1. */
   line: number;
@@ -124,5 +129,5 @@ const rowTooltip = (row: AuthorRow): string =>
     .map((author) => `${author.name}: ${author.lines} ${author.lines === 1 ? 'line' : 'lines'}`)
     .join('\n');
 
-export type { AuthorMode, AuthorRow };
+export type { AuthorMode, AuthorRow, AuthorState };
 export { authorRows, rowLabel, rowTooltip };

@@ -20,11 +20,7 @@ const IGNORE_REVS_KEY = 'blame.ignorerevsfile';
 const CONFIG_KEYS = String.raw`^(filter\..*|blame\.ignorerevsfile)$`;
 const DRIVER_KEY = /^filter\.(?<driver>.*)\.(?:clean|smudge|process|required)$/iu;
 
-interface ParsedBlame {
-  authors: string[];
-  lines: number[];
-  times: number[];
-}
+type ParsedBlame = Pick<GitBlame, 'authors' | 'lines' | 'times'>;
 
 // Porcelain prints a commit's `author` and `author-time` only before its first line.
 // Each entry ends with its tab-prefixed content line, so a content line that looks like a header is never read as one.

@@ -1,7 +1,7 @@
 // The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
 import type { AttachStatus } from '../../src/protocol.ts';
 import { installAuthorLens } from './author-lens.ts';
-import type { AuthorMode } from './author-rows.ts';
+import type { AuthorState } from './author-rows.ts';
 import { LspBridge, type DocumentSource } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
 import { frameHost, watchAuthorLens, watchCodeLenses } from './frame-host.ts';
@@ -112,7 +112,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     gutter = null;
   };
   // The author rows, PHP only (Blade and Twig have almost no outline), held like the gutter. The setting can be read before ready.
-  let authorState: { on: boolean; mode: AuthorMode } | null = null;
+  let authorState: AuthorState | null = null;
   let authors: (ReturnType<typeof installAuthorLens> & { uri: string }) | null = null;
   const dropAuthors = (): void => {
     authors?.dispose();

@@ -5,8 +5,8 @@ import {
   authorRows,
   rowLabel,
   rowTooltip,
-  type AuthorMode,
   type AuthorRow,
+  type AuthorState,
 } from './author-rows.ts';
 import type { LspBridge } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
@@ -27,11 +27,6 @@ const DEFAULT_FONT_SCALE = 0.9;
 const MIN_FONT_SIZE = 5;
 const TAB = 9;
 const SPACE = 32;
-
-interface AuthorState {
-  on: boolean;
-  mode: AuthorMode;
-}
 
 /** What the rows on screen were drawn from: the blame and outline of one model version. */
 interface Drawn {
