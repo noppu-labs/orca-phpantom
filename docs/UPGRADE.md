@@ -1,8 +1,23 @@
 # Upgrading
 
-Every version from 0.2.0 to 0.7.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
+Every version from 0.2.0 to 0.8.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
 has the same commands. The settings are the same too, except that 0.4.0 adds `codeLenses`. If you
 are more than one version behind, read each section from yours up.
+
+## From 0.7.x
+
+Nothing to do. Behaviour you may notice:
+
+- **Author rows** (0.8.0). In a PHP file, a row above each class, interface, trait, enum, function,
+  method and constructor names its author, such as `Ada Lovelace +2`: by default the person who wrote
+  most of its current lines, and `+2` for the two others who wrote some. Hover the row to see each
+  author's line count. Lines you have not committed yet are not counted. The rows come from
+  `git blame` of the text in the editor and need Git, like the change markers; without it, or outside
+  a Git repository, there are no rows. Only names are shown, never email addresses. Blade and Twig
+  files have none.
+- **Two new settings** (0.8.0). `authorLens` ("Author lens", on by default) turns the rows on or off;
+  turned off, the plugin runs no `git blame`. `authorLensMode` ("Author lens shows") is `lines`, the
+  default, or `recent`, which names the author of the symbol's newest committed line.
 
 ## From 0.6.x
 
