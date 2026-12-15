@@ -14,3 +14,18 @@
   font-size: inherit;
   line-height: inherit;
 }
+.phpantom-author-tip {
+  box-sizing: border-box;
+  max-width: 480px;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  border-radius: 3px;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #cccccc);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

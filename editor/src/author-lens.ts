@@ -29,6 +29,11 @@ const DEFAULT_FONT_SCALE = 0.9;
 const MIN_FONT_SIZE = 5;
 const TAB = 9;
 const SPACE = 32;
+/** How long the pointer rests on a row before its tooltip shows, about what a browser waits for a title. */
+const TIP_DELAY_MS = 500;
+/** The tooltip's gap from the pointer, so the cursor does not cover its first line. */
+const TIP_OFFSET_PX = 16;
+const TIP_ID = 'phpantom.authorLens.tip';
 
 /** What the rows on screen were drawn from: the blame and outline of one model version. */
 interface Drawn {
@@ -45,6 +50,18 @@ interface Layout {
 }
 
 type Page = Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener' | 'createElement'>;
+
+/** A row's zone and the tooltip text for it. */
+interface ZoneEntry {
+  id: string;
+  zone: monaco.editor.IViewZone;
+  tip: string;
+}
+
+interface Point {
+  top: number;
+  left: number;
+}
 
 function indentColumns(text: string, tabSize: number): number {
   let columns = 0;
@@ -72,7 +89,7 @@ function installAuthorLens(
   let state: AuthorState = { mode: 'lines', on: false };
   let id: string | null = null;
   let drawn: Drawn | null = null;
-  let zones: { id: string; zone: monaco.editor.IViewZone }[] = [];
+  let zones: ZoneEntry[] = [];
   // Track each row's line through edits, as Monaco's own lenses do, for a relayout that re-reads afterLineNumber.
   const anchors = editor.createDecorationsCollection();
   let disposed = false;
@@ -116,7 +133,6 @@ function installAuthorLens(
   function rowNode(row: AuthorRow, size: Layout): HTMLElement {
     const node = page.createElement('div');
     node.className = 'phpantom-author-lens';
-    node.title = rowTooltip(row);
     node.style.fontSize = `${size.fontSize}px`;
     node.style.lineHeight = `${size.height}px`;
     node.style.fontFeatureSettings = size.fontFeatureSettings;
@@ -178,6 +194,7 @@ function installAuthorLens(
   }
 
   function replaceZones(rows: AuthorRow[], size: Layout): void {
+    hideTip();
     editor.changeViewZones((accessor) => {
       for (const old of zones) accessor.removeZone(old.id);
       zones = rows.map((row) => {
@@ -188,9 +205,82 @@ function installAuthorLens(
           ordinal: AUTHOR_ZONE_ORDINAL,
           suppressMouseDown: true,
         };
-        return { id: accessor.addZone(zone), zone };
+        return { id: accessor.addZone(zone), tip: rowTooltip(row), zone };
       });
     });
+  }
+
+  // The row's tooltip, in an overlay widget above every layer. A view zone sits under the line layer, so a title on its node never shows.
+  // Monaco still names the zone under the pointer (CONTENT_VIEW_ZONE), which is what shows and hides this.
+  const tip = page.createElement('div');
+  tip.className = 'phpantom-author-tip';
+  tip.style.display = 'none';
+  let tipAt: Point | null = null;
+  // The zone whose tooltip shows or is about to, and where the pointer last was over it.
+  let tipZone: string | null = null;
+  let pointer: Point = { left: 0, top: 0 };
+  let tipTimer: ReturnType<typeof setTimeout> | undefined;
+  const tipWidget: monaco.editor.IOverlayWidget = {
+    getDomNode: () => tip,
+    getId: () => TIP_ID,
+    getPosition: () => (tipAt === null ? null : { preference: tipAt }),
+  };
+  editor.addOverlayWidget(tipWidget);
+
+  function hideTip(): void {
+    clearTimeout(tipTimer);
+    tipTimer = undefined;
+    tipZone = null;
+    if (tipAt === null) return;
+    tipAt = null;
+    tip.style.display = 'none';
+    editor.layoutOverlayWidget(tipWidget);
+  }
+
+  /** Shows `text` below the pointer, or above it when there is no room below, kept inside the editor. */
+  function showTip(text: string): void {
+    tip.textContent = text;
+    tip.style.display = '';
+    const { height, width } = editor.getLayoutInfo();
+    const below = pointer.top + TIP_OFFSET_PX;
+    const top =
+      below + tip.offsetHeight > height ? pointer.top - TIP_OFFSET_PX - tip.offsetHeight : below;
+    tipAt = {
+      left: Math.max(0, Math.min(pointer.left, width - tip.offsetWidth)),
+      top: Math.max(0, top),
+    };
+    editor.layoutOverlayWidget(tipWidget);
+  }
+
+  function hovered(event: monaco.editor.IEditorMouseEvent): void {
+    const { target } = event;
+    const entry =
+      target.type === api.editor.MouseTargetType.CONTENT_VIEW_ZONE
+        ? zones.find((zone) => zone.id === target.detail.viewZoneId)
+        : undefined;
+    const box = editor.getDomNode()?.getBoundingClientRect();
+    if (entry === undefined || box === undefined) {
+      hideTip();
+      return;
+    }
+    pointer = {
+      left: event.event.browserEvent.clientX - box.left,
+      top: event.event.browserEvent.clientY - box.top,
+    };
+    if (tipZone === entry.id) return;
+    if (tipAt === null) {
+      // The pointer came onto a row: show its tooltip once it rests there.
+      clearTimeout(tipTimer);
+      tipZone = entry.id;
+      tipTimer = setTimeout(() => {
+        tipTimer = undefined;
+        showTip(entry.tip);
+      }, TIP_DELAY_MS);
+      return;
+    }
+    // From one row's tooltip straight onto another row: switch at once, as a browser does for titles.
+    tipZone = entry.id;
+    showTip(entry.tip);
   }
 
   function clear(): void {
@@ -311,11 +401,12 @@ function installAuthorLens(
 
   const changed = model.onDidChangeContent(() => {
     changedAt = Date.now();
+    hideTip();
     wake();
     // As in Monaco's lens controller (codelensController.js): a row goes when its line was deleted or another row holds that line; one whose line moved is laid out again.
-    const kept: { entry: (typeof zones)[number]; range: monaco.IRange }[] = [];
-    const gone: (typeof zones)[number][] = [];
-    const moved: (typeof zones)[number][] = [];
+    const kept: { entry: ZoneEntry; range: monaco.IRange }[] = [];
+    const gone: ZoneEntry[] = [];
+    const moved: ZoneEntry[] = [];
     const lines = new Set<number>();
     for (const [index, entry] of zones.entries()) {
       const range = anchors.getRange(index);
@@ -368,6 +459,12 @@ function installAuthorLens(
   const focus = editor.onDidFocusEditorWidget(() => {
     void refresh();
   });
+  const mouse = [
+    editor.onMouseMove(hovered),
+    editor.onMouseLeave(hideTip),
+    editor.onMouseDown(hideTip),
+    editor.onDidScrollChange(hideTip),
+  ];
 
   return {
     dispose() {
@@ -379,7 +476,10 @@ function installAuthorLens(
       changed.dispose();
       configured.dispose();
       focus.dispose();
+      for (const listener of mouse) listener.dispose();
       clear();
+      hideTip();
+      editor.removeOverlayWidget(tipWidget);
       anchors.clear();
     },
     refresh,
@@ -399,4 +499,4 @@ function installAuthorLens(
   };
 }
 
-export { AUTHOR_QUIET_MS, AUTHOR_REFRESH_MS, AUTHOR_ZONE_ORDINAL, installAuthorLens };
+export { AUTHOR_QUIET_MS, AUTHOR_REFRESH_MS, AUTHOR_ZONE_ORDINAL, TIP_DELAY_MS, installAuthorLens };

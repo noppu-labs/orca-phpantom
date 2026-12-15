@@ -6,6 +6,7 @@ import {
   AUTHOR_QUIET_MS,
   AUTHOR_REFRESH_MS,
   AUTHOR_ZONE_ORDINAL,
+  TIP_DELAY_MS,
   installAuthorLens,
 } from '../../editor/src/author-lens.ts';
 import { BlameRefusedError } from '../../editor/src/blame-refused.ts';
@@ -16,6 +17,13 @@ import type { GitBlame } from '../../src/protocol.ts';
 /** Monaco's code-lens zone has no ordinal, so its afterColumn orders it (codelensWidget.js). */
 const LENS_ZONE_AFTER_COLUMN = 1_073_741_824;
 const LINE_PX = 21;
+/** Monaco's MouseTargetType: text and a view zone in the content area. */
+const CONTENT_TEXT = 6;
+const CONTENT_VIEW_ZONE = 8;
+/** The fake editor's box on the page, and its size; the fake tooltip's size. */
+const EDITOR_BOX = { left: 100, top: 50 };
+const EDITOR_SIZE = { height: 400, width: 600 };
+const TIP_SIZE = { height: 40, width: 200 };
 
 const TEXT = ['<?php', 'class A', '{', '    function f()', '    {', '    }', '}'];
 const range = (from: number, to: number) => ({
@@ -38,8 +46,10 @@ interface Element {
   className: string;
   style: Record<string, string>;
   tag: string;
-  title: string;
   readonly text: string;
+  textContent: string;
+  readonly offsetHeight: number;
+  readonly offsetWidth: number;
   append: (...items: (Element | string)[]) => void;
 }
 
@@ -50,7 +60,8 @@ function element(tag: string): Element {
     className: '',
     style: {} as Record<string, string>,
     tag,
-    title: '',
+    offsetHeight: TIP_SIZE.height,
+    offsetWidth: TIP_SIZE.width,
     append(...items: (Element | string)[]) {
       node.children.push(...items);
     },
@@ -58,6 +69,12 @@ function element(tag: string): Element {
       return node.children
         .map((child) => (typeof child === 'string' ? child : child.text))
         .join('');
+    },
+    get textContent(): string {
+      return node.text;
+    },
+    set textContent(value: string) {
+      node.children = [value];
     },
     get innerHTML(): string {
       return '';
@@ -109,6 +126,28 @@ function lens(
   const focusListeners = new Set<() => void>();
   const contentListeners = new Set<() => void>();
   const configListeners = new Set<(event: { hasChanged: (option: string) => boolean }) => void>();
+  interface MouseEvent {
+    event: { browserEvent: { clientX: number; clientY: number } };
+    target: { type: number; detail?: { viewZoneId: string } };
+  }
+  const mouse = {
+    down: new Set<() => void>(),
+    leave: new Set<() => void>(),
+    move: new Set<(event: MouseEvent) => void>(),
+    scroll: new Set<() => void>(),
+  };
+  const listen =
+    <T>(set: Set<T>) =>
+    (listener: T) => {
+      set.add(listener);
+      return { dispose: () => set.delete(listener) };
+    };
+  // The overlay widgets as Monaco holds them, and how often each was laid out.
+  const overlays = new Map<
+    string,
+    { getDomNode: () => Element; getPosition: () => { preference: unknown } | null }
+  >();
+  const overlayLayouts: string[] = [];
   const page = {
     hidden: false,
     addEventListener: (_type: string, listener: () => void) => {
@@ -212,6 +251,25 @@ function lens(
         focusListeners.add(listener);
         return none;
       },
+      onMouseMove: listen(mouse.move),
+      onMouseLeave: listen(mouse.leave),
+      onMouseDown: listen(mouse.down),
+      onDidScrollChange: listen(mouse.scroll),
+      getDomNode: () => ({ getBoundingClientRect: () => EDITOR_BOX }),
+      getLayoutInfo: () => EDITOR_SIZE,
+      addOverlayWidget: (widget: {
+        getId: () => string;
+        getDomNode: () => Element;
+        getPosition: () => { preference: unknown } | null;
+      }) => {
+        overlays.set(widget.getId(), widget);
+      },
+      layoutOverlayWidget: (widget: { getId: () => string }) => {
+        overlayLayouts.push(widget.getId());
+      },
+      removeOverlayWidget: (widget: { getId: () => string }) => {
+        overlays.delete(widget.getId());
+      },
     },
     model,
     monaco: {
@@ -223,6 +281,7 @@ function lens(
           fontSize: 'fontSize',
           lineHeight: 'lineHeight',
         },
+        MouseTargetType: { CONTENT_TEXT, CONTENT_VIEW_ZONE },
         TrackedRangeStickiness: { NeverGrowsWhenTypingAtEdges: 1 },
       },
       Range: function Range(this: { startLineNumber: number }, startLineNumber: number) {
@@ -279,6 +338,33 @@ function lens(
     },
     installed,
     labels: () => [...zones.values()].map((zone) => zone.domNode.text),
+    /** Moves the pointer to a page point over the zone with `zoneId`, or over text when null. */
+    hover(zoneId: string | null, clientX = 300, clientY = 120) {
+      const target =
+        zoneId === null
+          ? { type: CONTENT_TEXT }
+          : { detail: { viewZoneId: zoneId }, type: CONTENT_VIEW_ZONE };
+      const event = { event: { browserEvent: { clientX, clientY } }, target };
+      for (const listener of mouse.move) listener(event);
+    },
+    leave() {
+      for (const listener of mouse.leave) listener();
+    },
+    scroll() {
+      for (const listener of mouse.scroll) listener();
+    },
+    mouse,
+    overlayLayouts,
+    overlays,
+    /** The tooltip as drawn: its text and position, or null while it is hidden. */
+    tip() {
+      const widget = overlays.get('phpantom.authorLens.tip');
+      if (widget === undefined) return undefined;
+      const node = widget.getDomNode();
+      const position = widget.getPosition();
+      if (node.style.display === 'none' || position === null) return null;
+      return { at: position.preference, className: node.className, text: node.text };
+    },
     log,
     model,
     page,
@@ -331,7 +417,6 @@ test('rows are drawn above the lens row', async () => {
   const [icon] = classRow?.children ?? [];
   assert.equal(typeof icon === 'string' ? icon : icon?.className, 'codicon codicon-organization');
   assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
-  assert.equal(classRow?.title, 'Ada: 4 lines\nBob: 2 lines');
   assert.deepEqual(current.log.asked, [
     { kind: 'background', method: 'textDocument/documentSymbol' },
   ]);
@@ -568,8 +653,9 @@ test('names are set as text', async () => {
   const current = lens((_call, it) => it.blame(), { authors: ['<b>&"Ada"</b>', 'Bob'] });
   await settle();
   assert.deepEqual(current.labels(), ['<b>&"Ada"</b> +1', 'Bob +1']);
-  const [first] = current.zones.values();
-  assert.equal(first?.domNode.title, '<b>&"Ada"</b>: 4 lines\nBob: 2 lines');
+  current.hover('0');
+  await tick(TIP_DELAY_MS);
+  assert.equal(current.tip()?.text, '<b>&"Ada"</b>: 4 lines\nBob: 2 lines');
   current.installed.dispose();
 });
 
@@ -832,9 +918,111 @@ test('dispose removes the rows, stops the poll and the listeners', async () => {
   const current = lens((_call, it) => it.blame());
   await settle();
   assert.equal(current.page.listeners.size, 1);
+  assert.equal(current.overlays.size, 1);
   current.installed.dispose();
   assert.equal(current.zones.size, 0);
   assert.equal(current.page.listeners.size, 0);
+  assert.equal(current.overlays.size, 0);
+  for (const listeners of Object.values(current.mouse)) assert.equal(listeners.size, 0);
   await tick(3 * AUTHOR_REFRESH_MS);
   assert.equal(current.log.calls, 1);
+});
+
+test('resting the pointer on a row shows its authors below the pointer', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  assert.equal(current.tip(), null);
+  current.hover('0', 300, 120);
+  await tick(TIP_DELAY_MS - 1);
+  assert.equal(current.tip(), null);
+  // Moving within the row while waiting moves where the tooltip will show, without starting over.
+  current.hover('0', 310, 122);
+  await tick(1);
+  assert.deepEqual(current.tip(), {
+    at: { left: 310 - EDITOR_BOX.left, top: 122 - EDITOR_BOX.top + 16 },
+    className: 'phpantom-author-tip',
+    text: 'Ada: 4 lines\nBob: 2 lines',
+  });
+  assert.ok(current.overlayLayouts.length > 0);
+  current.installed.dispose();
+});
+
+test('the pointer leaving a row before the delay shows nothing', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  current.hover('0');
+  current.hover(null);
+  await tick(TIP_DELAY_MS);
+  assert.equal(current.tip(), null);
+  current.installed.dispose();
+});
+
+test('the tooltip goes when the pointer moves onto text, leaves the editor, or the view scrolls', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  for (const away of [() => current.hover(null), () => current.leave(), () => current.scroll()]) {
+    current.hover('0');
+    await tick(TIP_DELAY_MS);
+    assert.notEqual(current.tip(), null);
+    away();
+    assert.equal(current.tip(), null);
+  }
+  current.installed.dispose();
+});
+
+test('the tooltip goes when the text changes or the rows are drawn again', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  current.hover('0');
+  await tick(TIP_DELAY_MS);
+  // A mode change over the same text draws the rows again at once.
+  current.installed.setState({ mode: 'recent', on: true });
+  assert.equal(current.tip(), null);
+  const [, method] = current.zones.keys();
+  current.hover(method ?? '');
+  await tick(TIP_DELAY_MS);
+  assert.notEqual(current.tip(), null);
+  current.edit();
+  assert.equal(current.tip(), null);
+  current.installed.dispose();
+});
+
+test('from the tooltip of one row, another row shows its own at once', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  current.hover('0');
+  await tick(TIP_DELAY_MS);
+  current.hover('1');
+  assert.equal(current.tip()?.text, 'Bob: 2 lines\nAda: 1 line');
+  current.installed.dispose();
+});
+
+test('a row near the bottom or right edge keeps its tooltip inside the editor', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  const bottom = EDITOR_BOX.top + EDITOR_SIZE.height - 10;
+  const right = EDITOR_BOX.left + EDITOR_SIZE.width - 5;
+  current.hover('0', right, bottom);
+  await tick(TIP_DELAY_MS);
+  assert.deepEqual(current.tip()?.at, {
+    left: EDITOR_SIZE.width - TIP_SIZE.width,
+    top: EDITOR_SIZE.height - 10 - 16 - TIP_SIZE.height,
+  });
+  current.installed.dispose();
+});
+
+test('a zone that is not a row shows no tooltip', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  current.hover('lens-zone');
+  await tick(TIP_DELAY_MS);
+  assert.equal(current.tip(), null);
+  current.installed.dispose();
 });
