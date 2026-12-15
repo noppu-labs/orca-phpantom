@@ -12,7 +12,7 @@ Nothing to do. Behaviour you may notice:
   from `HEAD`: green for added lines, blue for modified lines and red where lines were deleted. The
   marks refresh when the editor takes focus, when its tab is shown and every 10 seconds. They need
   Git, which is optional: the plugin looks for it in `PATH` and in the folders where Git is usually
-  installed. Without it the margin stays empty and the plugin log says so once.
+  installed. Without it the margin stays empty and the plugin log says so once, and again after a restart.
 
 ## From 0.5.x
 

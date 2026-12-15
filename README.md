@@ -47,7 +47,7 @@ The margin marks the lines that differ from `HEAD`: green for added lines, blue 
 red where lines were deleted. The marks refresh when the editor takes focus, when its tab is shown
 and every 10 seconds. A file that is not in `HEAD` yet shows every line as added. Files outside a Git
 repository, ignored files, binary files and files over 512 KiB get no marks. Git is found in `PATH`
-and in the usual install folders; without it the margin stays empty and the plugin log says so once.
+and in the usual install folders; without it the margin stays empty and the plugin log says so once, and again after a restart.
 
 ## Frameworks
 
