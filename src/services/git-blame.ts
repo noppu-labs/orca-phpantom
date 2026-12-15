@@ -1,5 +1,6 @@
 import { basename, dirname } from 'node:path';
 
+import { CARRIAGE_RETURN, LINE_FEED } from '../constants/characters.ts';
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { GitBlame } from '../protocol.ts';
 import { gitEnv, runGit } from './git-run.ts';
@@ -19,7 +20,6 @@ const AUTHOR_TIME_PREFIX = 'author-time ';
 const IGNORE_REVS_KEY = 'blame.ignorerevsfile';
 const CONFIG_KEYS = String.raw`^(filter\..*|blame\.ignorerevsfile)$`;
 const DRIVER_KEY = /^filter\.(?<driver>.*)\.(?:clean|smudge|process|required)$/iu;
-const LINE_BREAK = /\r\n|\r|\n/u;
 
 interface ParsedBlame {
   authors: string[];
@@ -74,10 +74,23 @@ function filterDrivers(keys: string[]): string[] {
   return [...drivers];
 }
 
-function countLines(text: string): number {
-  const pieces = text.split(LINE_BREAK);
-  if (pieces.at(-1) === '') pieces.pop();
-  return pieces.length;
+// Lines as Monaco counts them (`\r\n`, `\r` and `\n` each end one), without a last empty one.
+// Counting stops once past `max`, so a huge text is not read to its end.
+function countLines(text: string, max: number): number {
+  let lines = 0;
+  let open = false;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.codePointAt(index);
+    if (code !== LINE_FEED && code !== CARRIAGE_RETURN) {
+      open = true;
+      continue;
+    }
+    if (code === CARRIAGE_RETURN && text.codePointAt(index + 1) === LINE_FEED) index++;
+    lines++;
+    open = false;
+    if (lines > max) return lines;
+  }
+  return open ? lines + 1 : lines;
 }
 
 // Blames the document's live text against HEAD, so an unsaved or uncommitted line comes back as not committed.
@@ -92,7 +105,8 @@ async function gitBlame(
   previous: string | null,
   env: NodeJS.ProcessEnv = gitEnv(process.env)
 ): Promise<GitBlame | { id: string } | null> {
-  if (countLines(text) > BLAME_MAX_LINES) return null;
+  const lineCount = countLines(text, BLAME_MAX_LINES);
+  if (lineCount > BLAME_MAX_LINES) return null;
   // Orca can hand over a decomposed (NFD) name on macOS, while Git stores the composed one.
   const base = basename(path);
   const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
@@ -134,8 +148,8 @@ async function gitBlame(
     blamed = await runGit(git, cwd, env, plain, options);
   }
   if (blamed.status !== 0) return null;
-  const { authors, lines, times } = parseBlame(blamed.stdout, countLines(text));
+  const { authors, lines, times } = parseBlame(blamed.stdout, lineCount);
   return { authors, id, lines, times, version };
 }
 
-export { BLAME_MAX_BYTES, BLAME_MAX_LINES, BLAME_TIMEOUT_MS, gitBlame, parseBlame };
+export { BLAME_MAX_BYTES, BLAME_MAX_LINES, BLAME_TIMEOUT_MS, countLines, gitBlame, parseBlame };
