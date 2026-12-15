@@ -1,7 +1,9 @@
 import { assert, test } from 'orca/testing';
 
+import { BlameRefusedError } from '../../editor/src/blame-refused.ts';
 import { LspBridge, type BridgeHost, type WorkspaceContext } from '../../editor/src/bridge.ts';
 import { encodedSize } from '../../editor/src/split.ts';
+import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { AttachStatus } from '../../src/protocol.ts';
 import { DocumentMirror } from '../../src/services/lsp/mirror.ts';
 import { source } from '../helpers/fake-source.ts';
@@ -976,6 +978,8 @@ test('a ping that never answers does not stop the pings of the next attach', asy
 
 // --- Orca's rate limit ---
 
+const refusedBlame = (error: unknown): boolean => error instanceof BlameRefusedError;
+
 /** A refusal as Orca's frame shell builds it: an Error with `code`, `retryable` and, sometimes, `retryAfterMs`. */
 function hostError(code: string, message: string, retryAfterMs?: number): Error {
   return Object.assign(new Error(message), {
@@ -1496,5 +1500,111 @@ test('gitBaseline takes a passive slot and is refused past the passive cap', asy
   assert.equal(host.calls('phpantom.gitBaseline').length, 1);
   await assert.rejects(bridge.gitBaseline(null), /Git baseline unavailable/u);
   assert.equal(host.calls('phpantom.gitBaseline').length, 1);
+  bridge.dispose();
+});
+
+test('gitBlame throws when the pacer refuses', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), { ...FAST, passiveCap: 1 });
+  await bridge.attach();
+  await bridge.gitBlame(null);
+  assert.equal(host.calls('phpantom.gitBlame').length, 1);
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
+  assert.equal(host.calls('phpantom.gitBlame').length, 1);
+  bridge.dispose();
+});
+
+// Answers phpantom.gitBlame with `answer` (after `before` runs), and everything else as the fake host does.
+function stubBlame(host: FakeHost, answer: unknown, before: () => void = () => undefined): void {
+  const real = host.request.bind(host);
+  host.request = (async (name: string, input: any, options?: any) => {
+    if (name !== 'phpantom.gitBlame') return real(name as any, input, options);
+    before();
+    return answer;
+  }) as FakeHost['request'];
+}
+
+const FULL_BLAME = { authors: ['Ada'], id: 'h:1', lines: [0], times: [1], version: 99 };
+
+test('gitBlame answers for the model version it was asked at', async () => {
+  const host = fakeHost();
+  const doc = source('<?php\n');
+  const bridge = new LspBridge(host, doc, FAST);
+  await bridge.attach();
+  doc.edit(0, 0, '// a\n');
+  doc.edit(0, 0, '// b\n');
+  stubBlame(host, FULL_BLAME);
+  assert.deepEqual(await bridge.gitBlame(null), { ...FULL_BLAME, version: doc.getVersion() });
+  bridge.dispose();
+});
+
+test('gitBlame answers version -1 when an edit lands while it is in flight', async () => {
+  const host = fakeHost();
+  const doc = source('<?php\n');
+  const bridge = new LspBridge(host, doc, FAST);
+  await bridge.attach();
+  stubBlame(host, FULL_BLAME, () => doc.edit(0, 0, '// typed meanwhile\n'));
+  const answer = await bridge.gitBlame(null);
+  assert.ok(answer !== null && 'version' in answer);
+  assert.equal(answer.version, STALE_VERSION);
+  bridge.dispose();
+});
+
+test('gitBlame passes a non-full answer through unchanged', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), FAST);
+  await bridge.attach();
+  stubBlame(host, { id: 'h:1' });
+  assert.deepEqual(await bridge.gitBlame(null), { id: 'h:1' });
+  bridge.dispose();
+});
+
+test('gitBlame throws while changes the worker refused are unsent', async () => {
+  const host = fakeHost();
+  const doc = source('<?php\n');
+  const bridge = new LspBridge(host, doc, FAST);
+  await bridge.attach();
+  host.refuse = (name) =>
+    name === 'phpantom.change'
+      ? Object.assign(new Error('busy'), { code: 'unavailable' })
+      : undefined;
+  doc.edit(0, 0, '// held\n');
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
+  assert.equal(host.calls('phpantom.gitBlame').length, 0);
+  bridge.dispose();
+});
+
+// Fails phpantom.gitBlame with `error`, and answers everything else as the fake host does.
+function failBlame(host: FakeHost, error: Error): void {
+  const real = host.request.bind(host);
+  host.request = (async (name: string, input: any, options?: any) => {
+    if (name !== 'phpantom.gitBlame') return real(name as any, input, options);
+    throw error;
+  }) as FakeHost['request'];
+}
+
+test('gitBlame refuses, as the bridge does, when Orca rate-limits it', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), FAST);
+  await bridge.attach();
+  failBlame(host, hostError('rate_limited', 'too many panel requests'));
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
+  bridge.dispose();
+});
+
+test('gitBlame refuses, as the bridge does, before it is attached', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), FAST);
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
+  assert.equal(host.calls('phpantom.gitBlame').length, 0);
+  bridge.dispose();
+});
+
+test('gitBlame passes on a worker failure as it is, not as a refusal', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), FAST);
+  await bridge.attach();
+  failBlame(host, hostError('action_failed', 'Git was killed'));
+  await assert.rejects(bridge.gitBlame(null), (error) => !refusedBlame(error));
   bridge.dispose();
 });

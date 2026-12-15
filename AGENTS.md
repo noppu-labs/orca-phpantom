@@ -63,7 +63,7 @@ src/
 │   ├── size.ts                # orcaSize: a value measured the way Orca measures it; fitsIn, leadingThatFit
 │   └── uri.ts                 # uriKey, sameUri, isFileUri
 └── constants/                 # no imports; the editor bundle reads them, the build script reads units.ts
-    ├── blame.ts               # NOT_COMMITTED: the sentinel in a gitBlame answer
+    ├── blame.ts               # NOT_COMMITTED and STALE_VERSION: the sentinels in a gitBlame answer
     ├── characters.ts          # line-ending and surrogate code units
     ├── languages.ts           # PHP_EXTENSIONS, BLADE_SUFFIX, TWIG_SUFFIX: the file names each language claims
     ├── orca-measure.ts        # the bytes Orca counts per number, array and slot
@@ -78,11 +78,15 @@ editor/
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
 │   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
 │   ├── editor.worker.ts       # Monaco's editor worker entry
-│   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers
+│   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers, gutter, author rows
+│   ├── author-rows.ts         # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
+│   ├── author-lens.ts         # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
+│   ├── author-lens.css        # the author rows' lens colour and icon
+│   ├── blame-refused.ts       # BlameRefusedError: the bridge's own refusal of a blame, asked again on the next tick
 │   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
 │   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   ├── git-gutter.css         # the margin marks' colours and shapes
-│   ├── frame-host.ts          # Orca's frame API as a BridgeHost
+│   ├── frame-host.ts          # Orca's frame API as a BridgeHost; watchCodeLenses and watchAuthorLens follow the settings
 │   ├── sync.ts                # bindDocument: Monaco <-> Orca document session; flushWhenHidden
 │   ├── model-view.ts          # applies Orca's outside writes to the Monaco model
 │   ├── merge.ts               # mergeText: three-way line merge for an outside write over local edits

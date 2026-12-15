@@ -156,6 +156,21 @@
         "description": "Show reference counts, routes and links to related classes above classes and methods in PHP files.",
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "authorLens",
+        "title": "Author lens",
+        "description": "Show who wrote each class and method, from Git, in a row above the code lenses in PHP files.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "authorLensMode",
+        "title": "Author lens shows",
+        "description": "lines: the author of most of the current lines. recent: the author of the newest committed line.",
+        "type": "string",
+        "enum": ["lines", "recent"],
+        "default": "lines"
       }
     ],
     "commands": [

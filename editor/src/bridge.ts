@@ -7,8 +7,10 @@ import type {
   PluginRequests,
 } from 'orca';
 
+import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { AttachStatus, Language, LspContentChange, LspRange } from '../../src/protocol.ts';
 import { isTruthy } from '../../src/utils/json.ts';
+import { BlameRefusedError } from './blame-refused.ts';
 import { isRateLimited, Pacer } from './pacer.ts';
 import { chunkText, splitChanges } from './split.ts';
 
@@ -503,6 +505,38 @@ class LspBridge {
       throw new Error('Git baseline unavailable');
     }
     return this.send('phpantom.gitBaseline', { docId: this.docId, previous, session });
+  }
+
+  public async gitBlame(
+    previous: string | null
+  ): Promise<PluginRequestOutput<'phpantom.gitBlame'>> {
+    const first = this.attachedTo?.session;
+    if (first === undefined || !isTruthy(first)) throw new BlameRefusedError('no session');
+    if (!this.pacer.takePassive()) throw new BlameRefusedError("over this editor's share");
+    await this.flush(true);
+    const attachment = this.attachedTo;
+    // The flush can detach.
+    if (attachment === null || !isTruthy(attachment.session)) {
+      throw new BlameRefusedError('no session');
+    }
+    // As in askDetailed: the worker's copy lacks the changes Orca refused.
+    if (this.unsent.length > 0) throw new BlameRefusedError('edits unsent');
+    const { session, uri } = attachment;
+    const askedAt = this.source.getVersion();
+    let answer: PluginRequestOutput<'phpantom.gitBlame'>;
+    try {
+      answer = await this.send('phpantom.gitBlame', { docId: this.docId, previous, session });
+    } catch (error) {
+      if (isRateLimited(error)) throw new BlameRefusedError('rate-limited');
+      throw error;
+    }
+    if (answer === null || !('lines' in answer)) return answer;
+    // The worker's counter is not the model's: a fresh answer carries the model version asked at, a stale one -1, which no model has.
+    const fresh =
+      this.attachedTo?.session === session &&
+      this.attachedTo.uri === uri &&
+      this.source.getVersion() === askedAt;
+    return { ...answer, version: fresh ? askedAt : STALE_VERSION };
   }
 
   /** The text of files on disk, for Monaco's previews; null when not attached, aborted or failed. */
