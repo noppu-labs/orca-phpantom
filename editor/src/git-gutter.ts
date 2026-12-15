@@ -1,32 +1,35 @@
 import type { LspBridge } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
-import type { lineDiff } from './monaco.ts';
+import type { LineChange, lineDiff } from './monaco.ts';
 
 const REFRESH_MS = 10_000;
 const EDIT_DELAY_MS = 160;
 
-interface Span {
-  startLineNumber: number;
-  endLineNumberExclusive: number;
-}
+type MarkKind = 'added' | 'modified' | 'deleted' | 'deleted-after';
 interface Mark {
   from: number;
   to: number;
-  kind: string;
+  kind: MarkKind;
 }
 
-function gutterRanges(change: { original: Span; modified: Span }, lineCount: number): Mark[] {
+function gutterRanges(change: LineChange, lineCount: number): Mark[] {
   const first = change.modified.startLineNumber;
   const end = change.modified.endLineNumberExclusive;
   const removed = change.original.endLineNumberExclusive - change.original.startLineNumber;
   if (first === end) {
     const line = Math.min(first, lineCount);
-    return [{ from: line, kind: first > line ? 'deleted-after' : 'deleted', to: line }];
+    return [
+      {
+        from: line,
+        kind: first > line ? ('deleted-after' as const) : ('deleted' as const),
+        to: line,
+      },
+    ];
   }
   const split = Math.min(first + removed, end);
   return [
-    ...(first < split ? [{ from: first, kind: 'modified', to: split - 1 }] : []),
-    ...(split < end ? [{ from: split, kind: 'added', to: end - 1 }] : []),
+    ...(first < split ? [{ from: first, kind: 'modified' as const, to: split - 1 }] : []),
+    ...(split < end ? [{ from: split, kind: 'added' as const, to: end - 1 }] : []),
   ];
 }
 
@@ -45,7 +48,7 @@ function installGitGutter(
   const add = (
     from: number,
     to: number,
-    kind: string
+    kind: MarkKind
   ): Parameters<typeof marks.set>[0][number] => ({
     options: { linesDecorationsClassName: `git-gutter-${kind}` },
     range: new monaco.Range(from, 1, to, 1),

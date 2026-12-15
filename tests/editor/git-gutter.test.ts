@@ -22,3 +22,9 @@ test('a deletion anchors above the next line, or below the last remaining line',
     { from: 2, to: 2, kind: 'deleted-after' },
   ]);
 });
+
+test('an insertion after the last line marks only added lines', () => {
+  assert.deepEqual(gutterRanges({ original: span(3, 3), modified: span(3, 5) }, 4), [
+    { from: 3, to: 4, kind: 'added' },
+  ]);
+});

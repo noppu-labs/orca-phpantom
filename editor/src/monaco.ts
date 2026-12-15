@@ -81,6 +81,14 @@ interface LineSpan {
   startLineNumber: number;
   endLineNumberExclusive: number;
 }
+interface LineChange {
+  original: LineSpan;
+  modified: LineSpan;
+}
+interface LineDiff {
+  changes: LineChange[];
+  quitEarly: boolean;
+}
 interface DiffWorker {
   computeDiff: (
     original: monaco.Uri,
@@ -88,24 +96,26 @@ interface DiffWorker {
     options: object,
     algorithm: string,
     verify: boolean
-  ) => Promise<{
-    changes: { original: LineSpan; modified: LineSpan }[];
-    quitEarly: boolean;
-  } | null>;
+  ) => Promise<LineDiff | null>;
 }
-async function lineDiff(
-  original: monaco.Uri,
-  modified: monaco.Uri
-): ReturnType<DiffWorker['computeDiff']> {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Monaco ships its worker service without TypeScript declarations.
-  const worker = StandaloneServices.get(IEditorWorkerService) as DiffWorker;
+
+/** How long Monaco's diff may run before it gives up and reports `quitEarly`. */
+const DIFF_BUDGET_MS = 1000;
+
+// Monaco ships its worker service without TypeScript declarations; this checks the one member used.
+const isDiffWorker = (value: unknown): value is DiffWorker =>
+  isRecord(value) && typeof value.computeDiff === 'function';
+
+async function lineDiff(original: monaco.Uri, modified: monaco.Uri): Promise<LineDiff | null> {
+  const worker: unknown = StandaloneServices.get(IEditorWorkerService);
+  if (!isDiffWorker(worker)) throw new TypeError('Monaco gave no diff service');
   return worker.computeDiff(
     original,
     modified,
-    { computeMoves: false, ignoreTrimWhitespace: false, maxComputationTimeMs: 1000 },
+    { computeMoves: false, ignoreTrimWhitespace: false, maxComputationTimeMs: DIFF_BUDGET_MS },
     'advanced',
     false
   );
 }
-export { commandRunner, lineDiff, monaco, nameModel };
-export type { CommandRunner };
+export { commandRunner, DIFF_BUDGET_MS, isDiffWorker, lineDiff, monaco, nameModel };
+export type { CommandRunner, LineChange, LineDiff, LineSpan };
