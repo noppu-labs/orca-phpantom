@@ -62,6 +62,7 @@ src/
 │   ├── size.ts                # orcaSize: a value measured the way Orca measures it; fitsIn, leadingThatFit
 │   └── uri.ts                 # uriKey, sameUri, isFileUri
 └── constants/                 # no imports; the editor bundle reads them, the build script reads units.ts
+    ├── blame.ts               # NOT_COMMITTED and STALE_VERSION: the sentinels in a gitBlame answer
     ├── characters.ts          # line-ending and surrogate code units
     ├── languages.ts           # PHP_EXTENSIONS, BLADE_SUFFIX, TWIG_SUFFIX: the file names each language claims
     ├── orca-measure.ts        # the bytes Orca counts per number, array and slot

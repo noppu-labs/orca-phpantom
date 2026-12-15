@@ -1,5 +1,6 @@
 import { basename, dirname } from 'node:path';
 
+import { NOT_COMMITTED } from '../constants/blame.ts';
 import { CARRIAGE_RETURN, LINE_FEED } from '../constants/characters.ts';
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { GitBlame } from '../protocol.ts';
@@ -10,7 +11,6 @@ const BLAME_MAX_MIB = 16;
 const BLAME_MAX_BYTES = BLAME_MAX_MIB * BYTES_PER_KIB * BYTES_PER_KIB;
 const BLAME_MAX_LINES = 20_000;
 
-const NOT_COMMITTED = -1;
 const ALL_ZEROS = /^0+$/u;
 // `<hash> <original line> <final line> [<group size>]`; the hash is 40 hex digits, or 64 with SHA-256.
 const ENTRY_HEADER = /^(?<hash>[0-9a-f]{40}|[0-9a-f]{64}) \d+ (?<line>\d+)(?: \d+)?$/u;

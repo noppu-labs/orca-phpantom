@@ -7,6 +7,7 @@ import type {
   PluginRequests,
 } from 'orca';
 
+import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { AttachStatus, Language, LspContentChange, LspRange } from '../../src/protocol.ts';
 import { isTruthy } from '../../src/utils/json.ts';
 import { isRateLimited, Pacer } from './pacer.ts';
@@ -531,7 +532,7 @@ class LspBridge {
       this.attachedTo?.session === session &&
       this.attachedTo.uri === uri &&
       this.source.getVersion() === askedAt;
-    return { ...answer, version: fresh ? askedAt : -1 };
+    return { ...answer, version: fresh ? askedAt : STALE_VERSION };
   }
 
   /** The text of files on disk, for Monaco's previews; null when not attached, aborted or failed. */

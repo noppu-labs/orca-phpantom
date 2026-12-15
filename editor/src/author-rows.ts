@@ -1,3 +1,4 @@
+import { NOT_COMMITTED } from '../../src/constants/blame.ts';
 import type { GitBlame } from '../../src/protocol.ts';
 import type { LspSymbol } from './lsp-convert.ts';
 
@@ -54,7 +55,7 @@ function tally(
 ): Tally[] {
   const found = new Map<number, Tally>();
   for (let line = first; line <= last; line += 1) {
-    const index = blame.lines[line - 1] ?? -1;
+    const index = blame.lines[line - 1] ?? NOT_COMMITTED;
     const name = blame.authors[index];
     if (index < 0 || name === undefined) {
       continue;

@@ -8,6 +8,7 @@ import {
   AUTHOR_ZONE_ORDINAL,
   installAuthorLens,
 } from '../../editor/src/author-lens.ts';
+import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { GitBlame } from '../../src/protocol.ts';
 
 /** Monaco's code-lens zone has no ordinal, so its afterColumn orders it (codelensWidget.js). */
@@ -343,7 +344,7 @@ test('an answer for an older version keeps the rows', async () => {
   const current = lens((call, it) => {
     if (call === 0) return it.blame();
     // The bridge answers -1 when the model moved while Git ran; an older version id is the same case.
-    return call === 1 ? it.blame('h:2', -1) : it.blame('h:3', it.model.version - 1);
+    return call === 1 ? it.blame('h:2', STALE_VERSION) : it.blame('h:3', it.model.version - 1);
   });
   await settle();
   const { changes } = current.log;

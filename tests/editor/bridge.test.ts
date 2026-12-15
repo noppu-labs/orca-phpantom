@@ -2,6 +2,7 @@ import { assert, test } from 'orca/testing';
 
 import { LspBridge, type BridgeHost, type WorkspaceContext } from '../../editor/src/bridge.ts';
 import { encodedSize } from '../../editor/src/split.ts';
+import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { AttachStatus } from '../../src/protocol.ts';
 import { DocumentMirror } from '../../src/services/lsp/mirror.ts';
 import { source } from '../helpers/fake-source.ts';
@@ -1540,7 +1541,7 @@ test('gitBlame answers version -1 when an edit lands while it is in flight', asy
   const bridge = new LspBridge(host, doc, FAST);
   await bridge.attach();
   stubBlame(host, FULL_BLAME, () => doc.edit(0, 0, '// typed meanwhile\n'));
-  assert.equal(((await bridge.gitBlame(null)) as { version: number }).version, -1);
+  assert.equal(((await bridge.gitBlame(null)) as { version: number }).version, STALE_VERSION);
   bridge.dispose();
 });
 
