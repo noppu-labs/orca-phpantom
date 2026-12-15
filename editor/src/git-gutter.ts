@@ -86,9 +86,11 @@ function installGitGutter(
     }
     timer = setTimeout(() => {
       void render(version).catch((error: unknown) => {
+        // Why only a live render: a diff cut off by dispose or by a newer edit fails for that reason, not as a fault.
+        if (disposed || generation !== version) return;
         // oxlint-disable-next-line eslint/no-console -- last resort for a failed diff: Orca copies a frame's console errors into orca plugin logs
         console.error('PHPantom Git gutter diff failed', error);
-        if (!disposed && generation === version) marks.clear();
+        marks.clear();
       });
     }, EDIT_DELAY_MS);
   }
@@ -136,4 +138,11 @@ function installGitGutter(
   };
 }
 
-export { BACKOFF_TICKS, gutterRanges, installGitGutter, MISSES_BEFORE_BACKOFF, REFRESH_MS };
+export {
+  BACKOFF_TICKS,
+  EDIT_DELAY_MS,
+  gutterRanges,
+  installGitGutter,
+  MISSES_BEFORE_BACKOFF,
+  REFRESH_MS,
+};

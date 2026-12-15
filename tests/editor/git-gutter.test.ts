@@ -4,6 +4,7 @@ import { afterEach, assert, test } from 'orca/testing';
 
 import {
   BACKOFF_TICKS,
+  EDIT_DELAY_MS,
   gutterRanges,
   installGitGutter,
   MISSES_BEFORE_BACKOFF,
@@ -46,6 +47,7 @@ function gutter(
 ) {
   const log = { set: 0, clear: 0, calls: 0 };
   const listeners = new Set<() => void>();
+  const focusListeners = new Set<() => void>();
   const page = {
     hidden: options.hidden ?? false,
     addEventListener: (_type: string, listener: () => void) => {
@@ -86,7 +88,10 @@ function gutter(
           log.clear++;
         },
       }),
-      onDidFocusEditorWidget: () => none,
+      onDidFocusEditorWidget: (listener: () => void) => {
+        focusListeners.add(listener);
+        return none;
+      },
     },
     model: makeModel('changed'),
     monaco: {
@@ -109,7 +114,10 @@ function gutter(
     (options.computeDiff ?? (async () => ({ changes: [] }))) as never,
     page as never
   );
-  return { log, page, installed };
+  const focus = (): void => {
+    for (const listener of focusListeners) listener();
+  };
+  return { log, page, installed, focus };
 }
 
 /** Lets the refresh in flight finish. */
@@ -167,7 +175,7 @@ test('three null answers back the poll off to every sixth tick', async () => {
 
 test('focus and visibility refreshes send while backed off', async () => {
   enable();
-  const { log, page, installed } = gutter(() => null);
+  const { log, page, installed, focus } = gutter(() => null);
   await settle();
   await tick(MISSES_BEFORE_BACKOFF - 1);
   await tick(2);
@@ -175,6 +183,9 @@ test('focus and visibility refreshes send while backed off', async () => {
   page.dispatch();
   await settle();
   assert.equal(log.calls, 4);
+  focus();
+  await settle();
+  assert.equal(log.calls, 5);
   installed.dispose();
 });
 
@@ -218,12 +229,38 @@ test('a diff failure clears the marks and logs it', async () => {
     });
     await settle();
     const cleared = log.clear;
-    mock.timers.tick(200);
+    mock.timers.tick(EDIT_DELAY_MS);
     await settle();
     assert.ok(log.clear > cleared);
     assert.equal(errors.length, 1);
     assert.equal(errors[0]?.[0], 'PHPantom Git gutter diff failed');
     installed.dispose();
+  } finally {
+    logged.mock.restore();
+  }
+});
+
+test('a diff that fails after dispose logs nothing', async () => {
+  enable();
+  const errors: unknown[][] = [];
+  const logged = mock.method(console, 'error', (...args: unknown[]) => {
+    errors.push(args);
+  });
+  try {
+    let fail!: (error: Error) => void;
+    const { installed } = gutter(() => ({ id: 'a', text: 'x' }), {
+      computeDiff: async () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    });
+    await settle();
+    mock.timers.tick(EDIT_DELAY_MS);
+    await settle();
+    installed.dispose();
+    fail(new Error('model disposed'));
+    await settle();
+    assert.deepEqual(errors, []);
   } finally {
     logged.mock.restore();
   }

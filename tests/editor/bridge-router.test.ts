@@ -59,6 +59,8 @@ function harness(options: { leaseMs?: number; sweepMs?: number } = {}) {
   const servers: PhpantomServer[] = [];
   /** Requests Orca would refuse: a panel message over 64 KiB or 10,000 objects by its own measure. */
   const oversized: string[] = [];
+  /** The name of every request a frame sent, in order. */
+  const seen: string[] = [];
   const routerHost: RouterHost = {
     listWorkspaces: async () => [
       { id: 'ws-a', name: 'a', branch: 'main', path: join(dir, 'a'), hostId: 'local' },
@@ -111,6 +113,7 @@ function harness(options: { leaseMs?: number; sweepMs?: number } = {}) {
         if (size.bytes > 64 * 1024 || size.objects > ORCA_MAX_OBJECTS) {
           oversized.push(`${name}: ${JSON.stringify(size)}`);
         }
+        seen.push(name);
         const current = router;
         const typed = input as any;
         switch (name) {
@@ -174,6 +177,7 @@ function harness(options: { leaseMs?: number; sweepMs?: number } = {}) {
     },
     servers,
     oversized,
+    seen,
     frame,
     /** The worker restarted: a new Router, with a new session, that knows no document. */
     async restart(): Promise<void> {
@@ -288,4 +292,5 @@ test('integration: gitBaseline reaches the router for an attached document', asy
   assert.equal((await bridge.attach()).state, 'ready');
   // Git is not found, so the router answers null: the request got there and back.
   assert.equal(await bridge.gitBaseline(null), null);
+  assert.equal(world.seen.filter((name) => name === 'phpantom.gitBaseline').length, 1);
 });
