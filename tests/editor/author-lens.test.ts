@@ -69,7 +69,6 @@ function element(tag: string): Element {
   return node;
 }
 
-/** What a test's answers can reach: a blame of the fixture's text, and the model to edit. */
 interface Fixture {
   blame: (id?: string, version?: number) => GitBlame;
   edit: () => void;
@@ -288,7 +287,6 @@ function lens(
   };
 }
 
-/** Lets the refresh in flight finish. */
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };

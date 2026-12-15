@@ -46,7 +46,7 @@ interface GitRunOptions {
   maxBytes?: number;
 }
 
-// RunGit rejects only when Git could not run to completion: a spawn failure, a kill or a signal.
+// Rejects only when Git could not run to completion: a spawn failure, a kill or a signal.
 // A kill covers a timeout and maxBuffer. Any exit status resolves, so a caller can read it.
 async function runGit(
   git: string,

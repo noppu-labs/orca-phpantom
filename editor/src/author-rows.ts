@@ -119,11 +119,9 @@ function authorRows(symbols: readonly LspSymbol[], blame: Blame, mode: AuthorMod
   return sorted(rows.values(), (first, second) => first.line - second.line);
 }
 
-/** "Name", or "Name +2" when two other authors have committed lines in the range. */
 const rowLabel = (row: AuthorRow): string =>
   row.others > 0 ? `${row.name} +${row.others}` : row.name;
 
-/** One line per author, most lines first: "Name: 3 lines". */
 const rowTooltip = (row: AuthorRow): string =>
   row.authors
     .map((author) => `${author.name}: ${author.lines} ${author.lines === 1 ? 'line' : 'lines'}`)

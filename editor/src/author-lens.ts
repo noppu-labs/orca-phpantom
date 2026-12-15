@@ -46,7 +46,6 @@ interface Layout {
 
 type Page = Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener' | 'createElement'>;
 
-/** Columns the line's leading blanks take, a tab reaching the next stop. */
 function indentColumns(text: string, tabSize: number): number {
   let columns = 0;
   for (let index = 0; index < text.length; index += 1) {
@@ -166,7 +165,6 @@ function installAuthorLens(
     );
   }
 
-  /** Replaces every row with those of `source` in the current mode; no rows when there is nothing. */
   function draw(source: Drawn | null = drawn): void {
     const rows = source ? authorRows(source.symbols, source.blame, state.mode) : [];
     if (rows.length === 0 && zones.length === 0) return;
@@ -207,19 +205,16 @@ function installAuthorLens(
     else void run(false);
   }
 
-  /** Draws from what is held when it is still about the model's text; otherwise asks again. */
   function redraw(): void {
     if (drawn?.blame.version === model.getVersionId()) draw();
     else askSoon();
   }
 
-  /** An answer to a request made at `asked` that must not change anything any more. */
   const outdated = (asked: number): boolean => disposed || !state.on || asked !== epoch;
 
   /**
-   * Git's and PHPantom's answers for the model as it is: what to draw, `clear` for no blame, or
-   * null to keep the rows on screen. Only the two requests are caught: a refused or rate-limited
-   * one keeps the rows until the next tick.
+   * Only the two requests are caught: a blame Git could not finish keeps the rows until the text
+   * changes or the tab is focused or shown; a refused blame or a failed outline, until the next tick.
    */
   async function fetchRows(asked: number): Promise<Drawn | 'clear' | null> {
     const version = model.getVersionId();
@@ -317,8 +312,7 @@ function installAuthorLens(
   const changed = model.onDidChangeContent(() => {
     changedAt = Date.now();
     wake();
-    // An edit, handled as Monaco's lens controller does (codelensController.js):
-    // A row goes when its line was deleted or another row holds that line; one whose line moved is laid out again.
+    // As in Monaco's lens controller (codelensController.js): a row goes when its line was deleted or another row holds that line; one whose line moved is laid out again.
     const kept: { entry: (typeof zones)[number]; range: monaco.IRange }[] = [];
     const gone: (typeof zones)[number][] = [];
     const moved: (typeof zones)[number][] = [];

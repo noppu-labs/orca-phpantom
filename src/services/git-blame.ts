@@ -124,7 +124,7 @@ async function gitBlame(
   // A `-c` override splits at the first `=`, so it cannot name a driver whose name holds one.
   if (drivers.some((driver) => driver.includes('='))) return null;
   // Blame converts the text it reads from stdin as a worktree file, which runs a repository's clean and process filters.
-  // Blanking all three, and `required`, stops a driver from running and from failing the blame.
+  // Blanking `clean` and `process` stops a driver from running; `required=false` stops a blank one from failing the blame.
   const quiet = drivers.flatMap((driver) => [
     '-c',
     `filter.${driver}.clean=`,

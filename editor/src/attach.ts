@@ -128,7 +128,6 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   const showAuthors = (uri: string): void => {
     if (ctx.language !== 'php') return;
     if (authors?.uri === uri) {
-      // The worker's change token restarts with the session, so ask for a full answer.
       void authors.refresh({ full: true });
       return;
     }

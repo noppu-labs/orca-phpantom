@@ -141,7 +141,6 @@ test('a slow read of the setting never overrides a later one, and nothing is app
   assert.deepEqual(applied, [false]);
 });
 
-/** Settings with one value per key. */
 function keyedSettings(values: Record<string, unknown>) {
   const listeners = new Set<() => void>();
   const state = { asked: [] as string[], fail: false, values };
