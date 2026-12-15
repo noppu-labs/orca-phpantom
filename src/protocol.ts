@@ -9,9 +9,9 @@ interface GitBaseline {
   text?: string;
 }
 interface GitBlame {
-  /** `<HEAD commit id>:<document version>`; the frame sends it back as `previous`. */
+  /** `<HEAD commit id>:<the worker's revision of the text>`; the frame sends it back as `previous`. */
   id: string;
-  /** The document version the worker blamed (the frame's model version id). */
+  /** The worker's revision of the text it blamed; the frame's bridge replaces it with the model version it asked at, or -1 when stale. */
   version: number;
   /** Author names, each once. */
   authors: string[];

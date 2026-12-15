@@ -46,3 +46,14 @@ test('a surrogate pair beside a line end counts as two code units and never as a
   m.apply([ins(1, 2, '!'), ins(2, 9, '?'), ins(0, 3, '>')]);
   assert.equal(m.text, 'a😀>\r\n😀!b\r😀?');
 });
+
+test('every mirror and every change takes a revision no other has had', () => {
+  const first = new DocumentMirror('a\n');
+  const second = new DocumentMirror('a\n');
+  const seen = new Set([first.revision, second.revision]);
+  first.apply([ins(0, 0, 'x')]);
+  seen.add(first.revision);
+  first.apply([{ text: 'a\n' }]);
+  seen.add(first.revision);
+  assert.equal(seen.size, 4);
+});

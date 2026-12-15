@@ -437,7 +437,7 @@ class Router {
     const git = await this.gitPath();
     return git === null
       ? null
-      : gitBlame(git, doc.path, doc.mirror.text, doc.version, input.previous);
+      : gitBlame(git, doc.path, doc.mirror.text, doc.mirror.revision, input.previous);
   }
 
   // Memoised, so the lookup and its one log line are shared by every Git request.

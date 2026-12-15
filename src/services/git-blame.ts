@@ -100,7 +100,7 @@ async function gitBlame(
   git: string,
   path: string,
   text: string,
-  version: number,
+  revision: number,
   previous: string | null,
   env: NodeJS.ProcessEnv = gitEnv(process.env)
 ): Promise<GitBlame | { id: string } | null> {
@@ -113,7 +113,7 @@ async function gitBlame(
   const head = await runGit(git, cwd, env, ['rev-parse', '--verify', '--quiet', 'HEAD']);
   // Status 1 is an unborn HEAD, which has nothing to blame against.
   if (head.status !== 0) return null;
-  const id = `${head.stdout.trim()}:${version}`;
+  const id = `${head.stdout.trim()}:${revision}`;
   if (previous === id) return { id };
   const config = await runGit(git, cwd, env, [
     'config',
@@ -148,7 +148,7 @@ async function gitBlame(
   }
   if (blamed.status !== 0) return null;
   const { authors, lines, times } = parseBlame(blamed.stdout, lineCount);
-  return { authors, id, lines, times, version };
+  return { authors, id, lines, times, version: revision };
 }
 
 export { BLAME_MAX_BYTES, BLAME_MAX_LINES, BLAME_TIMEOUT_MS, countLines, gitBlame, parseBlame };

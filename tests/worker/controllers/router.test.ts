@@ -1818,6 +1818,60 @@ test('a blame Git cannot finish rejects the gitBlame request', async () => {
   }
 });
 
+// A Git that knows one commit, no config keys, and blames every line as not committed.
+const blamingGit = (bin: string): string => {
+  const git = join(bin, 'git');
+  writeFileSync(
+    git,
+    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' config '*) exit 1 ;;\n  *' blame '*) cat > /dev/null ;;\n  *) exit 2 ;;\nesac\n`,
+    { mode: 0o755 }
+  );
+  return git;
+};
+
+test('after a resync, edits that bring the version back to the stored one still get a full blame', async () => {
+  if (process.platform === 'win32') return;
+  const bin = mkdtempSync(join(tmpdir(), 'phpantom-git-'));
+  try {
+    const git = blamingGit(bin);
+    const { worker, router } = await setup({
+      files: { 'a/A.php': '<?php // ok\n' },
+      findGit: async () => git,
+    });
+    const open = async (text: string, resync?: true) =>
+      openWhole(worker, {
+        docId: 'd1',
+        language: 'php',
+        workspaceId: 'ws-a',
+        text,
+        ...(resync ? { resync } : {}),
+      });
+    const status = await open('<?php // ok\n');
+    const change = async (version: number, text: string, length: number) =>
+      worker.request('phpantom.change', {
+        docId: 'd1',
+        session: status.session,
+        version,
+        changes: [{ range: { start: at(0, 0), end: at(0, 0) }, text }],
+        length,
+      });
+    assert.deepEqual(await change(2, 'x', 13), { ok: true });
+    const blame = async (previous: string | null) =>
+      router.gitBlame({ docId: 'd1', session: status.session, previous });
+    const first = await blame(null);
+    assert.ok(first && 'lines' in first);
+    // The resync restarts the editor's versions at 1; one edit brings them back to 2, over other text.
+    await open('<?php // edited\n', true);
+    assert.deepEqual(await change(2, 'y', 17), { ok: true });
+    const second = await blame(first.id);
+    assert.ok(second && 'lines' in second, JSON.stringify(second));
+    assert.notEqual(second.id, first.id);
+    assert.deepEqual(await blame(second.id), { id: second.id });
+  } finally {
+    rmSync(bin, { force: true, recursive: true });
+  }
+});
+
 test('gitBlame shares the single missing-Git log with gitBaseline', async () => {
   let probes = 0;
   const { worker, router, logs } = await setup({
