@@ -9,7 +9,7 @@ interface GitBaseline {
   text?: string;
 }
 interface GitBlame {
-  /** `<HEAD commit id or "unborn">:<document version>`; the frame sends it back as `previous`. */
+  /** `<HEAD commit id>:<document version>`; the frame sends it back as `previous`. */
   id: string;
   /** The document version the worker blamed (the frame's model version id). */
   version: number;

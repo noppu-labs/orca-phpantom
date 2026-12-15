@@ -10,7 +10,6 @@ const BLAME_MAX_MIB = 16;
 const BLAME_MAX_BYTES = BLAME_MAX_MIB * BYTES_PER_KIB * BYTES_PER_KIB;
 const BLAME_MAX_LINES = 20_000;
 
-const UNBORN = 'unborn';
 const NOT_COMMITTED = -1;
 const ALL_ZEROS = /^0+$/u;
 // `<hash> <original line> <final line> [<group size>]`; the hash is 40 hex digits, or 64 with SHA-256.
@@ -114,7 +113,7 @@ async function gitBlame(
   const head = await runGit(git, cwd, env, ['rev-parse', '--verify', '--quiet', 'HEAD']);
   // Status 1 is an unborn HEAD, which has nothing to blame against.
   if (head.status !== 0) return null;
-  const id = `${head.stdout.trim() || UNBORN}:${version}`;
+  const id = `${head.stdout.trim()}:${version}`;
   if (previous === id) return { id };
   const config = await runGit(git, cwd, env, [
     'config',
