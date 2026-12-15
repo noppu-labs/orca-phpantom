@@ -144,7 +144,14 @@ test('a slow read of the setting never overrides a later one, and nothing is app
 function keyedSettings(values: Record<string, unknown>) {
   const listeners = new Set<() => void>();
   // `failing` names the keys whose reads fail; `fail` fails them all.
-  const state = { asked: [] as string[], fail: false, failing: [] as string[], values };
+  // `failures` says how many of the next reads of each key fail.
+  const state = {
+    asked: [] as string[],
+    fail: false,
+    failing: [] as string[],
+    failures: {} as Record<string, number>,
+    values,
+  };
   return {
     state,
     change(next: Record<string, unknown>) {
@@ -155,7 +162,11 @@ function keyedSettings(values: Record<string, unknown>) {
     settings: {
       get: async (key: string) => {
         state.asked.push(key);
-        if (state.fail || state.failing.includes(key)) throw new Error('settings unavailable');
+        const failures = state.failures[key] ?? 0;
+        if (failures > 0) state.failures[key] = failures - 1;
+        if (state.fail || state.failing.includes(key) || failures > 0) {
+          throw new Error('settings unavailable');
+        }
         return state.values[key];
       },
       onDidChange(listener: () => void) {
@@ -246,16 +257,42 @@ const wait = async (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
+/** Waits for `done` to hold, checking every few milliseconds, and fails with `message` after 1 s. */
+const until = async (done: () => boolean, message: string): Promise<void> => {
+  const deadline = Date.now() + 1000;
+  while (!done() && Date.now() < deadline) await wait(2);
+  assert.ok(done(), message);
+};
+
+/**
+ * Collects what a watch applies. A test awaiting `first` resumes before any timer runs, so a retry
+ * the first answer starts is still pending then, however slow the machine.
+ */
+function collect(): { applied: unknown[]; apply: (state: unknown) => void; first: Promise<void> } {
+  const applied: unknown[] = [];
+  let settle = (): void => {};
+  const first = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  return {
+    applied,
+    apply(state) {
+      applied.push(state);
+      settle();
+    },
+    first,
+  };
+}
+
 test('authorLens is read again a while after a failed read', async () => {
   const fake = keyedSettings({ authorLens: true });
-  fake.state.failing = ['authorLens'];
-  const applied: unknown[] = [];
-  const watching = watchAuthorLens((state) => applied.push(state), fake.settings, 1);
+  fake.state.failures = { authorLens: 1 };
+  const { applied, apply, first } = collect();
+  const watching = watchAuthorLens(apply, fake.settings, 1);
   try {
-    await turn();
+    await first;
     assert.deepEqual(applied, [{ mode: 'lines', on: false }]);
-    fake.state.failing = [];
-    await wait(20);
+    await until(() => applied.length > 1, 'authorLens was not read again');
     assert.deepEqual(applied, [
       { mode: 'lines', on: false },
       { mode: 'lines', on: true },
@@ -272,9 +309,9 @@ test('authorLens is read again a while after a failed read', async () => {
 test('dispose stops a pending read of authorLens', async () => {
   const fake = keyedSettings({ authorLens: true });
   fake.state.failing = ['authorLens'];
-  const applied: unknown[] = [];
-  const watching = watchAuthorLens((state) => applied.push(state), fake.settings, 1);
-  await turn();
+  const { applied, apply, first } = collect();
+  const watching = watchAuthorLens(apply, fake.settings, 1);
+  await first;
   watching.dispose();
   const asked = fake.state.asked.length;
   await wait(20);
