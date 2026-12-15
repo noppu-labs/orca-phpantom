@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -164,6 +164,40 @@ test('textconv is off', async () => {
     const answer = await gitBlame(join(cwd, 'a.php'), 'one\n', 1, null);
     assert.ok(answer && 'lines' in answer);
     assert.equal(existsSync(marker), false);
+  });
+});
+
+test('a clean filter and a process filter do not run, and the blame still answers', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    const marker = join(cwd, 'marker');
+    const script = join(cwd, 'hook.sh');
+    await writeFile(script, `#!/bin/sh\necho ran > "${marker}"\ncat\n`, { mode: 0o755 });
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    await writeFile(join(cwd, '.git', 'info', 'attributes'), '*.php filter=x.y\n');
+    runGit(cwd, ADA, 'config', 'filter.x.y.clean', script);
+    runGit(cwd, ADA, 'config', 'filter.x.y.process', script);
+    runGit(cwd, ADA, 'config', 'filter.x.y.required', 'true');
+    const answer = await gitBlame(join(cwd, 'a.php'), 'one\n', 1, null);
+    assert.ok(answer && 'lines' in answer);
+    assert.deepEqual(answer.lines, [0]);
+    assert.equal(existsSync(marker), false);
+  });
+});
+
+test('an untracked file runs blame once', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    const log = join(cwd, 'calls.log');
+    const wrapper = join(cwd, 'git-wrapper.sh');
+    await writeFile(wrapper, `#!/bin/sh\necho "$@" >> "${log}"\nexec "${GIT}" "$@"\n`, {
+      mode: 0o755,
+    });
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    await writeFile(join(cwd, 'u.php'), 'x\n');
+    assert.equal(await blame(wrapper, join(cwd, 'u.php'), 'x\n', 1, null), null);
+    const calls = (await readFile(log, 'utf8')).split('\n').filter((l) => l.includes(' blame '));
+    assert.equal(calls.length, 1);
   });
 });
 

@@ -16,6 +16,9 @@ const ALL_ZEROS = /^0+$/u;
 const ENTRY_HEADER = /^(?<hash>[0-9a-f]{40}|[0-9a-f]{64}) \d+ (?<line>\d+)(?: \d+)?$/u;
 const AUTHOR_PREFIX = 'author ';
 const AUTHOR_TIME_PREFIX = 'author-time ';
+const IGNORE_REVS_KEY = 'blame.ignorerevsfile';
+const CONFIG_KEYS = String.raw`^(filter\..*|blame\.ignorerevsfile)$`;
+const DRIVER_KEY = /^filter\.(?<driver>.+)\.(?:clean|smudge|process|required)$/iu;
 const LINE_BREAK = /\r\n|\r|\n/u;
 
 interface ParsedBlame {
@@ -61,6 +64,16 @@ function parseBlame(porcelain: string, lineCount: number): ParsedBlame {
   return { authors, lines, times };
 }
 
+// A driver name may contain dots, so it is everything between `filter.` and the last dot.
+function filterDrivers(keys: string[]): string[] {
+  const drivers = new Set<string>();
+  for (const key of keys) {
+    const driver = DRIVER_KEY.exec(key)?.groups?.driver;
+    if (driver !== undefined) drivers.add(driver);
+  }
+  return [...drivers];
+}
+
 function countLines(text: string): number {
   const pieces = text.split(LINE_BREAK);
   if (pieces.at(-1) === '') pieces.pop();
@@ -88,13 +101,32 @@ async function gitBlame(
     if (head.status !== 0) return null;
     const id = `${head.stdout.trim() || UNBORN}:${version}`;
     if (previous === id) return { id };
-    const args = ['blame', '--porcelain', '--no-textconv', '--contents', '-', '--', name];
+    const config = await runGit(git, cwd, env, [
+      'config',
+      '--name-only',
+      '--get-regexp',
+      CONFIG_KEYS,
+    ]);
+    // Status 1 is no match. Any other failure leaves the filter drivers unknown, so nothing runs.
+    if (config.status !== 0 && config.status !== 1) return null;
+    const keys = config.stdout.split('\n').filter((key) => key !== '');
+    // Blame converts the text it reads from stdin as a worktree file, which runs a repository's clean and process filters.
+    // Blanking all three, and `required`, stops a driver from running and from failing the blame.
+    const quiet = filterDrivers(keys).flatMap((driver) => [
+      '-c',
+      `filter.${driver}.clean=`,
+      '-c',
+      `filter.${driver}.process=`,
+      '-c',
+      `filter.${driver}.required=false`,
+    ]);
+    const args = [...quiet, 'blame', '--porcelain', '--no-textconv', '--contents', '-', '--', name];
     const options = { input: text, maxBytes: BLAME_MAX_BYTES, timeoutMs: BLAME_TIMEOUT_MS };
     let blamed = await runGit(git, cwd, env, args, options);
-    if (blamed.status !== 0) {
+    if (blamed.status !== 0 && keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY)) {
       // A blame.ignoreRevsFile that this repository lacks makes Git exit non-zero.
       // Blanking the key does not clear it, but the option does, so retry once without any ignore list.
-      const plain = ['blame', '--no-ignore-revs-file', ...args.slice(1)];
+      const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...args.slice(quiet.length + 1)];
       blamed = await runGit(git, cwd, env, plain, options);
     }
     if (blamed.status !== 0) return null;
