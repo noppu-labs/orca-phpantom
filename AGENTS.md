@@ -78,11 +78,15 @@ editor/
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
 │   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
 │   ├── editor.worker.ts       # Monaco's editor worker entry
-│   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers
+│   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers, gutter, author rows
+│   ├── author-rows.ts         # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
+│   ├── author-lens.ts         # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
+│   ├── author-lens.css        # the author rows' lens colour and icon
+│   ├── blame-refused.ts       # BlameRefusedError: the bridge's own refusal of a blame, asked again on the next tick
 │   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
 │   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   ├── git-gutter.css         # the margin marks' colours and shapes
-│   ├── frame-host.ts          # Orca's frame API as a BridgeHost
+│   ├── frame-host.ts          # Orca's frame API as a BridgeHost; watchCodeLenses and watchAuthorLens follow the settings
 │   ├── sync.ts                # bindDocument: Monaco <-> Orca document session; flushWhenHidden
 │   ├── model-view.ts          # applies Orca's outside writes to the Monaco model
 │   ├── merge.ts               # mergeText: three-way line merge for an outside write over local edits

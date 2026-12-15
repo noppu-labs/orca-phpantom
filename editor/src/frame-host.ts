@@ -1,6 +1,7 @@
-// Orca's frame API as a BridgeHost, and the code lens setting as the frame follows it. No Monaco here, so its save hook can be tested against Orca's mock host.
+// Orca's frame API as a BridgeHost, and the code lens and author lens settings as the frame follows them. No Monaco here, so its save hook can be tested against Orca's mock host.
 import type { PluginRequestArgs } from 'orca';
 
+import type { AuthorState } from './author-rows.ts';
 import type { BridgeHost, WorkspaceContext } from './bridge.ts';
 
 function context(
@@ -66,11 +67,42 @@ function frameHost(): BridgeHost {
 }
 
 const CODE_LENSES_SETTING = 'codeLenses';
+const AUTHOR_LENS_SETTING = 'authorLens';
+const AUTHOR_LENS_MODE_SETTING = 'authorLensMode';
 
-/** What `watchCodeLenses` needs of Orca's settings; tests pass their own. */
+/** What the watchers need of Orca's settings; tests pass their own. */
 interface LensSettings {
   get: (key: string) => Promise<unknown>;
   onDidChange: (listener: () => void) => { dispose: () => void };
+}
+
+/** Tells `apply` what `read` makes of the settings, now and after each change; `fallback` when a read fails. */
+function watchSettings<Value>(
+  read: (settings: LensSettings) => Promise<Value>,
+  fallback: Value,
+  apply: (value: Value) => void,
+  settings: LensSettings
+): { dispose: () => void } {
+  // Counts the reads, so an answer that arrives after a later read's, or after dispose, is dropped.
+  let latest = 0;
+  const reread = (): void => {
+    latest += 1;
+    const mine = latest;
+    const tell = (value: Value): void => {
+      if (mine === latest) apply(value);
+    };
+    read(settings).then(tell, () => {
+      tell(fallback);
+    });
+  };
+  reread();
+  const listening = settings.onDidChange(reread);
+  return {
+    dispose() {
+      latest += 1;
+      listening.dispose();
+    },
+  };
 }
 
 /**
@@ -81,31 +113,38 @@ function watchCodeLenses(
   apply: (wanted: boolean) => void,
   settings: LensSettings = orca.settings
 ): { dispose: () => void } {
-  // Counts the reads, so an answer that arrives after a later read's, or after dispose, is dropped.
-  let latest = 0;
-  const read = (): void => {
-    latest += 1;
-    const mine = latest;
-    const tell = (wanted: boolean): void => {
-      if (mine === latest) apply(wanted);
-    };
-    settings.get(CODE_LENSES_SETTING).then(
-      (value) => {
-        tell(value !== false);
-      },
-      () => {
-        tell(true);
-      }
-    );
-  };
-  read();
-  const listening = settings.onDidChange(read);
-  return {
-    dispose() {
-      latest += 1;
-      listening.dispose();
-    },
-  };
+  return watchSettings(
+    async (from) => (await from.get(CODE_LENSES_SETTING)) !== false,
+    true,
+    apply,
+    settings
+  );
 }
 
-export { frameHost, watchCodeLenses };
+/**
+ * Tells `apply` whether the author lens is wanted and what it shows, now and after each settings
+ * change. It is on unless `authorLens` is false, shows the newest author only when `authorLensMode`
+ * is `recent`, and is on with `lines` when the settings cannot be read.
+ */
+function watchAuthorLens(
+  apply: (state: AuthorState) => void,
+  settings: LensSettings = orca.settings
+): { dispose: () => void } {
+  return watchSettings(
+    async (from) => {
+      const [on, mode] = await Promise.all([
+        from.get(AUTHOR_LENS_SETTING),
+        from.get(AUTHOR_LENS_MODE_SETTING),
+      ]);
+      return {
+        mode: mode === 'recent' ? ('recent' as const) : ('lines' as const),
+        on: on !== false,
+      };
+    },
+    { mode: 'lines', on: true },
+    apply,
+    settings
+  );
+}
+
+export { frameHost, watchAuthorLens, watchCodeLenses };

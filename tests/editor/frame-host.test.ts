@@ -1,6 +1,6 @@
 import { assert, mockEditorHost, test } from 'orca/testing';
 
-import { frameHost, watchCodeLenses } from '../../editor/src/frame-host.ts';
+import { frameHost, watchAuthorLens, watchCodeLenses } from '../../editor/src/frame-host.ts';
 import { bindDocument, type TextView } from '../../editor/src/sync.ts';
 
 function view(): TextView & { type: (text: string) => void } {
@@ -139,4 +139,64 @@ test('a slow read of the setting never overrides a later one, and nothing is app
   answers[2]?.(true);
   await turn();
   assert.deepEqual(applied, [false]);
+});
+
+function keyedSettings(values: Record<string, unknown>) {
+  const listeners = new Set<() => void>();
+  const state = { asked: [] as string[], fail: false, values };
+  return {
+    state,
+    change(next: Record<string, unknown>) {
+      state.values = next;
+      for (const listener of listeners) listener();
+    },
+    listeners,
+    settings: {
+      get: async (key: string) => {
+        state.asked.push(key);
+        if (state.fail) throw new Error('settings unavailable');
+        return state.values[key];
+      },
+      onDidChange(listener: () => void) {
+        listeners.add(listener);
+        return {
+          dispose: () => {
+            listeners.delete(listener);
+          },
+        };
+      },
+    },
+  };
+}
+
+test('watchAuthorLens defaults on and lines, and reads recent', async () => {
+  const fake = keyedSettings({});
+  const applied: unknown[] = [];
+  const watching = watchAuthorLens((state) => applied.push(state), fake.settings);
+  await turn();
+  assert.deepEqual(applied, [{ mode: 'lines', on: true }]);
+  assert.deepEqual(fake.state.asked, ['authorLens', 'authorLensMode']);
+  fake.change({ authorLens: true, authorLensMode: 'recent' });
+  await turn();
+  fake.change({ authorLens: false, authorLensMode: 'lines' });
+  await turn();
+  fake.change({ authorLens: 'no', authorLensMode: 'newest' });
+  await turn();
+  assert.deepEqual(applied, [
+    { mode: 'lines', on: true },
+    { mode: 'recent', on: true },
+    { mode: 'lines', on: false },
+    { mode: 'lines', on: true },
+  ]);
+  watching.dispose();
+  assert.equal(fake.listeners.size, 0);
+});
+
+test('a failed read means on and lines', async () => {
+  const fake = keyedSettings({ authorLens: false, authorLensMode: 'recent' });
+  fake.state.fail = true;
+  const applied: unknown[] = [];
+  watchAuthorLens((state) => applied.push(state), fake.settings);
+  await turn();
+  assert.deepEqual(applied, [{ mode: 'lines', on: true }]);
 });

@@ -297,3 +297,32 @@ test('integration: gitBaseline reaches the router for an attached document', asy
   assert.equal(await bridge.gitBaseline(null), null);
   assert.equal(world.seen.filter((name) => name === 'phpantom.gitBaseline').length, 1);
 });
+
+test('integration: gitBlame reaches the router for an attached document', async () => {
+  const world = harness();
+  const bridge = new LspBridge(world.frame('panel-1').host, source(SAVED), FAST);
+  cleanups.push(() => bridge.dispose());
+  assert.equal((await bridge.attach()).state, 'ready');
+  // Git is not found, so the router answers null: the request got there and back.
+  assert.equal(await bridge.gitBlame(null), null);
+  assert.equal(world.seen.filter((name) => name === 'phpantom.gitBlame').length, 1);
+});
+
+test('integration: a full gitBlame answer carries the model version, not the worker counter', async () => {
+  const world = harness();
+  const doc = source(SAVED);
+  const bridge = new LspBridge(world.frame('panel-1').host, doc, FAST);
+  cleanups.push(() => bridge.dispose());
+  assert.equal((await bridge.attach()).state, 'ready');
+  doc.edit(0, 0, '// a\n');
+  doc.edit(0, 0, '// b\n');
+  doc.edit(0, 0, '// c\n');
+  // No Git here: the router's answer is stubbed, so the full-answer path is reached through the real router wiring.
+  world.router.gitBlame = async (input) => {
+    assert.equal(input.docId.length > 0, true);
+    return { authors: ['Ada'], id: 'h:1', lines: [0], times: [1], version: 1 };
+  };
+  const answer = await bridge.gitBlame(null);
+  assert.equal((answer as { version: number }).version, doc.getVersion());
+  assert.notEqual(doc.getVersion(), 1);
+});

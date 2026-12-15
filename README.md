@@ -18,6 +18,8 @@ behaviour, and adds:
 - quick fixes, code actions, formatting, rename within the file, colouring and an outline
 - code lenses above classes and methods: how many references each has, and links to a class's
   tests and to the method a method overrides (the `codeLenses` setting turns them off)
+- in PHP files, a row above the code lenses naming who wrote each class and method, from Git
+  (see below)
 - packages you add with `composer require`, `install` or `update` are known as soon as Composer
   finishes, with no restart
 
@@ -38,7 +40,7 @@ Upgrading from an earlier version? See [docs/UPGRADE.md](docs/UPGRADE.md).
 - Orca 1.4.259 or newer, desktop app. The plugin does not run in the web client.
 - Local workspaces. Files in SSH or other remote workspaces open with highlighting only.
 - PHPantom 1.1.0 or newer. You don't have to install it yourself (see below).
-- Git, optional, only for the change markers (see below).
+- Git, optional, only for the change markers and the author rows (see below).
 - `php` on the `PATH` Orca starts with. Without it, PHPStan, PHPCS, PHPMD, Pint, PHP CS Fixer and phpcbf don't run, and nothing says why.
 
 ## Git change markers
@@ -48,6 +50,18 @@ red where lines were deleted. The marks refresh when the editor takes focus, whe
 and every 10 seconds. A file that is not in `HEAD` yet shows every line as added. Files outside a Git
 repository, ignored files, binary files and files over 512 KiB get no marks. Git is found in `PATH`
 and in the usual install folders; without it the margin stays empty and the plugin log says so once, and again after a restart.
+
+## Author rows
+
+In PHP files, a row above each class, interface, trait, enum, function, method and constructor
+names its author, such as `Ada Lovelace +2`: by default the person who wrote most of its current
+lines, and `+2` for the two others who wrote some. Hover the row to see each author's line count.
+The `authorLensMode` setting shows the author of the newest line instead. Lines you have not
+committed yet are not counted, and a new method with no committed line has no row. The rows come
+from `git blame` of the text in the editor, so unsaved edits are taken into account, and refresh
+when the editor takes focus, when its tab is shown and every 10 seconds while you are not typing.
+Only names are shown, never email addresses. Files over 20,000 lines, files outside a Git repository
+and a repository with no commit yet get no rows. Blade and Twig files have none.
 
 ## Frameworks
 
@@ -200,6 +214,10 @@ macOS, `~/Library/Caches/noppu-labs.phpantom`); hover the status bar item for th
 - `allowDownload`: whether the plugin may download PHPantom when none is installed. On by default.
 - `codeLenses`: whether PHP files show code lenses above classes and methods. On by default. Open
   tabs follow a change at once.
+- `authorLens`: whether PHP files show the author rows. On by default. Turned off, the plugin runs no
+  `git blame`.
+- `authorLensMode`: `lines` (the default) names the author of most of a symbol's current lines,
+  `recent` the author of its newest committed line.
 
 ## Colouring
 
