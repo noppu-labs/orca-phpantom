@@ -315,7 +315,7 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
 - PHPantom lets go of a file about three minutes after you close its tab or switch away from it.
 
 The test runs behind this README, with checklists for what needs a person at the keyboard, are in
-[docs/smoke/v1-smoke.md](docs/smoke/v1-smoke.md) and [docs/smoke/frameworks-smoke.md](docs/smoke/frameworks-smoke.md).
+[docs/smoke/v1-smoke.md](docs/smoke/v1-smoke.md), [docs/smoke/frameworks-smoke.md](docs/smoke/frameworks-smoke.md) and [docs/smoke/git-gutter-smoke.md](docs/smoke/git-gutter-smoke.md).
 
 ## Contributing
 

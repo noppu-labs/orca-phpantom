@@ -16,6 +16,7 @@ To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 - The worker trusts the Orca host: its workspace list, its settings and the panel requests it relays.
 - Each editor frame is isolated. The worker checks its requests: a document must be attached under the current session, chunks must arrive in order, and a change must match the expected version and length.
 - PHPantom's output is untrusted input. So is the downloaded archive until its SHA-256 matches the pin.
+- Git, which the worker runs in the repository of an open document for the Git gutter, is trusted as the user's own when it comes from `PATH` or a usual install folder. The repository's config is not trusted (see risks 6 and 9).
 - A `phpantom_lsp` the user installed, on `PATH`, in a well-known folder or named in `phpantomPath`, is trusted as the user's own.
 - Project files are the user's data, but PHPantom runs project tools such as `vendor/bin/phpstan` when it finds them.
 
