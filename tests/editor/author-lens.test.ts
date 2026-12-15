@@ -646,7 +646,7 @@ test('an empty outline after an edit clears the rows', async () => {
   current.installed.dispose();
 });
 
-test('a file that keeps drawing nothing is polled once every few ticks, until an edit or focus', async () => {
+test('a file that keeps having no blame is polled once every few ticks, until an edit or focus', async () => {
   enable();
   const current = lens(() => null);
   await settle();
@@ -669,21 +669,6 @@ test('a file that keeps drawing nothing is polled once every few ticks, until an
   await settle();
   await tick();
   assert.equal(current.log.calls, before + 2);
-  current.installed.dispose();
-});
-
-test('a file with no symbols backs off too', async () => {
-  enable();
-  const current = lens((_call, it) => it.blame(), { outline: () => [] });
-  await settle();
-  for (let tickCount = 2; tickCount < MISSES_BEFORE_BACKOFF + BACKOFF_TICKS; tickCount++) {
-    await tick();
-  }
-  assert.equal(current.log.asked.length, MISSES_BEFORE_BACKOFF);
-  // The token was kept: each ask after the first is an unchanged blame and the outline alone.
-  assert.deepEqual(current.log.previous.slice(1), ['h:1', 'h:1']);
-  await tick();
-  assert.equal(current.log.asked.length, MISSES_BEFORE_BACKOFF + 1);
   current.installed.dispose();
 });
 

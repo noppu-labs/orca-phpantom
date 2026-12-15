@@ -83,7 +83,7 @@ function installAuthorLens(
   let changedAt = Number.NEGATIVE_INFINITY;
   // The model version when Git last could not finish a blame; the poll waits for another.
   let failedAt: number | null = null;
-  // Answers in a row that drew nothing (no blame, or an empty outline), as the gutter counts its misses.
+  // Answers of no blame in a row, as the gutter counts its misses.
   let misses = 0;
   let idleTicks = 0;
   const abort = new AbortController();
@@ -270,7 +270,7 @@ function installAuthorLens(
         misses += 1;
         clear();
       } else if (found !== null) {
-        misses = found.symbols.length > 0 ? 0 : misses + 1;
+        misses = 0;
         draw(found);
         // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
         drawn = found;
@@ -356,7 +356,7 @@ function installAuthorLens(
     }
   });
   const poll = setInterval(() => {
-    // A file that keeps drawing nothing (no repository, untracked, no symbols) is asked about once a minute.
+    // A file that keeps having no blame (no repository, untracked) is asked about once a minute.
     if (misses >= MISSES_BEFORE_BACKOFF && ++idleTicks < BACKOFF_TICKS) return;
     idleTicks = 0;
     void run(true);

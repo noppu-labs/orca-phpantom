@@ -528,8 +528,6 @@ class LspBridge {
       answer = await this.send('phpantom.gitBlame', { docId: this.docId, previous, session });
     } catch (error) {
       if (isRateLimited(error)) throw new BlameRefusedError('rate-limited');
-      // The worker is not running: as between sessions, the next ask is for a full answer.
-      if (codeOf(error) === 'unavailable') return { detached: true };
       throw error;
     }
     if (answer === null || !('lines' in answer)) return answer;

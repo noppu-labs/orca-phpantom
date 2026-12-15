@@ -1590,12 +1590,11 @@ test('gitBlame refuses, as the bridge does, when Orca rate-limits it', async () 
   bridge.dispose();
 });
 
-test('gitBlame answers detached when the worker is unavailable', async () => {
+test('gitBlame refuses, as the bridge does, before it is attached', async () => {
   const host = fakeHost();
   const bridge = new LspBridge(host, source('<?php\n'), FAST);
-  await bridge.attach();
-  failBlame(host, hostError('unavailable', 'the worker stopped'));
-  assert.deepEqual(await bridge.gitBlame(null), { detached: true });
+  await assert.rejects(bridge.gitBlame(null), refusedBlame);
+  assert.equal(host.calls('phpantom.gitBlame').length, 0);
   bridge.dispose();
 });
 
