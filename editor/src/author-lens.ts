@@ -130,11 +130,44 @@ function installAuthorLens(
     return node;
   }
 
+  /**
+   * Runs `change` and scrolls back so the first visible line keeps its place, as Monaco's
+   * StableEditorScrollState does around its lens zones (codelensController.js); that class is not public.
+   */
+  function keepingScroll(change: () => void): void {
+    const scrollTop = editor.getScrollTop();
+    const contentHeight = editor.getContentHeight();
+    // At the top of the file, or while a scroll animates, Monaco leaves the scroll alone.
+    const [visible] =
+      scrollTop === 0 || editor.hasPendingScrollAnimation() ? [] : editor.getVisibleRanges();
+    const line = visible?.startLineNumber;
+    const delta = line === undefined ? 0 : scrollTop - editor.getTopForLineNumber(line);
+    change();
+    if (line === undefined) return;
+    if (editor.getContentHeight() === contentHeight && editor.getScrollTop() === scrollTop) return;
+    editor.setScrollTop(editor.getTopForLineNumber(line) + delta);
+  }
+
   /** Replaces every row with those of `drawn` in the current mode; no rows when there is nothing drawn. */
   function draw(): void {
     const rows = drawn ? authorRows(drawn.symbols, drawn.blame, state.mode) : [];
     if (rows.length === 0 && zones.length === 0) return;
     const size = layout();
+    keepingScroll(() => {
+      replaceZones(rows, size);
+    });
+    anchors.set(
+      rows.map((row) => ({
+        options: {
+          description: 'phpantom-author-lens',
+          stickiness: api.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+        },
+        range: new api.Range(row.line, 1, row.line, 1),
+      }))
+    );
+  }
+
+  function replaceZones(rows: AuthorRow[], size: Layout): void {
     editor.changeViewZones((accessor) => {
       for (const old of zones) accessor.removeZone(old.id);
       zones = rows.map((row) => {
@@ -148,15 +181,6 @@ function installAuthorLens(
         return { id: accessor.addZone(zone), zone };
       });
     });
-    anchors.set(
-      rows.map((row) => ({
-        options: {
-          description: 'phpantom-author-lens',
-          stickiness: api.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-        },
-        range: new api.Range(row.line, 1, row.line, 1),
-      }))
-    );
   }
 
   function clear(): void {
@@ -180,36 +204,58 @@ function installAuthorLens(
   /** An answer to a request made at `asked` that must not change anything any more. */
   const outdated = (asked: number): boolean => disposed || !state.on || asked !== epoch;
 
+  /**
+   * Git's and PHPantom's answers for the model as it is: what to draw, `clear` for no blame, or
+   * null to keep the rows on screen. Only the two requests are caught: a refused or rate-limited
+   * one keeps the rows until the next tick.
+   */
+  async function fetchRows(asked: number): Promise<Drawn | 'clear' | null> {
+    let next: Awaited<ReturnType<typeof bridge.gitBlame>>;
+    try {
+      next = await bridge.gitBlame(id);
+    } catch {
+      return null;
+    }
+    if (outdated(asked)) return null;
+    if (next === null) return 'clear';
+    // Detached: the worker is between sessions, whose counter restarts, so the next ask is for a full answer.
+    if ('detached' in next) {
+      id = null;
+      return null;
+    }
+    // Unchanged, or about text the model has left (-1 from the bridge): the rows stay as they are.
+    if (!('lines' in next) || next.version !== model.getVersionId()) return null;
+    let outline: unknown;
+    try {
+      outline = await bridge.ask('textDocument/documentSymbol', {}, abort.signal, {
+        kind: 'background',
+      });
+    } catch {
+      return null;
+    }
+    if (outdated(asked)) return null;
+    if (!isSymbolList(outline) || model.getVersionId() !== next.version) return null;
+    return { blame: next, symbols: outline };
+  }
+
   async function run(poll: boolean): Promise<void> {
     if (disposed || !state.on || page.hidden || refreshing) return;
     if (poll && Date.now() - changedAt < AUTHOR_QUIET_MS) return;
     refreshing = true;
-    const asked = epoch;
     try {
-      const next = await bridge.gitBlame(id);
-      if (outdated(asked)) return;
-      if (next === null) {
+      const found = await fetchRows(epoch);
+      if (found === 'clear') {
         clear();
-        return;
+      } else if (found !== null) {
+        // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
+        // An empty outline is often PHPantom still indexing: no rows, and no id, so the next tick asks again.
+        id = found.symbols.length > 0 ? found.blame.id : null;
+        drawn = found;
+        draw();
       }
-      // Detached: the worker is between sessions, whose counter restarts, so the next ask is for a full answer.
-      if ('detached' in next) {
-        id = null;
-        return;
-      }
-      // Unchanged, or about text the model has left (-1 from the bridge): the rows stay as they are.
-      if (!('lines' in next) || next.version !== model.getVersionId()) return;
-      const outline = await bridge.ask('textDocument/documentSymbol', {}, abort.signal, {
-        kind: 'background',
-      });
-      if (outdated(asked)) return;
-      if (!isSymbolList(outline) || model.getVersionId() !== next.version) return;
-      // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
-      ({ id } = next);
-      drawn = { blame: next, symbols: outline };
-      draw();
-    } catch {
-      // A refused or rate-limited request: keep the rows and try again on the next tick.
+    } catch (error) {
+      // oxlint-disable-next-line eslint/no-console -- last resort for rows that failed to draw: Orca copies a frame's console errors into orca plugin logs
+      console.error('PHPantom author lens failed to draw', error);
     } finally {
       refreshing = false;
       if (again) {
@@ -234,10 +280,17 @@ function installAuthorLens(
 
   const changed = model.onDidChangeContent(() => {
     changedAt = Date.now();
-    for (const [index, entry] of zones.entries()) {
+    // As Monaco's CodeLensWidget.update: a zone stays after its old line unless it is laid out again.
+    const moved = zones.filter((entry, index) => {
       const line = anchors.getRange(index)?.startLineNumber;
-      if (line !== undefined) entry.zone.afterLineNumber = line - 1;
-    }
+      if (line === undefined || entry.zone.afterLineNumber === line - 1) return false;
+      entry.zone.afterLineNumber = line - 1;
+      return true;
+    });
+    if (moved.length === 0) return;
+    editor.changeViewZones((accessor) => {
+      for (const entry of moved) accessor.layoutZone(entry.id);
+    });
   });
   const configured = editor.onDidChangeConfiguration((event) => {
     if (

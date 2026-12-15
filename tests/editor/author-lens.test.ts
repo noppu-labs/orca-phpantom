@@ -12,6 +12,7 @@ import type { GitBlame } from '../../src/protocol.ts';
 
 /** Monaco's code-lens zone has no ordinal, so its afterColumn orders it (codelensWidget.js). */
 const LENS_ZONE_AFTER_COLUMN = 1_073_741_824;
+const LINE_PX = 21;
 
 const TEXT = ['<?php', 'class A', '{', '    function f()', '    {', '    }', '}'];
 const range = (from: number, to: number) => ({
@@ -83,15 +84,23 @@ interface Zone {
 /** The author lens against plain fakes; time is the test's, through mock timers. */
 function lens(
   answers: (call: number, it: Fixture) => Answer | Error | Promise<Answer>,
-  options: { authors?: string[]; outline?: (it: Fixture) => unknown; start?: boolean } = {}
+  options: {
+    authors?: string[];
+    failDraw?: boolean;
+    outline?: (it: Fixture) => unknown;
+    start?: boolean;
+  } = {}
 ) {
   const authors = options.authors ?? ['Ada', 'Bob'];
   const log = {
     asked: [] as { method: string; kind: unknown }[],
     calls: 0,
     changes: 0,
+    laidOut: [] as string[],
     previous: [] as (string | null)[],
   };
+  // A fake viewport: lines of 21px, each pushed down by the zones above it; the view's first line is set by the test.
+  const view = { firstLine: 1, scrollTop: 0, scrolledTo: [] as number[] };
   const zones = new Map<string, Zone>();
   let nextZone = 0;
   const listeners = new Set<() => void>();
@@ -122,6 +131,11 @@ function lens(
     lineHeight: 21,
   };
   const anchors: { line: number }[] = [];
+  const topOf = (line: number): number =>
+    (line - 1) * LINE_PX +
+    [...zones.values()]
+      .filter((zone) => zone.afterLineNumber < line)
+      .reduce((sum, zone) => sum + (zone.heightInPx ?? 0), 0);
   const model = {
     version: 1,
     getVersionId: () => model.version,
@@ -137,20 +151,34 @@ function lens(
       changeViewZones: (
         callback: (accessor: {
           addZone: (zone: Zone) => string;
+          layoutZone: (id: string) => void;
           removeZone: (id: string) => void;
         }) => void
       ) => {
         log.changes++;
+        if (options.failDraw === true) throw new Error('zones broke');
         callback({
           addZone: (zone) => {
             const id = String(nextZone++);
             zones.set(id, zone);
             return id;
           },
+          layoutZone: (id) => {
+            log.laidOut.push(id);
+          },
           removeZone: (id) => {
             zones.delete(id);
           },
         });
+      },
+      getContentHeight: () => topOf(TEXT.length + 1),
+      getScrollTop: () => view.scrollTop,
+      getTopForLineNumber: (line: number) => topOf(line),
+      getVisibleRanges: () => [{ startLineNumber: view.firstLine }],
+      hasPendingScrollAnimation: () => false,
+      setScrollTop: (top: number) => {
+        view.scrollTop = top;
+        view.scrolledTo.push(top);
       },
       createDecorationsCollection: () => ({
         clear: () => {
@@ -246,6 +274,7 @@ function lens(
     log,
     model,
     page,
+    view,
     zones,
   };
 }
@@ -555,14 +584,99 @@ test('rows follow their lines when the model changes', async () => {
   enable();
   const current = lens((_call, it) => it.blame());
   await settle();
-  // Two lines typed above the class: Monaco moves the anchors, and the zones must say so for a later relayout.
+  const ids = [...current.zones.keys()];
+  // An edit that moves no row lays out nothing.
+  current.edit();
+  assert.deepEqual(current.log.laidOut, []);
+  // Enter at the end of the line above the method: its anchor moves down a line, and only its zone is laid out again.
+  const method = current.anchors[1];
+  if (method !== undefined) method.line += 1;
+  current.edit();
+  assert.deepEqual(
+    [...current.zones.values()].map((zone) => zone.afterLineNumber),
+    [1, 4]
+  );
+  assert.deepEqual(current.log.laidOut, [ids[1]]);
+  // Two lines typed above the class move both.
   for (const anchor of current.anchors) anchor.line += 2;
   current.edit();
   assert.deepEqual(
     [...current.zones.values()].map((zone) => zone.afterLineNumber),
-    [3, 5]
+    [3, 6]
   );
+  assert.deepEqual(current.log.laidOut, [ids[1], ids[0], ids[1]]);
   current.installed.dispose();
+});
+
+test('an empty outline clears the rows and the next poll asks again', async () => {
+  enable();
+  let outline: unknown[] = [];
+  const current = lens((call, it) => it.blame(`h:${call}`), { outline: () => outline });
+  await settle();
+  assert.equal(current.zones.size, 0);
+  // PHPantom has indexed by the next tick: the token was not kept, so Git answers in full and the rows appear.
+  outline = OUTLINE;
+  await tick();
+  assert.deepEqual(current.log.previous, [null, null]);
+  assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
+  // And an empty outline after rows were drawn clears them, again without keeping the token.
+  outline = [];
+  await tick();
+  assert.equal(current.zones.size, 0);
+  await tick();
+  assert.deepEqual(current.log.previous, [null, null, 'h:1', null]);
+  current.installed.dispose();
+});
+
+test('adding or removing rows above the view keeps the first visible line in place', async () => {
+  enable();
+  const current = lens((call, it) => (call === 0 ? it.blame() : null));
+  // Scrolled so line 5 is the first visible line, 3px of it hidden above the view.
+  current.view.firstLine = 5;
+  current.view.scrollTop = 4 * LINE_PX + 3;
+  await settle();
+  // Two 18px rows went in above line 5: the view scrolls down by 36px with them.
+  assert.deepEqual(current.view.scrolledTo, [4 * LINE_PX + 36 + 3]);
+  await current.installed.refresh();
+  assert.equal(current.zones.size, 0);
+  assert.deepEqual(current.view.scrolledTo, [4 * LINE_PX + 36 + 3, 4 * LINE_PX + 3]);
+  current.installed.dispose();
+});
+
+test('at the top of the file the rows do not scroll the view', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  assert.equal(current.zones.size, 2);
+  current.installed.setState({ mode: 'lines', on: false });
+  assert.deepEqual(current.view.scrolledTo, []);
+  current.installed.dispose();
+});
+
+test('a failure to draw is logged, and the lens keeps asking', async () => {
+  enable();
+  const errors: unknown[][] = [];
+  const logged = mock.method(console, 'error', (...args: unknown[]) => {
+    errors.push(args);
+  });
+  try {
+    const current = lens((_call, it) => it.blame(), { failDraw: true });
+    await settle();
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0]?.[0], 'PHPantom author lens failed to draw');
+    await current.installed.refresh();
+    assert.equal(current.log.calls, 2);
+    assert.equal(errors.length, 2);
+    current.installed.dispose();
+    // A request that fails is not a drawing failure: nothing more is logged.
+    const quiet = lens(() => new Error('Git blame unavailable'));
+    await settle();
+    assert.equal(quiet.log.calls, 1);
+    assert.equal(errors.length, 2);
+    quiet.installed.dispose();
+  } finally {
+    logged.mock.restore();
+  }
 });
 
 test('dispose removes the rows, stops the poll and the listeners', async () => {
