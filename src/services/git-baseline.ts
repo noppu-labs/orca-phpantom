@@ -65,16 +65,38 @@ async function run(cwd: string, args: string[]): Promise<GitResult> {
   });
 }
 
+const SYMLINK_MODE = '120000';
+const BLOB_TYPE = 'blob';
+const TREE_ENTRY = /^(?<mode>\d+) (?<type>\S+) (?<id>[0-9a-f]+)\t/u;
+
+type Git = (...args: string[]) => Promise<GitResult>;
+
+// Where HEAD keeps `name`: a blob id, absent, or unusable (a folder, a symlink, an unreadable tree).
+async function committedBlob(git: Git, name: string): Promise<string> {
+  // Status 1 is an unborn HEAD, which has no tree to read.
+  const head = await git('rev-parse', '--verify', '--quiet', 'HEAD');
+  if (head.status === 1) return 'absent';
+  if (head.status !== 0) return 'unusable';
+  const tree = await git('ls-tree', '-z', 'HEAD', '--', name);
+  if (tree.status !== 0) return 'unusable';
+  const entry = tree.stdout.split('\0').find((item) => item !== '');
+  if (entry === undefined) return 'absent';
+  const match = TREE_ENTRY.exec(entry);
+  const { mode, type, id } = match?.groups ?? {};
+  if (type !== BLOB_TYPE || mode === SYMLINK_MODE) return 'unusable';
+  return id ?? 'unusable';
+}
+
 async function gitBaseline(path: string, previous: string | null): Promise<GitBaseline | null> {
-  const name = basename(path);
+  // Orca can hand over a decomposed (NFD) name on macOS, while Git stores the composed one.
+  const base = basename(path);
+  const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
   const cwd = dirname(path);
-  const git = async (...args: string[]): Promise<GitResult> => run(cwd, args);
+  const git: Git = async (...args) => run(cwd, args);
   try {
-    let id: string;
-    const blob = await git('rev-parse', '--verify', `HEAD:./${name}`);
-    if (blob.status === 0) {
-      id = blob.stdout.trim();
-    } else {
+    let id = await committedBlob(git, name);
+    if (id === 'unusable') return null;
+    if (id === 'absent') {
       const listed = await git(
         'ls-files',
         '-z',
@@ -84,7 +106,10 @@ async function gitBaseline(path: string, previous: string | null): Promise<GitBa
         '--',
         name
       );
-      if (listed.status !== 0 || listed.stdout !== `${name}\0`) return null;
+      if (listed.status !== 0) return null;
+      // An unmerged path is listed once per stage, so compare the distinct names.
+      const names = new Set(listed.stdout.split('\0').filter((item) => item !== ''));
+      if (names.size !== 1 || !names.has(name)) return null;
       id = NEW_FILE_ID;
     }
     if (previous === id) return { id };

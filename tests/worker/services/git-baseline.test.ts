@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -76,9 +76,12 @@ const runGit = (cwd: string, ...args: string[]): string =>
     { cwd, encoding: 'utf8' }
   );
 
+// The marker path travels in an environment variable, so a quote in it cannot break the script.
+const MARKER_ENV = 'PHPANTOM_TEST_MARKER';
 const markerScript = async (dir: string, marker: string): Promise<string> => {
   const script = join(dir, 'hook.sh');
-  await writeFile(script, `#!/bin/sh\necho ran > '${marker}'\n`, { mode: 0o755 });
+  await writeFile(script, `#!/bin/sh\necho ran > "$${MARKER_ENV}"\n`, { mode: 0o755 });
+  process.env[MARKER_ENV] = marker;
   return script;
 };
 
@@ -105,7 +108,7 @@ test('a partial clone does not lazily fetch, so its uploadpack never runs', asyn
   try {
     const origin = join(root, 'origin');
     const clone = join(root, 'clone');
-    execFileSync('mkdir', [origin]);
+    await mkdir(origin);
     runGit(origin, 'init', '-q');
     runGit(origin, 'config', 'uploadpack.allowFilter', 'true');
     await writeFile(join(origin, 'tracked.php'), 'committed');
@@ -115,7 +118,7 @@ test('a partial clone does not lazily fetch, so its uploadpack never runs', asyn
     const marker = join(root, 'marker');
     const hook = await markerScript(root, marker);
     runGit(clone, 'config', 'remote.origin.uploadpack', hook);
-    await gitBaseline(join(clone, 'tracked.php'), null);
+    assert.equal(await gitBaseline(join(clone, 'tracked.php'), null), null);
     assert.equal(existsSync(marker), false);
   } finally {
     await rm(root, { force: true, recursive: true });
@@ -133,7 +136,7 @@ test('GIT_DIR in the worker environment does not redirect the lookup', async () 
       [mine, 'mine'],
       [other, 'other'],
     ] as const) {
-      execFileSync('mkdir', [dir]);
+      await mkdir(dir);
       runGit(dir, 'init', '-q');
       await writeFile(join(dir, 'a.php'), text);
       runGit(dir, 'add', '--', 'a.php');
@@ -153,5 +156,80 @@ test('gitEnv drops GIT_ variables and disables lazy fetch', () => {
     PATH: '/x',
     GIT_NO_LAZY_FETCH: '1',
     GIT_TERMINAL_PROMPT: '0',
+  });
+});
+
+const commitFile = async (cwd: string, name: string, text: string): Promise<void> => {
+  await writeFile(join(cwd, name), text);
+  runGit(cwd, 'add', '--', name);
+  runGit(cwd, 'commit', '-qm', `add ${name}`);
+};
+
+const withRepo = async (body: (cwd: string) => Promise<void>): Promise<void> => {
+  const cwd = await mkdtemp(join(tmpdir(), 'phpantom-git-'));
+  try {
+    runGit(cwd, 'init', '-q', '-b', 'main');
+    await body(cwd);
+  } finally {
+    await rm(cwd, { force: true, recursive: true });
+  }
+};
+
+test('an unreadable HEAD tree gives null, not an all-added file', async () => {
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, 'a.php', 'committed');
+    const tree = runGit(cwd, 'rev-parse', 'HEAD^{tree}').trim();
+    await rm(join(cwd, '.git', 'objects', tree.slice(0, 2), tree.slice(2)), { force: true });
+    assert.equal(await gitBaseline(join(cwd, 'a.php'), null), null);
+  });
+});
+
+test('a file in a subfolder reads its committed blob', async () => {
+  await withRepo(async (cwd) => {
+    await mkdir(join(cwd, 'sub'));
+    await commitFile(cwd, 'sub/a.php', 'nested');
+    assert.equal((await gitBaseline(join(cwd, 'sub', 'a.php'), null))?.text, 'nested');
+  });
+});
+
+test('a modify/delete conflict counts as a new file', async () => {
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, 'a.php', 'base');
+    runGit(cwd, 'checkout', '-q', '-b', 'other');
+    await commitFile(cwd, 'a.php', 'changed');
+    runGit(cwd, 'checkout', '-q', 'main');
+    runGit(cwd, 'rm', '-q', '--', 'a.php');
+    runGit(cwd, 'commit', '-qm', 'delete');
+    try {
+      runGit(cwd, 'merge', '-q', 'other');
+    } catch {
+      // The conflict is the point.
+    }
+    assert.deepEqual(await gitBaseline(join(cwd, 'a.php'), null), { id: NEW_FILE_ID, text: '' });
+  });
+});
+
+test('an NFD file name on macOS reads its committed blob', async () => {
+  if (process.platform !== 'darwin') return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, 'café.php'.normalize('NFC'), 'accent');
+    const decomposed = 'café.php'.normalize('NFD');
+    assert.equal((await gitBaseline(join(cwd, decomposed), null))?.text, 'accent');
+  });
+});
+
+test('a path that is a folder in HEAD gives null', async () => {
+  await withRepo(async (cwd) => {
+    await mkdir(join(cwd, 'dir'));
+    await commitFile(cwd, 'dir/a.php', 'x');
+    assert.equal(await gitBaseline(join(cwd, 'dir'), null), null);
+  });
+});
+
+test('a repository with no commits treats a staged file as new', async () => {
+  await withRepo(async (cwd) => {
+    await writeFile(join(cwd, 'a.php'), 'x');
+    runGit(cwd, 'add', '--', 'a.php');
+    assert.deepEqual(await gitBaseline(join(cwd, 'a.php'), null), { id: NEW_FILE_ID, text: '' });
   });
 });
