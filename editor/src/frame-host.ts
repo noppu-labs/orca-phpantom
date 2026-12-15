@@ -155,7 +155,11 @@ function watchAuthorLens(
       if (mine !== latest) return;
       state = { mode: mode ?? state.mode, on: on ?? state.on };
       apply(state);
-      if (on === null) retry = setTimeout(reread, retryMs);
+      if (on !== null) return;
+      const timer = setTimeout(reread, retryMs);
+      // Why: under Node (the tests) a watch never disposed must not keep the process alive; a browser timer is a number.
+      if (typeof timer === 'object') timer.unref?.();
+      retry = timer;
     });
   };
   reread();
