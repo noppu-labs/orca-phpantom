@@ -508,11 +508,30 @@ class LspBridge {
   public async gitBlame(
     previous: string | null
   ): Promise<PluginRequestOutput<'phpantom.gitBlame'>> {
-    const session = this.attachedTo?.session;
-    if (session === undefined || !isTruthy(session) || !this.pacer.takePassive()) {
+    const first = this.attachedTo?.session;
+    if (first === undefined || !isTruthy(first) || !this.pacer.takePassive()) {
       throw new Error('Git blame unavailable');
     }
-    return this.send('phpantom.gitBlame', { docId: this.docId, previous, session });
+    await this.flush(true);
+    const attachment = this.attachedTo;
+    // Why compare with null: TypeScript still narrows `attachedTo` from before the flush, which can clear it.
+    if (attachment === null || !isTruthy(attachment.session)) {
+      throw new Error('Git blame unavailable');
+    }
+    // Why: changes Orca refused are not in the worker's copy yet, so the blame would be of older text.
+    if (this.unsent.length > 0) {
+      throw new Error('Git blame unavailable');
+    }
+    const { session, uri } = attachment;
+    const askedAt = this.source.getVersion();
+    const answer = await this.send('phpantom.gitBlame', { docId: this.docId, previous, session });
+    if (answer === null || !('lines' in answer)) return answer;
+    // The worker's counter is not the model's: a fresh answer carries the model version asked at, a stale one -1, which no model has.
+    const fresh =
+      this.attachedTo?.session === session &&
+      this.attachedTo.uri === uri &&
+      this.source.getVersion() === askedAt;
+    return { ...answer, version: fresh ? askedAt : -1 };
   }
 
   /** The text of files on disk, for Monaco's previews; null when not attached, aborted or failed. */
