@@ -63,6 +63,8 @@ when the editor takes focus, when its tab is shown and every 10 seconds while yo
 Only names are shown, never email addresses. Files over 20,000 lines, files outside a Git repository
 and a repository with no commit yet get no rows. Blade and Twig files have none.
 
+![Author rows such as Priya Raman +2 above a Laravel controller's code lenses, which name each action's route, and the gutter marking uncommitted lines](images/code-lenses.png)
+
 ## Frameworks
 
 Nothing needs switching on. Open a file in the project and try these.
