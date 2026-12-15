@@ -2,7 +2,7 @@ import { basename, dirname } from 'node:path';
 
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { GitBlame } from '../protocol.ts';
-import { gitEnv, runGit } from './git-run.ts';
+import { gitEnv, runGit, type GitResult } from './git-run.ts';
 
 const BLAME_TIMEOUT_MS = 10_000;
 const BLAME_MAX_MIB = 16;
@@ -82,6 +82,8 @@ function countLines(text: string): number {
 
 // Blames the document's live text against HEAD, so an unsaved or uncommitted line comes back as not committed.
 // Git runs in the document's folder, so `git` must be an absolute path. A bare name could let that folder supply the executable.
+// Null means the file has no blame.
+// A blame Git could not finish (a timeout, the output cap, a signal) rejects, so the frame keeps its rows.
 async function gitBlame(
   git: string,
   path: string,
@@ -95,49 +97,43 @@ async function gitBlame(
   const base = basename(path);
   const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
   const cwd = dirname(path);
-  try {
-    const head = await runGit(git, cwd, env, ['rev-parse', '--verify', '--quiet', 'HEAD']);
-    // Status 1 is an unborn HEAD, which has nothing to blame against.
-    if (head.status !== 0) return null;
-    const id = `${head.stdout.trim() || UNBORN}:${version}`;
-    if (previous === id) return { id };
-    const config = await runGit(git, cwd, env, [
-      'config',
-      '--name-only',
-      '--get-regexp',
-      CONFIG_KEYS,
-    ]);
-    // Status 1 is no match. Any other failure leaves the filter drivers unknown, so nothing runs.
-    if (config.status !== 0 && config.status !== 1) return null;
-    const keys = config.stdout.split('\n').filter((key) => key !== '');
-    const drivers = filterDrivers(keys);
-    // A `-c` override splits at the first `=`, so it cannot name a driver whose name holds one.
-    if (drivers.some((driver) => driver.includes('='))) return null;
-    // Blame converts the text it reads from stdin as a worktree file, which runs a repository's clean and process filters.
-    // Blanking all three, and `required`, stops a driver from running and from failing the blame.
-    const quiet = drivers.flatMap((driver) => [
-      '-c',
-      `filter.${driver}.clean=`,
-      '-c',
-      `filter.${driver}.process=`,
-      '-c',
-      `filter.${driver}.required=false`,
-    ]);
-    const args = [...quiet, 'blame', '--porcelain', '--no-textconv', '--contents', '-', '--', name];
-    const options = { input: text, maxBytes: BLAME_MAX_BYTES, timeoutMs: BLAME_TIMEOUT_MS };
-    let blamed = await runGit(git, cwd, env, args, options);
-    if (blamed.status !== 0 && keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY)) {
-      // A blame.ignoreRevsFile that this repository lacks makes Git exit non-zero.
-      // Blanking the key does not clear it, but the option does, so retry once without any ignore list.
-      const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...args.slice(quiet.length + 1)];
-      blamed = await runGit(git, cwd, env, plain, options);
-    }
-    if (blamed.status !== 0) return null;
-    const { authors, lines, times } = parseBlame(blamed.stdout, countLines(text));
-    return { authors, id, lines, times, version };
-  } catch {
-    return null;
+  // The lookups before the blame answer null on any failure: without them there is nothing safe to run.
+  const look = async (args: string[]): Promise<GitResult | null> =>
+    runGit(git, cwd, env, args).catch(() => null);
+  const head = await look(['rev-parse', '--verify', '--quiet', 'HEAD']);
+  // Status 1 is an unborn HEAD, which has nothing to blame against.
+  if (head === null || head.status !== 0) return null;
+  const id = `${head.stdout.trim() || UNBORN}:${version}`;
+  if (previous === id) return { id };
+  const config = await look(['config', '--name-only', '--get-regexp', CONFIG_KEYS]);
+  // Status 1 is no match. Any other failure leaves the filter drivers unknown, so nothing runs.
+  if (config === null || (config.status !== 0 && config.status !== 1)) return null;
+  const keys = config.stdout.split('\n').filter((key) => key !== '');
+  const drivers = filterDrivers(keys);
+  // A `-c` override splits at the first `=`, so it cannot name a driver whose name holds one.
+  if (drivers.some((driver) => driver.includes('='))) return null;
+  // Blame converts the text it reads from stdin as a worktree file, which runs a repository's clean and process filters.
+  // Blanking all three, and `required`, stops a driver from running and from failing the blame.
+  const quiet = drivers.flatMap((driver) => [
+    '-c',
+    `filter.${driver}.clean=`,
+    '-c',
+    `filter.${driver}.process=`,
+    '-c',
+    `filter.${driver}.required=false`,
+  ]);
+  const args = [...quiet, 'blame', '--porcelain', '--no-textconv', '--contents', '-', '--', name];
+  const options = { input: text, maxBytes: BLAME_MAX_BYTES, timeoutMs: BLAME_TIMEOUT_MS };
+  let blamed = await runGit(git, cwd, env, args, options);
+  if (blamed.status !== 0 && keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY)) {
+    // A blame.ignoreRevsFile that this repository lacks makes Git exit non-zero.
+    // Blanking the key does not clear it, but the option does, so retry once without any ignore list.
+    const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...args.slice(quiet.length + 1)];
+    blamed = await runGit(git, cwd, env, plain, options);
   }
+  if (blamed.status !== 0) return null;
+  const { authors, lines, times } = parseBlame(blamed.stdout, countLines(text));
+  return { authors, id, lines, times, version };
 }
 
 export { BLAME_MAX_BYTES, BLAME_MAX_LINES, BLAME_TIMEOUT_MS, gitBlame, parseBlame };

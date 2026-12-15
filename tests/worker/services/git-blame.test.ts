@@ -216,6 +216,47 @@ test('an untracked file runs blame once', async () => {
   });
 });
 
+// A Git that runs the real one, except for the command matching `pattern`, which it kills (as a timeout or the output cap would).
+const killingGit = async (cwd: string, pattern: string): Promise<string> => {
+  const wrapper = join(cwd, 'git-killer.sh');
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\ncase "$*" in\n  ${pattern}) kill -9 $$ ;;\nesac\nexec "${GIT}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  return wrapper;
+};
+
+test('a blame Git cannot finish rejects rather than answering null', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const git = await killingGit(cwd, "*' blame '*");
+    await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null));
+  });
+});
+
+test('a retry without the ignore list that Git cannot finish rejects too', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'does-not-exist');
+    const git = await killingGit(cwd, "*' --no-ignore-revs-file '*");
+    await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null));
+  });
+});
+
+test('a lookup before the blame that Git cannot finish answers null', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    for (const pattern of ["*' rev-parse '*", "*' --get-regexp '*"]) {
+      const git = await killingGit(cwd, pattern);
+      assert.equal(await blame(git, join(cwd, 'a.php'), 'one\n', 1, null), null, pattern);
+    }
+  });
+});
+
 const HASH_A = 'a'.repeat(40);
 const HASH_B = 'b'.repeat(40);
 

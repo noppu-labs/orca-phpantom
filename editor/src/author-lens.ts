@@ -85,6 +85,8 @@ function installAuthorLens(
   // Bumped when the change token must not be trusted: a blame asked before then neither keeps its id nor draws.
   let epoch = 0;
   let changedAt = Number.NEGATIVE_INFINITY;
+  // The model version when the last blame request failed; the poll waits for another.
+  let failedAt: number | null = null;
   const abort = new AbortController();
 
   // Copied from Monaco's CodeLensContribution._getLayoutInfo and _updateLensStyle (codelensController.js).
@@ -148,22 +150,32 @@ function installAuthorLens(
     editor.setScrollTop(editor.getTopForLineNumber(line) + delta);
   }
 
-  /** Replaces every row with those of `drawn` in the current mode; no rows when there is nothing drawn. */
-  function draw(): void {
-    const rows = drawn ? authorRows(drawn.symbols, drawn.blame, state.mode) : [];
+  /**
+   * Anchors each row on its whole declaration line. A non-empty range collapses when its line is
+   * deleted, which is how a row whose symbol went away is found (Monaco's lenses do the same).
+   */
+  function anchor(ranges: monaco.IRange[]): void {
+    anchors.set(
+      ranges.map((range) => ({
+        options: {
+          description: 'phpantom-author-lens',
+          stickiness: api.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+        },
+        range,
+      }))
+    );
+  }
+
+  /** Replaces every row with those of `source` in the current mode; no rows when there is nothing. */
+  function draw(source: Drawn | null = drawn): void {
+    const rows = source ? authorRows(source.symbols, source.blame, state.mode) : [];
     if (rows.length === 0 && zones.length === 0) return;
     const size = layout();
     keepingScroll(() => {
       replaceZones(rows, size);
     });
-    anchors.set(
-      rows.map((row) => ({
-        options: {
-          description: 'phpantom-author-lens',
-          stickiness: api.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-        },
-        range: new api.Range(row.line, 1, row.line, 1),
-      }))
+    anchor(
+      rows.map((row) => new api.Range(row.line, 1, row.line, model.getLineMaxColumn(row.line)))
     );
   }
 
@@ -214,8 +226,11 @@ function installAuthorLens(
     try {
       next = await bridge.gitBlame(id);
     } catch {
+      // Refused, rate-limited, or Git could not finish (a timeout, say): no poll asks again until something changes.
+      failedAt = model.getVersionId();
       return null;
     }
+    failedAt = null;
     if (outdated(asked)) return null;
     if (next === null) return 'clear';
     // Detached: the worker is between sessions, whose counter restarts, so the next ask is for a full answer.
@@ -240,18 +255,20 @@ function installAuthorLens(
 
   async function run(poll: boolean): Promise<void> {
     if (disposed || !state.on || page.hidden || refreshing) return;
-    if (poll && Date.now() - changedAt < AUTHOR_QUIET_MS) return;
+    if (poll && (Date.now() - changedAt < AUTHOR_QUIET_MS || failedAt === model.getVersionId())) {
+      return;
+    }
     refreshing = true;
     try {
       const found = await fetchRows(epoch);
       if (found === 'clear') {
         clear();
       } else if (found !== null) {
+        draw(found);
         // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
-        // An empty outline is often PHPantom still indexing: no rows, and no id, so the next tick asks again.
-        id = found.symbols.length > 0 ? found.blame.id : null;
+        // An empty outline may be PHPantom still indexing: no rows, and no id, so the next tick asks again.
         drawn = found;
-        draw();
+        id = found.symbols.length > 0 ? found.blame.id : null;
       }
     } catch (error) {
       // oxlint-disable-next-line eslint/no-console -- last resort for rows that failed to draw: Orca copies a frame's console errors into orca plugin logs
@@ -266,6 +283,8 @@ function installAuthorLens(
   }
 
   async function refresh(options: { full?: boolean } = {}): Promise<void> {
+    // Focus, a shown tab or ready: the poll may ask again after a failure.
+    failedAt = null;
     if (options.full === true) {
       // Ready after a restart: the worker's counter starts again at 1, so an old id could falsely match.
       id = null;
@@ -280,17 +299,35 @@ function installAuthorLens(
 
   const changed = model.onDidChangeContent(() => {
     changedAt = Date.now();
-    // As Monaco's CodeLensWidget.update: a zone stays after its old line unless it is laid out again.
-    const moved = zones.filter((entry, index) => {
-      const line = anchors.getRange(index)?.startLineNumber;
-      if (line === undefined || entry.zone.afterLineNumber === line - 1) return false;
-      entry.zone.afterLineNumber = line - 1;
-      return true;
+    // An edit, handled as Monaco's lens controller does (codelensController.js):
+    // A row goes when its line was deleted or another row holds that line; one whose line moved is laid out again.
+    const kept: { entry: (typeof zones)[number]; range: monaco.IRange }[] = [];
+    const gone: (typeof zones)[number][] = [];
+    const moved: (typeof zones)[number][] = [];
+    const lines = new Set<number>();
+    for (const [index, entry] of zones.entries()) {
+      const range = anchors.getRange(index);
+      if (range === null || range.isEmpty() || lines.has(range.startLineNumber)) {
+        gone.push(entry);
+        continue;
+      }
+      lines.add(range.startLineNumber);
+      kept.push({ entry, range });
+      if (entry.zone.afterLineNumber !== range.startLineNumber - 1) {
+        entry.zone.afterLineNumber = range.startLineNumber - 1;
+        moved.push(entry);
+      }
+    }
+    if (gone.length === 0 && moved.length === 0) return;
+    keepingScroll(() => {
+      editor.changeViewZones((accessor) => {
+        for (const entry of gone) accessor.removeZone(entry.id);
+        for (const entry of moved) accessor.layoutZone(entry.id);
+      });
     });
-    if (moved.length === 0) return;
-    editor.changeViewZones((accessor) => {
-      for (const entry of moved) accessor.layoutZone(entry.id);
-    });
+    if (gone.length === 0) return;
+    zones = kept.map(({ entry }) => entry);
+    anchor(kept.map(({ range }) => range));
   });
   const configured = editor.onDidChangeConfiguration((event) => {
     if (

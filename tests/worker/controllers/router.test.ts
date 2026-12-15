@@ -1791,6 +1791,33 @@ test('gitBlame answers detached for a stale session or an unknown document', asy
   );
 });
 
+test('a blame Git cannot finish rejects the gitBlame request', async () => {
+  if (process.platform === 'win32') return;
+  // A Git whose blame is killed, as a timeout or the output cap would kill it.
+  const bin = mkdtempSync(join(tmpdir(), 'phpantom-git-'));
+  const git = join(bin, 'git');
+  writeFileSync(
+    git,
+    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' config '*) exit 1 ;;\n  *) kill -9 $$ ;;\nesac\n`,
+    { mode: 0o755 }
+  );
+  try {
+    const { worker, router } = await setup({
+      files: { 'a/A.php': '<?php // ok\n' },
+      findGit: async () => git,
+    });
+    const status = await openWhole(worker, {
+      docId: 'd1',
+      language: 'php',
+      workspaceId: 'ws-a',
+      text: '<?php // ok\n',
+    });
+    await assert.rejects(router.gitBlame({ docId: 'd1', session: status.session, previous: null }));
+  } finally {
+    rmSync(bin, { force: true, recursive: true });
+  }
+});
+
 test('gitBlame shares the single missing-Git log with gitBaseline', async () => {
   let probes = 0;
   const { worker, router, logs } = await setup({

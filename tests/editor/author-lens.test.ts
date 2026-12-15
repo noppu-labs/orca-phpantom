@@ -86,7 +86,7 @@ function lens(
   answers: (call: number, it: Fixture) => Answer | Error | Promise<Answer>,
   options: {
     authors?: string[];
-    failDraw?: boolean;
+    failDraw?: { on: boolean };
     outline?: (it: Fixture) => unknown;
     start?: boolean;
   } = {}
@@ -130,7 +130,8 @@ function lens(
     fontSize: 14,
     lineHeight: 21,
   };
-  const anchors: { line: number }[] = [];
+  // Each row's anchor as Monaco tracks it: its line, and whether an edit collapsed it to nothing.
+  const anchors: { line: number; empty?: boolean }[] = [];
   const topOf = (line: number): number =>
     (line - 1) * LINE_PX +
     [...zones.values()]
@@ -140,6 +141,7 @@ function lens(
     version: 1,
     getVersionId: () => model.version,
     getLineContent: (line: number) => TEXT[line - 1] ?? '',
+    getLineMaxColumn: (line: number) => (TEXT[line - 1] ?? '').length + 1,
     getOptions: () => ({ tabSize: 4 }),
     onDidChangeContent: (listener: () => void) => {
       contentListeners.add(listener);
@@ -156,7 +158,7 @@ function lens(
         }) => void
       ) => {
         log.changes++;
-        if (options.failDraw === true) throw new Error('zones broke');
+        if (options.failDraw?.on === true) throw new Error('zones broke');
         callback({
           addZone: (zone) => {
             const id = String(nextZone++);
@@ -186,7 +188,9 @@ function lens(
         },
         getRange: (index: number) => {
           const anchor = anchors[index];
-          return anchor === undefined ? null : { startLineNumber: anchor.line };
+          return anchor === undefined
+            ? null
+            : { isEmpty: () => anchor.empty === true, startLineNumber: anchor.line };
         },
         set: (decorations: { range: { startLineNumber: number } }[]) => {
           anchors.length = 0;
@@ -245,6 +249,8 @@ function lens(
       await Promise.resolve();
       const answer = await answers(log.calls++, fixture);
       if (answer instanceof Error) throw answer;
+      // As the worker does: a token the frame already holds is answered alone.
+      if (answer !== null && 'lines' in answer && answer.id === previous) return { id: previous };
       return answer;
     },
     ask: async (
@@ -660,13 +666,19 @@ test('a failure to draw is logged, and the lens keeps asking', async () => {
     errors.push(args);
   });
   try {
-    const current = lens((_call, it) => it.blame(), { failDraw: true });
+    const failDraw = { on: true };
+    const current = lens((_call, it) => it.blame(), { failDraw });
     await settle();
     assert.equal(errors.length, 1);
     assert.equal(errors[0]?.[0], 'PHPantom author lens failed to draw');
     await current.installed.refresh();
     assert.equal(current.log.calls, 2);
     assert.equal(errors.length, 2);
+    // The token of an answer that failed to draw was not kept: once drawing works, the same answer is asked for in full.
+    failDraw.on = false;
+    await current.installed.refresh();
+    assert.deepEqual(current.log.previous, [null, null, null]);
+    assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
     current.installed.dispose();
     // A request that fails is not a drawing failure: nothing more is logged.
     const quiet = lens(() => new Error('Git blame unavailable'));
@@ -677,6 +689,74 @@ test('a failure to draw is logged, and the lens keeps asking', async () => {
   } finally {
     logged.mock.restore();
   }
+});
+
+test('a blame that fails keeps the rows, and the poll waits until something changes', async () => {
+  enable();
+  const current = lens((call, it) =>
+    call === 0 ? it.blame() : new Error('Git blame unavailable')
+  );
+  await settle();
+  const { changes } = current.log;
+  await current.installed.refresh();
+  assert.equal(current.log.changes, changes);
+  assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
+  // A timeout would come again on every tick: the poll stays quiet while the text is the same.
+  await tick();
+  await tick();
+  assert.equal(current.log.calls, 2);
+  // An edit lets the poll ask, once the text is quiet.
+  current.edit();
+  await tick();
+  assert.equal(current.log.calls, 3);
+  await tick();
+  assert.equal(current.log.calls, 3);
+  // Focus asks at once; it failed again, so the poll stays quiet after it too.
+  current.focus();
+  await settle();
+  assert.equal(current.log.calls, 4);
+  await tick();
+  assert.equal(current.log.calls, 4);
+  current.installed.dispose();
+});
+
+test('deleting a method removes its row and leaves no two rows on one line', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  const [classId, methodId] = [...current.zones.keys()];
+  // Scrolled down, so a row that goes is felt in the view.
+  current.view.firstLine = 6;
+  current.view.scrollTop = 5 * LINE_PX + 36 + 2;
+  // The method's lines are deleted: Monaco collapses its anchor to an empty range at the deletion start.
+  const [classAnchor, methodAnchor] = current.anchors;
+  if (methodAnchor !== undefined) {
+    methodAnchor.empty = true;
+    methodAnchor.line = 4;
+  }
+  current.edit();
+  assert.deepEqual([...current.zones.keys()], [classId]);
+  assert.equal(current.zones.has(methodId ?? ''), false);
+  assert.deepEqual(
+    current.anchors.map((anchor) => anchor.line),
+    [classAnchor?.line]
+  );
+  // One 18px row went above line 6: the view moves up with it.
+  assert.deepEqual(current.view.scrolledTo, [5 * LINE_PX + 18 + 2]);
+  current.installed.dispose();
+});
+
+test('two rows that land on one line keep only the first', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame());
+  await settle();
+  const [classId] = [...current.zones.keys()];
+  const [classAnchor, methodAnchor] = current.anchors;
+  if (classAnchor !== undefined && methodAnchor !== undefined) methodAnchor.line = classAnchor.line;
+  current.edit();
+  assert.deepEqual([...current.zones.keys()], [classId]);
+  assert.equal(current.anchors.length, 1);
+  current.installed.dispose();
 });
 
 test('dispose removes the rows, stops the poll and the listeners', async () => {
