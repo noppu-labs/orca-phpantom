@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { countLines } from '../../src/services/git-blame.ts';
 import { anyText, fc } from './setup.ts';
 
-// The count it replaced: split on every line break, then drop a last empty piece.
+// Reference count: split on every line break, then drop a last empty piece.
 const splitCount = (text: string): number => {
   const pieces = text.split(/\r\n|\r|\n/u);
   if (pieces.at(-1) === '') pieces.pop();

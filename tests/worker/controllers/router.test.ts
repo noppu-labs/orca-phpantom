@@ -1791,6 +1791,9 @@ test('gitBlame answers detached for a stale session or an unknown document', asy
   );
 });
 
+// The fake Gits' answer to ls-tree: a regular blob at the asked name.
+const LS_TREE = `printf '100644 blob ${'b'.repeat(40)}\\tA.php\\0'`;
+
 test('a blame Git cannot finish rejects the gitBlame request', async () => {
   if (process.platform === 'win32') return;
   // A Git whose blame is killed, as a timeout or the output cap would kill it.
@@ -1798,7 +1801,7 @@ test('a blame Git cannot finish rejects the gitBlame request', async () => {
   const git = join(bin, 'git');
   writeFileSync(
     git,
-    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' config '*) exit 1 ;;\n  *) kill -9 $$ ;;\nesac\n`,
+    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' ls-tree '*) ${LS_TREE} ;;\n  *' config '*) exit 1 ;;\n  *) kill -9 $$ ;;\nesac\n`,
     { mode: 0o755 }
   );
   try {
@@ -1823,7 +1826,7 @@ const blamingGit = (bin: string): string => {
   const git = join(bin, 'git');
   writeFileSync(
     git,
-    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' config '*) exit 1 ;;\n  *' blame '*) cat > /dev/null ;;\n  *) exit 2 ;;\nesac\n`,
+    `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' ls-tree '*) ${LS_TREE} ;;\n  *' config '*) exit 1 ;;\n  *' blame '*) cat > /dev/null ;;\n  *) exit 2 ;;\nesac\n`,
     { mode: 0o755 }
   );
   return git;
@@ -1903,6 +1906,81 @@ test('gitBlame answers detached, without running Git, for a document waiting for
     { detached: true }
   );
   assert.equal(probes, 0);
+});
+
+test('gitBlame answers detached when the document detaches or needs a resync during the first Git lookup', async () => {
+  if (process.platform === 'win32') return;
+  const bin = mkdtempSync(join(tmpdir(), 'phpantom-git-'));
+  try {
+    const git = blamingGit(bin);
+    let found: (path: string) => void = () => undefined;
+    const lookup = new Promise<string>((resolve) => {
+      found = resolve;
+    });
+    const { worker, router } = await setup({
+      files: { 'a/A.php': '<?php // ok\n' },
+      findGit: async () => lookup,
+    });
+    const open = async (docId: string) =>
+      openWhole(worker, { docId, language: 'php', workspaceId: 'ws-a', text: '<?php // ok\n' });
+    const first = await open('d1');
+    const second = await open('d2');
+    const resynced = router.gitBlame({ docId: 'd1', session: first.session, previous: null });
+    const closed = router.gitBlame({ docId: 'd2', session: second.session, previous: null });
+    assert.deepEqual(
+      await worker.request('phpantom.change', {
+        docId: 'd1',
+        session: first.session,
+        version: 2,
+        changes: [{ range: { start: at(0, 0), end: at(0, 0) }, text: 'x' }],
+        length: 99,
+      }),
+      { resync: true }
+    );
+    await worker.request('phpantom.close', { docId: 'd2' });
+    found(git);
+    assert.deepEqual(await resynced, { detached: true });
+    assert.deepEqual(await closed, { detached: true });
+  } finally {
+    rmSync(bin, { force: true, recursive: true });
+  }
+});
+
+test('gitBlame answers null when the answer would not fit in an Orca answer', async () => {
+  if (process.platform === 'win32') return;
+  const bin = mkdtempSync(join(tmpdir(), 'phpantom-git-'));
+  try {
+    // One commit per line, each by an author with a long name: over 900 KiB of names.
+    const lines = 1000;
+    const porcelain = Array.from({ length: lines }, (_, index) => {
+      const hash = (index + 1).toString(16).padStart(40, '0');
+      return `${hash} 1 ${index + 1} 1\nauthor ${String(index).padEnd(1000, 'n')}\nauthor-time 1\n\tx\n`;
+    }).join('');
+    writeFileSync(join(bin, 'blame.txt'), porcelain);
+    const git = join(bin, 'git');
+    writeFileSync(
+      git,
+      `#!/bin/sh\ncase "$*" in\n  *' rev-parse '*) echo ${'a'.repeat(40)} ;;\n  *' ls-tree '*) ${LS_TREE} ;;\n  *' config '*) exit 1 ;;\n  *' blame '*) cat > /dev/null; cat "${join(bin, 'blame.txt')}" ;;\n  *) exit 2 ;;\nesac\n`,
+      { mode: 0o755 }
+    );
+    const text = 'x\n'.repeat(lines);
+    const { worker, router } = await setup({
+      files: { 'a/A.php': text },
+      findGit: async () => git,
+    });
+    const status = await openWhole(worker, {
+      docId: 'd1',
+      language: 'php',
+      workspaceId: 'ws-a',
+      text,
+    });
+    assert.equal(
+      await router.gitBlame({ docId: 'd1', session: status.session, previous: null }),
+      null
+    );
+  } finally {
+    rmSync(bin, { force: true, recursive: true });
+  }
 });
 
 test('gitBlame shares the single missing-Git log with gitBaseline', async () => {

@@ -1,19 +1,24 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { devNull, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { assert, test as plainTest } from 'orca/testing';
 
 import { BLAME_MAX_LINES, gitBlame as blame, parseBlame } from '../../../src/services/git-blame.ts';
 import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
+import { gitEnv } from '../../../src/services/git-run.ts';
 
 const GIT = await findGit(gitCandidates(process.env, process.platform, homedir()));
 const windows = process.platform === 'win32';
 
+// The developer's global and system config stay out, so a global blame.ignoreRevsFile cannot change what a test counts.
+const ISOLATED = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
+const ENV = { ...gitEnv(process.env), ...ISOLATED };
+
 const gitBlame = async (path: string, text: string, version: number, previous: string | null) =>
-  blame(GIT ?? 'git', path, text, version, previous);
+  blame(GIT ?? 'git', path, text, version, previous, ENV);
 
 // Every Git-backed test passes vacuously without Git, except in CI, where a missing Git is a broken lookup.
 const test = (name: string, body: () => void | Promise<void>): void => {
@@ -43,7 +48,7 @@ const runGit = (cwd: string, who: { name: string; email: string }, ...args: stri
       'core.autocrlf=false',
       ...args,
     ],
-    { cwd, encoding: 'utf8' }
+    { cwd, encoding: 'utf8', env: { ...process.env, ...ISOLATED } }
   );
 
 const commitFile = async (
@@ -139,6 +144,28 @@ test('null for an untracked file, an unborn HEAD, a file outside Git and a huge 
   }
 });
 
+test('null for a name HEAD holds as a symlink, without a blame', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    const log = join(cwd, 'calls.log');
+    const wrapper = join(cwd, 'git-wrapper.sh');
+    await writeFile(wrapper, `#!/bin/sh\necho "$@" >> "${log}"\nexec "${GIT}" "$@"\n`, {
+      mode: 0o755,
+    });
+    const text = 'one\ntwo\n';
+    await commitFile(cwd, ADA, 'real.php', text);
+    await symlink('real.php', join(cwd, 'link.php'));
+    runGit(cwd, ADA, 'add', '--', 'link.php');
+    runGit(cwd, ADA, 'commit', '-qm', 'link');
+    assert.equal(await blame(wrapper, join(cwd, 'link.php'), text, 1, null, ENV), null);
+    const calls = (await readFile(log, 'utf8')).split('\n').filter((l) => l.includes(' blame '));
+    assert.equal(calls.length, 0);
+    const real = await gitBlame(join(cwd, 'real.php'), text, 1, null);
+    assert.ok(real && 'lines' in real);
+    assert.deepEqual(real.lines, [0, 0]);
+  });
+});
+
 test('emails never appear', async () => {
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\ntwo\n');
@@ -226,7 +253,7 @@ test('an untracked file runs blame once', async () => {
     });
     await commitFile(cwd, ADA, 'a.php', 'one\n');
     await writeFile(join(cwd, 'u.php'), 'x\n');
-    assert.equal(await blame(wrapper, join(cwd, 'u.php'), 'x\n', 1, null), null);
+    assert.equal(await blame(wrapper, join(cwd, 'u.php'), 'x\n', 1, null, ENV), null);
     const calls = (await readFile(log, 'utf8')).split('\n').filter((l) => l.includes(' blame '));
     assert.equal(calls.length, 1);
   });
@@ -248,7 +275,7 @@ test('a blame Git cannot finish rejects rather than answering null', async () =>
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
     const git = await killingGit(cwd, "*' blame '*");
-    await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null));
+    await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null, ENV));
   });
 });
 
@@ -258,7 +285,7 @@ test('a retry without the ignore list that Git cannot finish rejects too', async
     await commitFile(cwd, ADA, 'a.php', 'one\n');
     runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'does-not-exist');
     const git = await killingGit(cwd, "*' --no-ignore-revs-file '*");
-    await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null));
+    await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null, ENV));
   });
 });
 
@@ -266,9 +293,9 @@ test('a lookup before the blame that Git cannot finish rejects rather than answe
   if (windows) return;
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
-    for (const pattern of ["*' rev-parse '*", "*' --get-regexp '*"]) {
+    for (const pattern of ["*' rev-parse '*", "*' ls-tree '*", "*' --get-regexp '*"]) {
       const git = await killingGit(cwd, pattern);
-      await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null));
+      await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null, ENV));
     }
   });
 });
@@ -285,7 +312,7 @@ test('a config lookup that exits with an error answers null without a blame', as
       { mode: 0o755 }
     );
     await commitFile(cwd, ADA, 'a.php', 'one\n');
-    assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null), null);
+    assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
     const calls = (await readFile(log, 'utf8')).split('\n').filter((l) => l.includes(' blame '));
     assert.equal(calls.length, 0);
   });

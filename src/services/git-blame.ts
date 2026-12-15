@@ -1,9 +1,8 @@
-import { basename, dirname } from 'node:path';
-
 import { NOT_COMMITTED } from '../constants/blame.ts';
 import { CARRIAGE_RETURN, LINE_FEED } from '../constants/characters.ts';
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { GitBlame } from '../protocol.ts';
+import { gitName, treeEntry, type Git } from './git-head.ts';
 import { gitEnv, runGit } from './git-run.ts';
 
 const BLAME_TIMEOUT_MS = 10_000;
@@ -69,8 +68,7 @@ function filterDrivers(keys: string[]): string[] {
   return [...drivers];
 }
 
-// Lines as Monaco counts them (`\r\n`, `\r` and `\n` each end one), without a last empty one.
-// Counting stops once past `max`, so a huge text is not read to its end.
+// Lines as Monaco counts them (`\r\n`, `\r` and `\n` each end one), without a last empty one; stops once past `max`.
 function countLines(text: string, max: number): number {
   let lines = 0;
   let open = false;
@@ -88,10 +86,8 @@ function countLines(text: string, max: number): number {
   return open ? lines + 1 : lines;
 }
 
-// Blames the document's live text against HEAD, so an unsaved or uncommitted line comes back as not committed.
-// Git runs in the document's folder, so `git` must be an absolute path. A bare name could let that folder supply the executable.
-// Null means the file has no blame.
-// A Git command it could not finish (a timeout, the output cap, a signal) rejects, so the frame keeps its rows.
+// `git` must be an absolute path: it runs in the document's folder, and a bare name could let that folder supply the executable.
+// A Git command that cannot finish (a timeout, the output cap, a signal) rejects, so the frame keeps its rows.
 async function gitBlame(
   git: string,
   path: string,
@@ -102,21 +98,18 @@ async function gitBlame(
 ): Promise<GitBlame | { id: string } | null> {
   const lineCount = countLines(text, BLAME_MAX_LINES);
   if (lineCount > BLAME_MAX_LINES) return null;
-  // Orca can hand over a decomposed (NFD) name on macOS, while Git stores the composed one.
-  const base = basename(path);
-  const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
-  const cwd = dirname(path);
-  const head = await runGit(git, cwd, env, ['rev-parse', '--verify', '--quiet', 'HEAD']);
-  // Status 1 is an unborn HEAD, which has nothing to blame against.
+  const { cwd, name } = gitName(path);
+  const exec: Git = async (...args) => runGit(git, cwd, env, args);
+  const head = await exec('rev-parse', '--verify', '--quiet', 'HEAD');
+  // Non-zero: no repository, or an unborn HEAD (status 1), which has nothing to blame against.
   if (head.status !== 0) return null;
-  const id = `${head.stdout.trim()}:${revision}`;
+  const hash = head.stdout.trim();
+  const id = `${hash}:${revision}`;
   if (previous === id) return { id };
-  const config = await runGit(git, cwd, env, [
-    'config',
-    '--name-only',
-    '--get-regexp',
-    CONFIG_KEYS,
-  ]);
+  // A symlink's blob holds its target's path, not the code the editor shows; a folder or a gitlink has no lines.
+  const entry = await treeEntry(exec, hash, name);
+  if (entry.kind === 'unusable') return null;
+  const config = await exec('config', '--name-only', '--get-regexp', CONFIG_KEYS);
   // Status 1 is no match. Any other status leaves the filter drivers unknown, so nothing runs.
   if (config.status !== 0 && config.status !== 1) return null;
   const keys = config.stdout.split('\n').filter((key) => key !== '');

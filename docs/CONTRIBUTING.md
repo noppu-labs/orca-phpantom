@@ -75,7 +75,7 @@ src/                  # the worker Orca runs (manifest main: src/main.ts)
 │   ├── binary/       # finding, downloading, verifying and extracting phpantom_lsp
 │   ├── locate/       # finding which file on disk an editor holds, and its workspace
 │   ├── lsp/          # the PHPantom child process, JSON-RPC framing, the document mirror
-│   └── git-baseline.ts, git-blame.ts, git-executable.ts, git-run.ts, outbox.ts, reveals.ts, status.ts
+│   └── git-baseline.ts, git-blame.ts, git-executable.ts, git-head.ts, git-run.ts, outbox.ts, reveals.ts, status.ts
 ├── utils/            # json.ts, language.ts, size.ts, uri.ts: pure helpers the editor also imports
 └── constants/        # blame.ts, characters.ts, languages.ts, orca-measure.ts, units.ts: fixed values, no imports
 editor/
