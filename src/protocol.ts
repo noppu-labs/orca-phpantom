@@ -4,6 +4,10 @@ interface LspPosition {
   line: number;
   character: number;
 }
+interface GitBaseline {
+  id: string;
+  text?: string;
+}
 interface LspRange {
   start: LspPosition;
   end: LspPosition;
@@ -63,7 +67,7 @@ declare module 'orca' {
     };
     'phpantom.gitBaseline': {
       input: { docId: string; session: string; previous: string | null };
-      output: { id: string; text?: string } | null;
+      output: GitBaseline | null;
     };
     'phpantom.peek': {
       input: { docId: string; session: string; uris: string[] };
@@ -87,4 +91,4 @@ declare module 'orca' {
   }
 }
 
-export type { LspPosition, LspRange, LspContentChange, Language, AttachStatus };
+export type { LspPosition, LspRange, LspContentChange, Language, AttachStatus, GitBaseline };
