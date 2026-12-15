@@ -136,7 +136,7 @@ The worker writes nothing in workspaces. It watches each Composer root it runs P
 
 The worker writes to Orca's plugin log: which binary it uses, server starts and stops, released documents, PHPantom's error and warning log messages, messages from PHPantom it could not use, and its stderr tail when it exits.
 
-When Git is not found, the worker logs `Git not found in PATH or the usual folders; the Git gutter stays empty.` once per lookup, and the gutter stays empty. The author lens shares the lookup and the line, and shows no rows.
+When Git is not found, the worker logs `Git not found in PATH or the usual folders; the Git gutter and author rows stay empty.` once per lookup, and the gutter stays empty. The author lens shares the lookup and the line, and shows no rows.
 
 ### Git gutter
 

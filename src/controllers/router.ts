@@ -448,7 +448,9 @@ class Router {
       .catch(() => null)
       .then((found) => {
         if (found === null) {
-          this.host.log('Git not found in PATH or the usual folders; the Git gutter stays empty.');
+          this.host.log(
+            'Git not found in PATH or the usual folders; the Git gutter and author rows stay empty.'
+          );
         }
         return found;
       });

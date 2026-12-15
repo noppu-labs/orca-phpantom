@@ -18,7 +18,7 @@ a minute.
    install), on a machine where Git is not in `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin` or
    `/opt/local/bin` either. Open a modified PHP file. The margin stays empty, and
    `orca plugin logs noppu-labs.phpantom` holds one line, `Git not found in PATH or the usual
-   folders; the Git gutter stays empty.`, however long the tab stays open. Running
+   folders; the Git gutter and author rows stay empty.`, however long the tab stays open. Running
    `PHPantom: Restart language servers` looks again and, with Git still missing, logs the line once
    more. A Mac with Git in `/usr/bin` finds it, so there the log has no such line.
 5. Outside Git. Open a PHP file in a folder with no repository. The margin stays empty and the log
