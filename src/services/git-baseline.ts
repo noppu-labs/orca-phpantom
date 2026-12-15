@@ -9,24 +9,28 @@ const MAX_BYTES = MAX_KIB * BYTES_PER_KIB;
 const TIMEOUT_MS = 3000;
 const NEW_FILE_ID = 'new';
 // An empty fsmonitor value, not `false`: Git 2.35 and older read `false` as a hook path.
-// Git older than 2.45 ignores GIT_NO_LAZY_FETCH, so protocol.allow=never refuses every transport.
-// That stops a lazy fetch before Git spawns the remote's upload-pack.
+// Git 2.38 and newer refuses, with safe.bareRepository=explicit, a bare repository found by discovery.
+// A clone can carry one as tracked files, with config of its own. Older Git ignores the key.
 const GIT_ARGS = [
   '-c',
   'core.fsmonitor=',
   '-c',
   'protocol.allow=never',
+  '-c',
+  'safe.bareRepository=explicit',
   '--no-optional-locks',
   '--literal-pathspecs',
 ];
 
 // A GIT_DIR or GIT_INDEX_FILE inherited from the shell must not redirect the lookup.
+// Git older than 2.45 ignores GIT_NO_LAZY_FETCH, so the remote's upload-pack must be stopped another way.
+// An empty GIT_ALLOW_PROTOCOL (Git 2.6.1 and newer) refuses every transport, whatever protocol.*.allow the repository sets.
 function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const clean: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
     if (!/^GIT_/iu.test(key)) clean[key] = value;
   }
-  return { ...clean, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' };
+  return { ...clean, GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' };
 }
 
 interface GitResult {
@@ -36,7 +40,12 @@ interface GitResult {
 
 // Run rejects only when Git could not run to completion: a spawn failure, a kill or a signal.
 // A kill covers a timeout and maxBuffer. Any exit status resolves, so a caller can read it.
-async function run(git: string, cwd: string, args: string[]): Promise<GitResult> {
+async function run(
+  git: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  args: string[]
+): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     execFile(
       git,
@@ -44,7 +53,7 @@ async function run(git: string, cwd: string, args: string[]): Promise<GitResult>
       {
         cwd,
         encoding: 'utf8',
-        env: gitEnv(process.env),
+        env,
         maxBuffer: MAX_BYTES,
         timeout: TIMEOUT_MS,
         windowsHide: true,
@@ -90,16 +99,18 @@ async function committedBlob(git: Git, name: string): Promise<Committed> {
 }
 
 // Git runs in the document's folder, so `git` must be an absolute path. A bare name could let that folder supply the executable.
+// Tests pass `env` to check the hardening that holds without GIT_NO_LAZY_FETCH.
 async function gitBaseline(
   git: string,
   path: string,
-  previous: string | null
+  previous: string | null,
+  env: NodeJS.ProcessEnv = gitEnv(process.env)
 ): Promise<GitBaseline | null> {
   // Orca can hand over a decomposed (NFD) name on macOS, while Git stores the composed one.
   const base = basename(path);
   const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
   const cwd = dirname(path);
-  const exec: Git = async (...args) => run(git, cwd, args);
+  const exec: Git = async (...args) => run(git, cwd, env, args);
   try {
     const committed = await committedBlob(exec, name);
     if (committed.kind === 'unusable') return null;
