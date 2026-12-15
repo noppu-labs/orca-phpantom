@@ -42,6 +42,29 @@ const node = (children: fc.Arbitrary<LspSymbol[]>): fc.Arbitrary<LspSymbol> =>
 const leaf = node(fc.constant([]));
 const symbols = node(fc.array(node(fc.array(leaf, { maxLength: 2 })), { maxLength: 3 }));
 
+const ROW_KINDS = [5, 6, 9, 10, 11, 12, 23];
+
+const preOrder = (list: readonly LspSymbol[]): LspSymbol[] =>
+  list.flatMap((symbol) => [symbol, ...preOrder(symbol.children ?? [])]);
+
+/** Committed lines per author name over the symbol's range, clamped to the file. */
+const committedIn = (
+  symbol: LspSymbol,
+  data: { authors: string[]; lines: number[] }
+): Map<string, number> => {
+  const counts = new Map<string, number>();
+  const start = symbol.range?.start.line ?? 0;
+  const end = symbol.range?.end.line ?? -1;
+  for (let index = start; index <= end && index < data.lines.length; index += 1) {
+    const author = data.lines[index];
+    if (author !== undefined && author >= 0) {
+      const name = data.authors[author] ?? '';
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  return counts;
+};
+
 test('rows count only committed lines of their range and never share a line', () => {
   fc.assert(
     fc.property(
@@ -56,11 +79,21 @@ test('rows count only committed lines of their range and never share a line', ()
           assert.ok(row.authors.some((author) => author.name === row.name));
           assert.ok(row.authors.every((author) => author.lines > 0));
         }
-        // The total over a row's authors is bounded by the committed lines in the file.
-        const committed = data.lines.filter((index) => index >= 0).length;
+        // Reference: the first row-kind symbol in pre-order that sits on the row's line and has a committed line.
         for (const row of rows) {
-          const total = row.authors.reduce((sum, author) => sum + author.lines, 0);
-          assert.ok(total >= 1 && total <= committed);
+          const owner = preOrder(tree).find(
+            (symbol) =>
+              ROW_KINDS.includes(symbol.kind) &&
+              (symbol.selectionRange?.start.line ?? -1) + 1 === row.line &&
+              committedIn(symbol, data).size > 0
+          );
+          assert.ok(owner);
+          const expected = committedIn(owner, data);
+          assert.ok((expected.get(row.name) ?? 0) > 0);
+          assert.deepEqual(
+            new Map(row.authors.map((author) => [author.name, author.lines])),
+            expected
+          );
         }
       }
     )
