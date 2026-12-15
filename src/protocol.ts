@@ -82,6 +82,11 @@ declare module 'orca' {
       /** Null when the file has no baseline; detached when the worker does not hold this document under this session. */
       output: GitBaseline | { detached: true } | null;
     };
+    'phpantom.gitBlame': {
+      input: { docId: string; session: string; previous: string | null };
+      /** Null when the file has no blame; detached for a stale session or a document the worker does not hold. */
+      output: GitBlame | { id: string } | { detached: true } | null;
+    };
     'phpantom.peek': {
       input: { docId: string; session: string; uris: string[] };
       output: { files: { uri: string; text: string }[]; omitted: number };

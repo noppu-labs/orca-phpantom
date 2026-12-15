@@ -135,6 +135,9 @@ function harness(options: { leaseMs?: number; sweepMs?: number } = {}) {
           case 'phpantom.gitBaseline': {
             return current.gitBaseline(typed);
           }
+          case 'phpantom.gitBlame': {
+            return current.gitBlame(typed);
+          }
           case 'phpantom.peek': {
             return current.peek(typed);
           }
@@ -293,4 +296,14 @@ test('integration: gitBaseline reaches the router for an attached document', asy
   // Git is not found, so the router answers null: the request got there and back.
   assert.equal(await bridge.gitBaseline(null), null);
   assert.equal(world.seen.filter((name) => name === 'phpantom.gitBaseline').length, 1);
+});
+
+test('integration: gitBlame reaches the router for an attached document', async () => {
+  const world = harness();
+  const bridge = new LspBridge(world.frame('panel-1').host, source(SAVED), FAST);
+  cleanups.push(() => bridge.dispose());
+  assert.equal((await bridge.attach()).state, 'ready');
+  // Git is not found, so the router answers null: the request got there and back.
+  assert.equal(await bridge.gitBlame(null), null);
+  assert.equal(world.seen.filter((name) => name === 'phpantom.gitBlame').length, 1);
 });

@@ -505,6 +505,16 @@ class LspBridge {
     return this.send('phpantom.gitBaseline', { docId: this.docId, previous, session });
   }
 
+  public async gitBlame(
+    previous: string | null
+  ): Promise<PluginRequestOutput<'phpantom.gitBlame'>> {
+    const session = this.attachedTo?.session;
+    if (session === undefined || !isTruthy(session) || !this.pacer.takePassive()) {
+      throw new Error('Git blame unavailable');
+    }
+    return this.send('phpantom.gitBlame', { docId: this.docId, previous, session });
+  }
+
   /** The text of files on disk, for Monaco's previews; null when not attached, aborted or failed. */
   public async peek(
     uris: string[],

@@ -1498,3 +1498,14 @@ test('gitBaseline takes a passive slot and is refused past the passive cap', asy
   assert.equal(host.calls('phpantom.gitBaseline').length, 1);
   bridge.dispose();
 });
+
+test('gitBlame throws when the pacer refuses', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), { ...FAST, passiveCap: 1 });
+  await bridge.attach();
+  await bridge.gitBlame(null);
+  assert.equal(host.calls('phpantom.gitBlame').length, 1);
+  await assert.rejects(bridge.gitBlame(null), /Git blame unavailable/u);
+  assert.equal(host.calls('phpantom.gitBlame').length, 1);
+  bridge.dispose();
+});

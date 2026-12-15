@@ -12,6 +12,7 @@ import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { resolveBinary, type Resolution } from '../services/binary/resolve.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
+import { gitBlame } from '../services/git-blame.ts';
 import { findGit, gitCandidates } from '../services/git-executable.ts';
 import { locateFile } from '../services/locate/locate.ts';
 import {
@@ -426,6 +427,21 @@ class Router {
   ): Promise<Output<'phpantom.gitBaseline'>> {
     const doc = this.attached(input.docId, input.session);
     if (!doc) return { detached: true };
+    const git = await this.gitPath();
+    return git === null ? null : gitBaseline(git, doc.path, input.previous);
+  }
+
+  public async gitBlame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
+    const doc = this.attached(input.docId, input.session);
+    if (!doc) return { detached: true };
+    const git = await this.gitPath();
+    return git === null
+      ? null
+      : gitBlame(git, doc.path, doc.mirror.text, doc.version, input.previous);
+  }
+
+  // Memoised, so the lookup and its one log line are shared by every Git request.
+  private async gitPath(): Promise<string | null> {
     this.git ??= Promise.resolve()
       .then(async () => this.findGit())
       .catch(() => null)
@@ -435,8 +451,7 @@ class Router {
         }
         return found;
       });
-    const git = await this.git;
-    return git === null ? null : gitBaseline(git, doc.path, input.previous);
+    return this.git;
   }
 
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {

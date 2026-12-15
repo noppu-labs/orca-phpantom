@@ -1771,6 +1771,48 @@ test('gitBaseline logs once and answers null when Git is missing', async () => {
   assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
 });
 
+test('gitBlame answers detached for a stale session or an unknown document', async () => {
+  const { worker, router } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => null,
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  assert.deepEqual(await router.gitBlame({ docId: 'd1', session: 'old', previous: null }), {
+    detached: true,
+  });
+  assert.deepEqual(
+    await router.gitBlame({ docId: 'nope', session: status.session, previous: null }),
+    { detached: true }
+  );
+});
+
+test('gitBlame shares the single missing-Git log with gitBaseline', async () => {
+  let probes = 0;
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const input = { docId: 'd1', session: status.session, previous: null };
+  assert.equal(await router.gitBaseline(input), null);
+  assert.equal(await router.gitBlame(input), null);
+  assert.equal(probes, 1);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
+});
+
 test('restartAll forgets the Git lookup, so the next request looks again', async () => {
   let probes = 0;
   const { worker, router, logs } = await setup({
