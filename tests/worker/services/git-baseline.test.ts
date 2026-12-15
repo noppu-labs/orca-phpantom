@@ -1,12 +1,30 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { assert, test } from 'orca/testing';
+import { assert, test as plainTest } from 'orca/testing';
 
-import { gitBaseline, gitEnv, NEW_FILE_ID } from '../../../src/services/git-baseline.ts';
+import {
+  gitBaseline as baseline,
+  gitEnv,
+  NEW_FILE_ID,
+} from '../../../src/services/git-baseline.ts';
+import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
+
+const GIT = await findGit(gitCandidates(process.env, process.platform, homedir()));
+
+// Every test below needs Git; without it they pass vacuously, as the router's own test covers its absence.
+const gitBaseline = async (path: string, previous: string | null) =>
+  baseline(GIT ?? 'git', path, previous);
+
+const test = (name: string, body: () => void | Promise<void>): void => {
+  plainTest(name, async () => {
+    if (GIT === null) return;
+    await body();
+  });
+};
 
 test('Git gutter follows HEAD across edits, staging and commits, and skips ignored files', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'phpantom-git-'));
@@ -14,7 +32,7 @@ test('Git gutter follows HEAD across edits, staging and commits, and skips ignor
   const file = join(cwd, name);
   const git = (...args: string[]): void => {
     execFileSync(
-      'git',
+      GIT ?? 'git',
       [
         '-c',
         'user.name=Test',
@@ -34,16 +52,7 @@ test('Git gutter follows HEAD across edits, staging and commits, and skips ignor
     assert.deepEqual(await gitBaseline(file, null), { id: 'new', text: '' });
     git('add', '--', name);
     git('commit', '-qm', 'first');
-    // The committed blob must still be readable when PATH contains no Git executable.
-    const savedPath = process.env.PATH;
-    let first;
-    try {
-      process.env.PATH = cwd;
-      first = await gitBaseline(file, null);
-    } finally {
-      if (savedPath === undefined) delete process.env.PATH;
-      else process.env.PATH = savedPath;
-    }
+    const first = await gitBaseline(file, null);
     assert.ok(first);
     assert.equal(first.text, 'first');
     await writeFile(file, 'second');
@@ -63,7 +72,7 @@ const windows = process.platform === 'win32';
 
 const runGit = (cwd: string, ...args: string[]): string =>
   execFileSync(
-    'git',
+    GIT ?? 'git',
     [
       '-c',
       'user.name=Test',

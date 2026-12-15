@@ -8,9 +8,6 @@ const MAX_KIB = 512;
 const MAX_BYTES = MAX_KIB * BYTES_PER_KIB;
 const TIMEOUT_MS = 3000;
 const NEW_FILE_ID = 'new';
-// The worker runs in the document's directory. Resolve Git independently of that directory and PATH.
-const SYSTEM_GIT =
-  process.platform === 'win32' ? String.raw`C:\Program Files\Git\cmd\git.exe` : '/usr/bin/git';
 // An empty fsmonitor value, not `false`: Git 2.35 and older read `false` as a hook path.
 // Git older than 2.45 ignores GIT_NO_LAZY_FETCH, so protocol.allow=never refuses every transport.
 // That stops a lazy fetch before Git spawns the remote's upload-pack.
@@ -39,10 +36,10 @@ interface GitResult {
 
 // Run rejects only when Git could not run to completion: a spawn failure, a kill or a signal.
 // A kill covers a timeout and maxBuffer. Any exit status resolves, so a caller can read it.
-async function run(cwd: string, args: string[]): Promise<GitResult> {
+async function run(git: string, cwd: string, args: string[]): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     execFile(
-      SYSTEM_GIT,
+      git,
       [...GIT_ARGS, ...args],
       {
         cwd,
@@ -92,20 +89,25 @@ async function committedBlob(git: Git, name: string): Promise<Committed> {
   return { id, kind: 'blob' };
 }
 
-async function gitBaseline(path: string, previous: string | null): Promise<GitBaseline | null> {
+// Git runs in the document's folder, so `git` must be an absolute path. A bare name could let that folder supply the executable.
+async function gitBaseline(
+  git: string,
+  path: string,
+  previous: string | null
+): Promise<GitBaseline | null> {
   // Orca can hand over a decomposed (NFD) name on macOS, while Git stores the composed one.
   const base = basename(path);
   const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
   const cwd = dirname(path);
-  const git: Git = async (...args) => run(cwd, args);
+  const exec: Git = async (...args) => run(git, cwd, args);
   try {
-    const committed = await committedBlob(git, name);
+    const committed = await committedBlob(exec, name);
     if (committed.kind === 'unusable') return null;
     let id = NEW_FILE_ID;
     if (committed.kind === 'blob') {
       ({ id } = committed);
     } else {
-      const listed = await git(
+      const listed = await exec(
         'ls-files',
         '-z',
         '--cached',
@@ -121,7 +123,7 @@ async function gitBaseline(path: string, previous: string | null): Promise<GitBa
     }
     if (previous === id) return { id };
     if (id === NEW_FILE_ID) return { id, text: '' };
-    const content = await git('cat-file', 'blob', id);
+    const content = await exec('cat-file', 'blob', id);
     if (content.status !== 0 || content.stdout.includes('\0')) return null;
     return { id, text: content.stdout };
   } catch {

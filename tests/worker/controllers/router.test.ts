@@ -58,6 +58,7 @@ async function setup(
     sweepMs?: number;
     now?: () => number;
     resolve?: () => Promise<Resolution>;
+    findGit?: () => Promise<string | null>;
   } = {}
 ) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-router-')));
@@ -114,6 +115,7 @@ async function setup(
     ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs }),
     ...(options.sweepMs === undefined ? {} : { sweepMs: options.sweepMs }),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.findGit === undefined ? {} : { findGit: options.findGit }),
   });
   cleanups.push(
     () => rmSync(dir, { recursive: true, force: true }),
@@ -1744,4 +1746,26 @@ test('with no workspace id, the branch and name together pick the focused copy',
   // A branch without a name is no context: both copies sit in one tier.
   assert.deepEqual(await open('d2', 'feat', null), { reason: 'ambiguous', state: 'single-file' });
   assert.deepEqual(await open('d3', null, null), { reason: 'ambiguous', state: 'single-file' });
+});
+
+test('gitBaseline logs once and answers null when Git is missing', async () => {
+  let probes = 0;
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const ask = () => router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  assert.equal(await ask(), null);
+  assert.equal(await ask(), null);
+  assert.equal(probes, 1);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
 });

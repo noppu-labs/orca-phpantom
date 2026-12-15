@@ -12,6 +12,7 @@ import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { resolveBinary, type Resolution } from '../services/binary/resolve.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
+import { findGit, gitCandidates } from '../services/git-executable.ts';
 import { locateFile } from '../services/locate/locate.ts';
 import {
   composerRoot,
@@ -48,6 +49,8 @@ interface RouterHost {
 interface RouterOptions {
   resolve?: typeof resolveBinary;
   createServer?: (executable: string, root: string, events: ServerEvents) => PhpantomServer;
+  /** Where Git is; tests replace it. Defaults to a lookup in the absolute PATH folders and the usual ones. */
+  findGit?: () => Promise<string | null>;
   idleMs?: number;
   /** A document not heard from (open, change, request, navigate, peek, ping) for this long is released. */
   leaseMs?: number;
@@ -216,6 +219,9 @@ class Router {
     root: string,
     events: ServerEvents
   ) => PhpantomServer;
+  private readonly findGit: () => Promise<string | null>;
+  /** The one Git lookup of this worker; its `null` is logged once. */
+  private git: Promise<string | null> | null = null;
   private readonly idleMs: number;
   private readonly leaseMs: number;
   private readonly now: () => number;
@@ -247,6 +253,9 @@ class Router {
     this.createServer =
       options.createServer ??
       ((executable, root, events) => new PhpantomServer({ events, executable, root }));
+    this.findGit =
+      options.findGit ??
+      (async () => findGit(gitCandidates(process.env, process.platform, homedir())));
     this.idleMs = options.idleMs ?? IDLE_MS;
     this.leaseMs = options.leaseMs ?? LEASE_MS;
     this.now = options.now ?? Date.now;
@@ -416,7 +425,15 @@ class Router {
     input: Input<'phpantom.gitBaseline'>
   ): Promise<Output<'phpantom.gitBaseline'>> {
     const doc = this.attached(input.docId, input.session);
-    return doc ? gitBaseline(doc.path, input.previous) : null;
+    if (!doc) return null;
+    this.git ??= this.findGit().then((found) => {
+      if (found === null) {
+        this.host.log('Git not found in PATH or the usual folders; the Git gutter stays empty.');
+      }
+      return found;
+    });
+    const git = await this.git;
+    return git === null ? null : gitBaseline(git, doc.path, input.previous);
   }
 
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {
