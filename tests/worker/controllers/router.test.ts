@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -9,6 +9,7 @@ import { afterEach, assert, test } from 'orca/testing';
 import { Router, type RouterHost } from '../../../src/controllers/router.ts';
 import type { Language, LspRange } from '../../../src/protocol.ts';
 import type { Resolution } from '../../../src/services/binary/resolve.ts';
+import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
 import type { WorkspaceRow } from '../../../src/services/locate/workspaces.ts';
 import { PhpantomServer, type ServerEvents } from '../../../src/services/lsp/server.ts';
 import type { StatusBarUpdate } from '../../../src/services/status.ts';
@@ -1768,4 +1769,60 @@ test('gitBaseline logs once and answers null when Git is missing', async () => {
   assert.equal(await ask(), null);
   assert.equal(probes, 1);
   assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
+});
+
+test('a rejecting Git lookup answers null and logs once', async () => {
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      throw new Error('lookup failed');
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const ask = () => router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  assert.equal(await ask(), null);
+  assert.equal(await ask(), null);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
+});
+
+test('gitBaseline answers the committed text of an attached document', async () => {
+  const git = await findGit(gitCandidates(process.env, process.platform, homedir()));
+  if (git === null) return;
+  const text = '<?php // committed\n';
+  const { worker, router, docs, dir } = await setup({
+    files: { 'a/A.php': text, 'a/composer.json': '{}' },
+    findGit: async () => git,
+  });
+  const run = (...args: string[]) =>
+    execFileSync(
+      git,
+      [
+        '-c',
+        'user.name=T',
+        '-c',
+        'user.email=t@example.org',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: join(dir, 'a') }
+    );
+  run('init', '-q');
+  run('add', '--', 'A.php');
+  run('commit', '-qm', 'first');
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text,
+  });
+  assert.equal(status.state, 'ready');
+  assert.ok(docs['a/A.php']);
+  const answer = await router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  assert.equal(answer?.text, text);
 });

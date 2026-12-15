@@ -1,6 +1,10 @@
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { assert, test } from 'orca/testing';
 
-import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
+import { findGit, gitCandidates, runsAsGit } from '../../../src/services/git-executable.ts';
 
 test('relative PATH entries are dropped', () => {
   const list = gitCandidates({ PATH: '.:bin:/abs' }, 'linux', '/home/u');
@@ -45,4 +49,42 @@ test('findGit takes the first candidate whose probe passes', async () => {
 test('findGit gives null when none passes', async () => {
   assert.equal(await findGit(['/a/git'], async () => false), null);
   assert.equal(await findGit([], async () => true), null);
+});
+
+test('findGit moves on from a probe that throws', async () => {
+  const found = await findGit(['/a/git', '/b/git'], async (file) => {
+    if (file === '/a/git') throw new Error('boom');
+    return true;
+  });
+  assert.equal(found, '/b/git');
+});
+
+test('Windows PATH is split on semicolons and a relative entry is dropped', () => {
+  const list = gitCandidates(
+    { PATH: String.raw`C:\one;rel\dir;D:\two` },
+    'win32',
+    String.raw`C:\Users\u`
+  );
+  assert.deepEqual(list.slice(0, 2), [String.raw`C:\one\git.exe`, String.raw`D:\two\git.exe`]);
+  assert.ok(!list.some((item) => item.includes('rel')));
+});
+
+test('the default probe accepts only an executable that runs and exits 0', async () => {
+  if (process.platform === 'win32') return;
+  const dir = await mkdtemp(join(tmpdir(), 'phpantom-probe-'));
+  try {
+    const plain = join(dir, 'plain');
+    await writeFile(plain, '#!/bin/sh\nexit 0\n');
+    await chmod(plain, 0o644);
+    const failing = join(dir, 'failing');
+    await writeFile(failing, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const working = join(dir, 'working');
+    await writeFile(working, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    assert.equal(await runsAsGit(join(dir, 'missing')), false);
+    assert.equal(await runsAsGit(plain), false);
+    assert.equal(await runsAsGit(failing), false);
+    assert.equal(await runsAsGit(working), true);
+  } finally {
+    await rm(dir, { force: true, recursive: true });
+  }
 });

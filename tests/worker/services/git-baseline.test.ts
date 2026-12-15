@@ -21,7 +21,11 @@ const gitBaseline = async (path: string, previous: string | null) =>
 
 const test = (name: string, body: () => void | Promise<void>): void => {
   plainTest(name, async () => {
-    if (GIT === null) return;
+    if (GIT === null) {
+      // CI has Git, so a missing one there is a broken lookup, not a reason to pass.
+      assert.ok((process.env.CI ?? '') === '', 'Git was not found, and CI must have it');
+      return;
+    }
     await body();
   });
 };

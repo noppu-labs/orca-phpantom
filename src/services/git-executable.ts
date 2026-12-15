@@ -60,9 +60,13 @@ async function findGit(
   probe: (file: string) => Promise<boolean> = runsAsGit
 ): Promise<string | null> {
   for (const file of candidates) {
-    if (await probe(file)) return file;
+    try {
+      if (await probe(file)) return file;
+    } catch {
+      // A probe that throws is a candidate that is not Git: try the next one.
+    }
   }
   return null;
 }
 
-export { findGit, gitCandidates };
+export { findGit, gitCandidates, runsAsGit };

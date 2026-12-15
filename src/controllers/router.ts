@@ -426,12 +426,15 @@ class Router {
   ): Promise<Output<'phpantom.gitBaseline'>> {
     const doc = this.attached(input.docId, input.session);
     if (!doc) return null;
-    this.git ??= this.findGit().then((found) => {
-      if (found === null) {
-        this.host.log('Git not found in PATH or the usual folders; the Git gutter stays empty.');
-      }
-      return found;
-    });
+    this.git ??= Promise.resolve()
+      .then(async () => this.findGit())
+      .catch(() => null)
+      .then((found) => {
+        if (found === null) {
+          this.host.log('Git not found in PATH or the usual folders; the Git gutter stays empty.');
+        }
+        return found;
+      });
     const git = await this.git;
     return git === null ? null : gitBaseline(git, doc.path, input.previous);
   }
