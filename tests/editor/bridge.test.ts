@@ -1487,3 +1487,14 @@ test('a change that fails for another reason sends the whole text again', async 
   assert.equal(bridge.status?.state, 'ready');
   bridge.dispose();
 });
+
+test('gitBaseline takes a passive slot and is refused past the passive cap', async () => {
+  const host = fakeHost();
+  const bridge = new LspBridge(host, source('<?php\n'), { ...FAST, passiveCap: 1 });
+  await bridge.attach();
+  await bridge.gitBaseline(null);
+  assert.equal(host.calls('phpantom.gitBaseline').length, 1);
+  await assert.rejects(bridge.gitBaseline(null), /Git baseline unavailable/u);
+  assert.equal(host.calls('phpantom.gitBaseline').length, 1);
+  bridge.dispose();
+});

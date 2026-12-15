@@ -101,10 +101,24 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
       console.error(`PHPantom ${what} failed to register`, error);
     }
   };
+  // Held apart from the providers: a restart re-fires ready for the same file, and the marks and their baseline id should stay.
+  let gutter: { uri: string; dispose: () => void } | null = null;
+  const dropGutter = (): void => {
+    gutter?.dispose();
+    gutter = null;
+  };
   bridge.onReady((status) => {
     ctx.nameModel(status.uri);
     unregister();
-    register('Git gutter', () => installGitGutter(ctx, bridge, lineDiff));
+    if (gutter?.uri !== status.uri) {
+      dropGutter();
+      try {
+        gutter = { uri: status.uri, ...installGitGutter(ctx, bridge, lineDiff) };
+      } catch (error) {
+        // oxlint-disable-next-line eslint/no-console -- last resort for a gutter that failed to install: Orca copies a frame's console errors into orca plugin logs
+        console.error('PHPantom Git gutter failed to register', error);
+      }
+    }
     register('language features', () => registerReadingProviders(ctx, bridge, status.capabilities));
     register('navigation and edits', () =>
       registerEditingProviders(ctx, bridge, status.capabilities)
@@ -129,6 +143,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     // Why unregister: colouring from a server that no longer has this document would stay on screen.
     if (status.state !== 'ready') {
       unregister();
+      dropGutter();
       ctx.nameModel(null);
     }
     showStatus(status);
@@ -137,6 +152,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     'pagehide',
     () => {
       unregister();
+      dropGutter();
       lensSetting.dispose();
       bridge.dispose();
     },
