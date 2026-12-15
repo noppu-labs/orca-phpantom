@@ -8,6 +8,18 @@ interface GitBaseline {
   id: string;
   text?: string;
 }
+interface GitBlame {
+  /** `<HEAD commit id or "unborn">:<document version>`; the frame sends it back as `previous`. */
+  id: string;
+  /** The document version the worker blamed (the frame's model version id). */
+  version: number;
+  /** Author names, each once. */
+  authors: string[];
+  /** Per line, from line 1: an index into `authors`, or -1 when the line is not committed. */
+  lines: number[];
+  /** Per line: the author time in seconds since the epoch, 0 when not committed. */
+  times: number[];
+}
 interface LspRange {
   start: LspPosition;
   end: LspPosition;
@@ -92,4 +104,12 @@ declare module 'orca' {
   }
 }
 
-export type { LspPosition, LspRange, LspContentChange, Language, AttachStatus, GitBaseline };
+export type {
+  LspPosition,
+  LspRange,
+  LspContentChange,
+  Language,
+  AttachStatus,
+  GitBaseline,
+  GitBlame,
+};
