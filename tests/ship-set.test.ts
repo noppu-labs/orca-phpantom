@@ -61,8 +61,9 @@ test('the plugin folder stays inside Orca install limits', () => {
 // 0.5.0 raised the tree from 7.25 MiB: 7.21 MiB tracked before it, 7.26 MiB with file watching, its tests and docs.
 // 0.5.0 also raised the tree from 7.5 MiB and images from 1.25 MiB, for screenshots with code lenses and a sixth of a lens's references: 7.29 MiB and 1.05 MiB before, 7.92 MiB and 1.67 MiB after.
 // 0.6.0 raised the tree from 8 MiB, for the README's Twig screenshot in docs/images/: 7.95 MiB tracked before it, 8.20 MiB after.
+// 0.7.0 raised the tree from 8.25 MiB, for the Git gutter, its tests and docs: 8.20 MiB tracked before it, 8.25 MiB after.
 const KiB = 1024;
-const TRACKED_BUDGET_BYTES = 8.25 * MiB;
+const TRACKED_BUDGET_BYTES = 8.5 * MiB;
 const EDITOR_DIST_BUDGET_BYTES = 5 * MiB;
 const SYNTAXES_BUDGET_BYTES = 768 * KiB;
 const IMAGES_BUDGET_BYTES = 1.75 * MiB;
