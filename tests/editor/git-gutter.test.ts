@@ -38,14 +38,14 @@ test('an insertion after the last line marks only added lines', () => {
   ]);
 });
 
-type Baseline = { id: string; text?: string } | null;
+type Baseline = { id: string; text?: string } | { detached: true } | null;
 
 /** The gutter against plain fakes; time is the test's, through mock timers. */
 function gutter(
   answers: (call: number) => Baseline | Error,
   options: { hidden?: boolean; computeDiff?: () => Promise<unknown> } = {}
 ) {
-  const log = { set: 0, clear: 0, calls: 0 };
+  const log = { set: 0, clear: 0, calls: 0, previous: [] as (string | null)[] };
   const listeners = new Set<() => void>();
   const focusListeners = new Set<() => void>();
   const page = {
@@ -102,7 +102,8 @@ function gutter(
     },
   };
   const bridge = {
-    gitBaseline: async () => {
+    gitBaseline: async (previous: string | null) => {
+      log.previous.push(previous);
       const answer = answers(log.calls++);
       if (answer instanceof Error) throw answer;
       return answer;
@@ -212,6 +213,38 @@ test('an unavailable error is not a miss', async () => {
   await settle();
   await tick(MISSES_BEFORE_BACKOFF + 3);
   assert.equal(log.calls, 1 + MISSES_BEFORE_BACKOFF + 3);
+  installed.dispose();
+});
+
+test('a detached answer keeps the marks and the id, and is not a miss', async () => {
+  enable();
+  const { log, installed } = gutter((call) =>
+    call === 0 ? { id: 'a', text: 'x' } : { detached: true }
+  );
+  await settle();
+  mock.timers.tick(EDIT_DELAY_MS);
+  await settle();
+  const { clear, set } = log;
+  assert.ok(set > 0);
+  await tick(MISSES_BEFORE_BACKOFF + 3);
+  // No backoff: every tick sent.
+  assert.equal(log.calls, 1 + MISSES_BEFORE_BACKOFF + 3);
+  assert.equal(log.clear, clear);
+  assert.deepEqual(
+    log.previous.slice(1),
+    Array.from({ length: MISSES_BEFORE_BACKOFF + 3 }, () => 'a')
+  );
+  installed.dispose();
+});
+
+test('refresh sends a request at once', async () => {
+  enable();
+  const { log, installed } = gutter(() => ({ id: 'a', text: 'x' }));
+  await settle();
+  assert.equal(log.calls, 1);
+  await installed.refresh();
+  assert.equal(log.calls, 2);
+  assert.deepEqual(log.previous, [null, 'a']);
   installed.dispose();
 });
 

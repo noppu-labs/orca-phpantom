@@ -102,7 +102,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     }
   };
   // Held apart from the providers: a restart re-fires ready for the same file, and the marks and their baseline id should stay.
-  let gutter: { uri: string; dispose: () => void } | null = null;
+  let gutter: { uri: string; dispose: () => void; refresh: () => Promise<void> } | null = null;
   const dropGutter = (): void => {
     gutter?.dispose();
     gutter = null;
@@ -110,7 +110,10 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   bridge.onReady((status) => {
     ctx.nameModel(status.uri);
     unregister();
-    if (gutter?.uri !== status.uri) {
+    if (gutter?.uri === status.uri) {
+      // A request in the gap before this ready was answered detached; ask now rather than at the next tick.
+      void gutter.refresh();
+    } else {
       dropGutter();
       try {
         gutter = { uri: status.uri, ...installGitGutter(ctx, bridge, lineDiff) };

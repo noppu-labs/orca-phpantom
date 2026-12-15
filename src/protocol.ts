@@ -67,7 +67,8 @@ declare module 'orca' {
     };
     'phpantom.gitBaseline': {
       input: { docId: string; session: string; previous: string | null };
-      output: GitBaseline | null;
+      /** Null when the file has no baseline; detached when the worker does not hold this document under this session. */
+      output: GitBaseline | { detached: true } | null;
     };
     'phpantom.peek': {
       input: { docId: string; session: string; uris: string[] };

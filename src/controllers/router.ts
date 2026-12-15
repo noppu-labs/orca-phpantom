@@ -425,7 +425,7 @@ class Router {
     input: Input<'phpantom.gitBaseline'>
   ): Promise<Output<'phpantom.gitBaseline'>> {
     const doc = this.attached(input.docId, input.session);
-    if (!doc) return null;
+    if (!doc) return { detached: true };
     this.git ??= Promise.resolve()
       .then(async () => this.findGit())
       .catch(() => null)

@@ -1790,6 +1790,36 @@ test('a rejecting Git lookup answers null and logs once', async () => {
   assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
 });
 
+test('gitBaseline answers detached for a stale session or an unknown document', async () => {
+  let probes = 0;
+  const { worker, router } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  assert.deepEqual(await router.gitBaseline({ docId: 'd1', session: 'old', previous: 'a' }), {
+    detached: true,
+  });
+  assert.deepEqual(
+    await router.gitBaseline({ docId: 'nope', session: status.session, previous: null }),
+    { detached: true }
+  );
+  await router.restartAll();
+  assert.deepEqual(
+    await router.gitBaseline({ docId: 'd1', session: status.session, previous: 'a' }),
+    { detached: true }
+  );
+  assert.equal(probes, 0);
+});
+
 test('gitBaseline answers the committed text of an attached document', async () => {
   const git = await findGit(gitCandidates(process.env, process.platform, homedir()));
   if (git === null) return;
@@ -1824,5 +1854,6 @@ test('gitBaseline answers the committed text of an attached document', async () 
   assert.equal(status.state, 'ready');
   assert.ok(docs['a/A.php']);
   const answer = await router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
-  assert.equal(answer?.text, text);
+  assert.ok(answer !== null && !('detached' in answer));
+  assert.equal(answer.text, text);
 });

@@ -42,7 +42,7 @@ function installGitGutter(
   bridge: Pick<LspBridge, 'gitBaseline'>,
   computeDiff: typeof lineDiff,
   page: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'> = document
-): { dispose: () => void } {
+): { dispose: () => void; refresh: () => Promise<void> } {
   const marks = editor.createDecorationsCollection();
   const original = monaco.editor.createModel('', 'plaintext');
   let id: string | null = null;
@@ -100,6 +100,8 @@ function installGitGutter(
     idleTicks = 0;
     try {
       const next = await bridge.gitBaseline(id);
+      // Detached is the worker between sessions, as after a restart: keep the marks, as for a refused request.
+      if (next !== null && 'detached' in next) return;
       misses = next === null ? misses + 1 : 0;
       if (disposed || (next?.id ?? null) === id) return;
       id = next?.id ?? null;
@@ -135,6 +137,7 @@ function installGitGutter(
       marks.clear();
       original.dispose();
     },
+    refresh,
   };
 }
 
