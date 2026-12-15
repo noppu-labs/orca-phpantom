@@ -84,7 +84,7 @@ declare module 'orca' {
     };
     'phpantom.gitBlame': {
       input: { docId: string; session: string; previous: string | null };
-      /** Null when the file has no blame; detached for a stale session or a document the worker does not hold. */
+      /** Null when the file has no blame; detached for a stale session, a document the worker does not hold, or one waiting for its resync. */
       output: GitBlame | { id: string } | { detached: true } | null;
     };
     'phpantom.peek': {

@@ -433,7 +433,8 @@ class Router {
 
   public async gitBlame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
     const doc = this.attached(input.docId, input.session);
-    if (!doc) return { detached: true };
+    // A copy that failed its length check is not the editor's text: detached keeps the rows and asks in full next time.
+    if (!doc || doc.needsResync) return { detached: true };
     const git = await this.gitPath();
     return git === null
       ? null

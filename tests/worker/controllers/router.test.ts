@@ -1872,6 +1872,39 @@ test('after a resync, edits that bring the version back to the stored one still 
   }
 });
 
+test('gitBlame answers detached, without running Git, for a document waiting for its resync', async () => {
+  let probes = 0;
+  const { worker, router } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  // A wrong length: the worker's copy is no longer the editor's text.
+  assert.deepEqual(
+    await worker.request('phpantom.change', {
+      docId: 'd1',
+      session: status.session,
+      version: 2,
+      changes: [{ range: { start: at(0, 0), end: at(0, 0) }, text: 'x' }],
+      length: 99,
+    }),
+    { resync: true }
+  );
+  assert.deepEqual(
+    await router.gitBlame({ docId: 'd1', session: status.session, previous: null }),
+    { detached: true }
+  );
+  assert.equal(probes, 0);
+});
+
 test('gitBlame shares the single missing-Git log with gitBaseline', async () => {
   let probes = 0;
   const { worker, router, logs } = await setup({
