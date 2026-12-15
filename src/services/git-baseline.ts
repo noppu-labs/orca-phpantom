@@ -71,20 +71,25 @@ const TREE_ENTRY = /^(?<mode>\d+) (?<type>\S+) (?<id>[0-9a-f]+)\t/u;
 
 type Git = (...args: string[]) => Promise<GitResult>;
 
-// Where HEAD keeps `name`: a blob id, absent, or unusable (a folder, a symlink, an unreadable tree).
-async function committedBlob(git: Git, name: string): Promise<string> {
+type Committed = { id: string; kind: 'blob' } | { kind: 'absent' } | { kind: 'unusable' };
+
+const ABSENT: Committed = { kind: 'absent' };
+const UNUSABLE: Committed = { kind: 'unusable' };
+
+// Where HEAD keeps `name`: a blob, absent, or unusable (a folder, a symlink, a gitlink, an unreadable tree).
+async function committedBlob(git: Git, name: string): Promise<Committed> {
   // Status 1 is an unborn HEAD, which has no tree to read.
   const head = await git('rev-parse', '--verify', '--quiet', 'HEAD');
-  if (head.status === 1) return 'absent';
-  if (head.status !== 0) return 'unusable';
+  if (head.status === 1) return ABSENT;
+  if (head.status !== 0) return UNUSABLE;
   const tree = await git('ls-tree', '-z', 'HEAD', '--', name);
-  if (tree.status !== 0) return 'unusable';
+  if (tree.status !== 0) return UNUSABLE;
   const entry = tree.stdout.split('\0').find((item) => item !== '');
-  if (entry === undefined) return 'absent';
+  if (entry === undefined) return ABSENT;
   const match = TREE_ENTRY.exec(entry);
   const { mode, type, id } = match?.groups ?? {};
-  if (type !== BLOB_TYPE || mode === SYMLINK_MODE) return 'unusable';
-  return id ?? 'unusable';
+  if (type !== BLOB_TYPE || mode === SYMLINK_MODE || id === undefined) return UNUSABLE;
+  return { id, kind: 'blob' };
 }
 
 async function gitBaseline(path: string, previous: string | null): Promise<GitBaseline | null> {
@@ -94,9 +99,12 @@ async function gitBaseline(path: string, previous: string | null): Promise<GitBa
   const cwd = dirname(path);
   const git: Git = async (...args) => run(cwd, args);
   try {
-    let id = await committedBlob(git, name);
-    if (id === 'unusable') return null;
-    if (id === 'absent') {
+    const committed = await committedBlob(git, name);
+    if (committed.kind === 'unusable') return null;
+    let id = NEW_FILE_ID;
+    if (committed.kind === 'blob') {
+      ({ id } = committed);
+    } else {
       const listed = await git(
         'ls-files',
         '-z',
@@ -110,7 +118,6 @@ async function gitBaseline(path: string, previous: string | null): Promise<GitBa
       // An unmerged path is listed once per stage, so compare the distinct names.
       const names = new Set(listed.stdout.split('\0').filter((item) => item !== ''));
       if (names.size !== 1 || !names.has(name)) return null;
-      id = NEW_FILE_ID;
     }
     if (previous === id) return { id };
     if (id === NEW_FILE_ID) return { id, text: '' };

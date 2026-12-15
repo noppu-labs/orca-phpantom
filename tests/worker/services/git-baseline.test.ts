@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -84,6 +84,11 @@ const markerScript = async (dir: string, marker: string): Promise<string> => {
   process.env[MARKER_ENV] = marker;
   return script;
 };
+const savedMarker = process.env[MARKER_ENV];
+const restoreMarker = (): void => {
+  if (savedMarker === undefined) delete process.env.PHPANTOM_TEST_MARKER;
+  else process.env[MARKER_ENV] = savedMarker;
+};
 
 test('an untracked file does not run the repository fsmonitor hook', async () => {
   if (windows) return;
@@ -98,6 +103,7 @@ test('an untracked file does not run the repository fsmonitor hook', async () =>
     assert.deepEqual(await gitBaseline(file, null), { id: NEW_FILE_ID, text: '' });
     assert.equal(existsSync(marker), false);
   } finally {
+    restoreMarker();
     await rm(cwd, { force: true, recursive: true });
   }
 });
@@ -121,6 +127,7 @@ test('a partial clone does not lazily fetch, so its uploadpack never runs', asyn
     assert.equal(await gitBaseline(join(clone, 'tracked.php'), null), null);
     assert.equal(existsSync(marker), false);
   } finally {
+    restoreMarker();
     await rm(root, { force: true, recursive: true });
   }
 });
@@ -231,5 +238,48 @@ test('a repository with no commits treats a staged file as new', async () => {
     await writeFile(join(cwd, 'a.php'), 'x');
     runGit(cwd, 'add', '--', 'a.php');
     assert.deepEqual(await gitBaseline(join(cwd, 'a.php'), null), { id: NEW_FILE_ID, text: '' });
+  });
+});
+
+test('an NFD name for an untracked file on macOS is still a new file', async () => {
+  if (process.platform !== 'darwin') return;
+  await withRepo(async (cwd) => {
+    await writeFile(join(cwd, 'caf\u00E9.php'.normalize('NFC')), 'x');
+    const decomposed = 'caf\u00E9.php'.normalize('NFD');
+    assert.deepEqual(await gitBaseline(join(cwd, decomposed), null), {
+      id: NEW_FILE_ID,
+      text: '',
+    });
+  });
+});
+
+test('a symlink committed in HEAD gives null', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, 'target.php', 'x');
+    await symlink('target.php', join(cwd, 'link.php'));
+    runGit(cwd, 'add', '--', 'link.php');
+    runGit(cwd, 'commit', '-qm', 'link');
+    assert.equal(await gitBaseline(join(cwd, 'link.php'), null), null);
+  });
+});
+
+test('a gitlink in HEAD gives null', async () => {
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, 'a.php', 'x');
+    const sha = runGit(cwd, 'rev-parse', 'HEAD').trim();
+    runGit(cwd, 'update-index', '--add', '--cacheinfo', `160000,${sha},sub`);
+    runGit(cwd, 'commit', '-qm', 'gitlink');
+    assert.equal(await gitBaseline(join(cwd, 'sub'), null), null);
+  });
+});
+
+test('file names with a space or a newline read their committed blob', async () => {
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, 'a b.php', 'spaced');
+    assert.equal((await gitBaseline(join(cwd, 'a b.php'), null))?.text, 'spaced');
+    if (windows) return;
+    await commitFile(cwd, 'a\nb.php', 'broken');
+    assert.equal((await gitBaseline(join(cwd, 'a\nb.php'), null))?.text, 'broken');
   });
 });
