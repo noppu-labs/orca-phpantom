@@ -51,6 +51,7 @@ src/
 │   │   └── rpc-error.ts       # RpcError
 │   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
+│   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
 │   └── status.ts              # aggregate and renderStatus for the status bar item

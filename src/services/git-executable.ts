@@ -3,7 +3,7 @@ import { access, constants } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { gitEnv } from './git-baseline.ts';
+import { gitEnv } from './git-run.ts';
 
 const PROBE_TIMEOUT_MS = 3000;
 const POSIX_DIRS_BEFORE_NIX = ['/usr/bin', '/usr/local/bin', '/opt/homebrew/bin', '/opt/local/bin'];
