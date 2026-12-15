@@ -268,7 +268,7 @@ test('a lookup before the blame that Git cannot finish rejects rather than answe
     await commitFile(cwd, ADA, 'a.php', 'one\n');
     for (const pattern of ["*' rev-parse '*", "*' --get-regexp '*"]) {
       const git = await killingGit(cwd, pattern);
-      await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null), pattern);
+      await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null));
     }
   });
 });
