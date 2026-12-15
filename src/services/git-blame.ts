@@ -110,9 +110,12 @@ async function gitBlame(
     // Status 1 is no match. Any other failure leaves the filter drivers unknown, so nothing runs.
     if (config.status !== 0 && config.status !== 1) return null;
     const keys = config.stdout.split('\n').filter((key) => key !== '');
+    const drivers = filterDrivers(keys);
+    // A `-c` override splits at the first `=`, so it cannot name a driver whose name holds one.
+    if (drivers.some((driver) => driver.includes('='))) return null;
     // Blame converts the text it reads from stdin as a worktree file, which runs a repository's clean and process filters.
     // Blanking all three, and `required`, stops a driver from running and from failing the blame.
-    const quiet = filterDrivers(keys).flatMap((driver) => [
+    const quiet = drivers.flatMap((driver) => [
       '-c',
       `filter.${driver}.clean=`,
       '-c',

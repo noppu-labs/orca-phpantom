@@ -185,6 +185,21 @@ test('a clean filter and a process filter do not run, and the blame still answer
   });
 });
 
+test('a filter driver whose name holds an equals sign refuses the blame', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    const marker = join(cwd, 'marker');
+    const script = join(cwd, 'hook.sh');
+    await writeFile(script, `#!/bin/sh\necho ran > "${marker}"\ncat\n`, { mode: 0o755 });
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    await writeFile(join(cwd, '.git', 'info', 'attributes'), '*.php filter=a=b\n');
+    runGit(cwd, ADA, 'config', 'filter.a=b.clean', script);
+    runGit(cwd, ADA, 'config', 'filter.a=b.process', script);
+    assert.equal(await gitBlame(join(cwd, 'a.php'), 'one\n', 1, null), null);
+    assert.equal(existsSync(marker), false);
+  });
+});
+
 test('an untracked file runs blame once', async () => {
   if (windows) return;
   await withRepo(async (cwd) => {
