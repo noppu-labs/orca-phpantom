@@ -50,7 +50,9 @@ src/
 │   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
 │   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
+│   ├── git-blame.ts           # gitBlame: the live text blamed against HEAD, filter drivers and textconv kept from running
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
+│   ├── git-head.ts            # gitName and treeEntry: the name Git stores for a file, and what a tree holds at it
 │   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
@@ -61,6 +63,7 @@ src/
 │   ├── size.ts                # orcaSize: a value measured the way Orca measures it; fitsIn, leadingThatFit
 │   └── uri.ts                 # uriKey, sameUri, isFileUri
 └── constants/                 # no imports; the editor bundle reads them, the build script reads units.ts
+    ├── blame.ts               # NOT_COMMITTED: the sentinel in a gitBlame answer
     ├── characters.ts          # line-ending and surrogate code units
     ├── languages.ts           # PHP_EXTENSIONS, BLADE_SUFFIX, TWIG_SUFFIX: the file names each language claims
     ├── orca-measure.ts        # the bytes Orca counts per number, array and slot

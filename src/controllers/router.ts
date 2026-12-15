@@ -12,6 +12,7 @@ import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { resolveBinary, type Resolution } from '../services/binary/resolve.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
+import { gitBlame } from '../services/git-blame.ts';
 import { findGit, gitCandidates } from '../services/git-executable.ts';
 import { locateFile } from '../services/locate/locate.ts';
 import {
@@ -426,17 +427,42 @@ class Router {
   ): Promise<Output<'phpantom.gitBaseline'>> {
     const doc = this.attached(input.docId, input.session);
     if (!doc) return { detached: true };
+    const git = await this.gitPath();
+    return git === null ? null : gitBaseline(git, doc.path, input.previous);
+  }
+
+  public async gitBlame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
+    // A copy that failed its length check is not the editor's text: detached keeps the rows and asks in full next time.
+    const current = (): Doc | null => {
+      const doc = this.attached(input.docId, input.session);
+      return doc && !doc.needsResync ? doc : null;
+    };
+    if (!current()) return { detached: true };
+    const git = await this.gitPath();
+    // The first lookup runs Git, so the document is checked again after it.
+    const doc = current();
+    if (!doc) return { detached: true };
+    if (git === null) return null;
+    const { mirror, path } = doc;
+    const answer = await gitBlame(git, path, mirror.text, mirror.revision, input.previous);
+    // Orca refuses an answer over its limit, and author names have no bound on length or number.
+    return answer === null || fitsIn(orcaSize(answer), ANSWER_LIMIT) ? answer : null;
+  }
+
+  // Memoised, so the lookup and its one log line are shared by every Git request.
+  private async gitPath(): Promise<string | null> {
     this.git ??= Promise.resolve()
       .then(async () => this.findGit())
       .catch(() => null)
       .then((found) => {
         if (found === null) {
-          this.host.log('Git not found in PATH or the usual folders; the Git gutter stays empty.');
+          this.host.log(
+            'Git not found in PATH or the usual folders; the Git gutter and author rows stay empty.'
+          );
         }
         return found;
       });
-    const git = await this.git;
-    return git === null ? null : gitBaseline(git, doc.path, input.previous);
+    return this.git;
   }
 
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {

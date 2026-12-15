@@ -1,35 +1,16 @@
-import { basename, dirname } from 'node:path';
-
 import type { GitBaseline } from '../protocol.ts';
-import { gitEnv, runGit, type GitResult } from './git-run.ts';
+import { ABSENT, gitName, treeEntry, UNUSABLE, type Git, type TreeEntry } from './git-head.ts';
+import { gitEnv, runGit } from './git-run.ts';
 
 const NEW_FILE_ID = 'new';
 
-const SYMLINK_MODE = '120000';
-const BLOB_TYPE = 'blob';
-const TREE_ENTRY = /^(?<mode>\d+) (?<type>\S+) (?<id>[0-9a-f]+)\t/u;
-
-type Git = (...args: string[]) => Promise<GitResult>;
-
-type Committed = { id: string; kind: 'blob' } | { kind: 'absent' } | { kind: 'unusable' };
-
-const ABSENT: Committed = { kind: 'absent' };
-const UNUSABLE: Committed = { kind: 'unusable' };
-
 // Where HEAD keeps `name`: a blob, absent, or unusable (a folder, a symlink, a gitlink, an unreadable tree).
-async function committedBlob(git: Git, name: string): Promise<Committed> {
+async function committedBlob(git: Git, name: string): Promise<TreeEntry> {
   // Status 1 is an unborn HEAD, which has no tree to read.
   const head = await git('rev-parse', '--verify', '--quiet', 'HEAD');
   if (head.status === 1) return ABSENT;
   if (head.status !== 0) return UNUSABLE;
-  const tree = await git('ls-tree', '-z', 'HEAD', '--', name);
-  if (tree.status !== 0) return UNUSABLE;
-  const entry = tree.stdout.split('\0').find((item) => item !== '');
-  if (entry === undefined) return ABSENT;
-  const match = TREE_ENTRY.exec(entry);
-  const { mode, type, id } = match?.groups ?? {};
-  if (type !== BLOB_TYPE || mode === SYMLINK_MODE || id === undefined) return UNUSABLE;
-  return { id, kind: 'blob' };
+  return treeEntry(git, 'HEAD', name);
 }
 
 // Git runs in the document's folder, so `git` must be an absolute path. A bare name could let that folder supply the executable.
@@ -40,10 +21,7 @@ async function gitBaseline(
   previous: string | null,
   env: NodeJS.ProcessEnv = gitEnv(process.env)
 ): Promise<GitBaseline | null> {
-  // Orca can hand over a decomposed (NFD) name on macOS, while Git stores the composed one.
-  const base = basename(path);
-  const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
-  const cwd = dirname(path);
+  const { cwd, name } = gitName(path);
   const exec: Git = async (...args) => runGit(git, cwd, env, args);
   try {
     const committed = await committedBlob(exec, name);

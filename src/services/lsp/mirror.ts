@@ -1,6 +1,9 @@
 import { CARRIAGE_RETURN, LINE_FEED } from '../../constants/characters.ts';
 import type { LspContentChange, LspPosition } from '../../protocol.ts';
 
+let revisions = 0;
+const nextRevision = (): number => ++revisions;
+
 /**
  * The worker's copy of an open document. Offsets are UTF-16 code units; `\r\n`, `\r` and `\n` each end a line.
  * apply() costs one scan of the text up to the change (no cached line index) plus one string splice, so a change
@@ -9,6 +12,8 @@ import type { LspContentChange, LspPosition } from '../../protocol.ts';
 class DocumentMirror {
   private content: string;
   public version = 0;
+  /** Changes whenever the text may have, and is never the same for two texts in one worker: a new mirror takes a fresh one. */
+  public revision = nextRevision();
 
   public constructor(text: string) {
     this.content = text;
@@ -23,6 +28,7 @@ class DocumentMirror {
   }
 
   public apply(changes: LspContentChange[]): void {
+    this.revision = nextRevision();
     for (const change of changes) {
       if (!('range' in change)) {
         this.content = change.text;
