@@ -2,7 +2,7 @@ import { basename, dirname } from 'node:path';
 
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { GitBlame } from '../protocol.ts';
-import { gitEnv, runGit, type GitResult } from './git-run.ts';
+import { gitEnv, runGit } from './git-run.ts';
 
 const BLAME_TIMEOUT_MS = 10_000;
 const BLAME_MAX_MIB = 16;
@@ -83,7 +83,7 @@ function countLines(text: string): number {
 // Blames the document's live text against HEAD, so an unsaved or uncommitted line comes back as not committed.
 // Git runs in the document's folder, so `git` must be an absolute path. A bare name could let that folder supply the executable.
 // Null means the file has no blame.
-// A blame Git could not finish (a timeout, the output cap, a signal) rejects, so the frame keeps its rows.
+// A Git command it could not finish (a timeout, the output cap, a signal) rejects, so the frame keeps its rows.
 async function gitBlame(
   git: string,
   path: string,
@@ -97,17 +97,19 @@ async function gitBlame(
   const base = basename(path);
   const name = process.platform === 'darwin' ? base.normalize('NFC') : base;
   const cwd = dirname(path);
-  // The lookups before the blame answer null on any failure: without them there is nothing safe to run.
-  const look = async (args: string[]): Promise<GitResult | null> =>
-    runGit(git, cwd, env, args).catch(() => null);
-  const head = await look(['rev-parse', '--verify', '--quiet', 'HEAD']);
+  const head = await runGit(git, cwd, env, ['rev-parse', '--verify', '--quiet', 'HEAD']);
   // Status 1 is an unborn HEAD, which has nothing to blame against.
-  if (head === null || head.status !== 0) return null;
+  if (head.status !== 0) return null;
   const id = `${head.stdout.trim() || UNBORN}:${version}`;
   if (previous === id) return { id };
-  const config = await look(['config', '--name-only', '--get-regexp', CONFIG_KEYS]);
-  // Status 1 is no match. Any other failure leaves the filter drivers unknown, so nothing runs.
-  if (config === null || (config.status !== 0 && config.status !== 1)) return null;
+  const config = await runGit(git, cwd, env, [
+    'config',
+    '--name-only',
+    '--get-regexp',
+    CONFIG_KEYS,
+  ]);
+  // Status 1 is no match. Any other status leaves the filter drivers unknown, so nothing runs.
+  if (config.status !== 0 && config.status !== 1) return null;
   const keys = config.stdout.split('\n').filter((key) => key !== '');
   const drivers = filterDrivers(keys);
   // A `-c` override splits at the first `=`, so it cannot name a driver whose name holds one.

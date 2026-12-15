@@ -262,14 +262,32 @@ test('a retry without the ignore list that Git cannot finish rejects too', async
   });
 });
 
-test('a lookup before the blame that Git cannot finish answers null', async () => {
+test('a lookup before the blame that Git cannot finish rejects rather than answering null', async () => {
   if (windows) return;
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
     for (const pattern of ["*' rev-parse '*", "*' --get-regexp '*"]) {
       const git = await killingGit(cwd, pattern);
-      assert.equal(await blame(git, join(cwd, 'a.php'), 'one\n', 1, null), null, pattern);
+      await assert.rejects(blame(git, join(cwd, 'a.php'), 'one\n', 1, null), pattern);
     }
+  });
+});
+
+test('a config lookup that exits with an error answers null without a blame', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    const log = join(cwd, 'calls.log');
+    // Exits 2, as Git does for an invalid key or an option it does not know.
+    const wrapper = join(cwd, 'git-config-fails.sh');
+    await writeFile(
+      wrapper,
+      `#!/bin/sh\necho "$@" >> "${log}"\ncase "$*" in\n  *' --get-regexp '*) exit 2 ;;\nesac\nexec "${GIT}" "$@"\n`,
+      { mode: 0o755 }
+    );
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null), null);
+    const calls = (await readFile(log, 'utf8')).split('\n').filter((l) => l.includes(' blame '));
+    assert.equal(calls.length, 0);
   });
 });
 
