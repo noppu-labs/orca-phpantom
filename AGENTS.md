@@ -50,7 +50,9 @@ src/
 │   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
 │   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
+│   ├── git-blame.ts           # gitBlame: the live text blamed against HEAD, filter drivers and textconv kept from running
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
+│   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
 │   └── status.ts              # aggregate and renderStatus for the status bar item
@@ -74,11 +76,14 @@ editor/
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
 │   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
 │   ├── editor.worker.ts       # Monaco's editor worker entry
-│   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers
+│   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers, gutter, author rows
+│   ├── author-rows.ts         # authorRows, rowLabel, rowTooltip: one author row per outline symbol from the blame
+│   ├── author-lens.ts         # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
+│   ├── author-lens.css        # the author rows' lens colour and icon
 │   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
 │   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   ├── git-gutter.css         # the margin marks' colours and shapes
-│   ├── frame-host.ts          # Orca's frame API as a BridgeHost
+│   ├── frame-host.ts          # Orca's frame API as a BridgeHost; watchCodeLenses and watchAuthorLens follow the settings
 │   ├── sync.ts                # bindDocument: Monaco <-> Orca document session; flushWhenHidden
 │   ├── model-view.ts          # applies Orca's outside writes to the Monaco model
 │   ├── merge.ts               # mergeText: three-way line merge for an outside write over local edits

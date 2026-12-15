@@ -177,7 +177,9 @@ function installAuthorLens(
     else askSoon();
   }
 
-  // oxlint-disable-next-line eslint/complexity -- each early return is one answer the lens keeps its rows for
+  /** An answer to a request made at `asked` that must not change anything any more. */
+  const outdated = (asked: number): boolean => disposed || !state.on || asked !== epoch;
+
   async function run(poll: boolean): Promise<void> {
     if (disposed || !state.on || page.hidden || refreshing) return;
     if (poll && Date.now() - changedAt < AUTHOR_QUIET_MS) return;
@@ -185,7 +187,7 @@ function installAuthorLens(
     const asked = epoch;
     try {
       const next = await bridge.gitBlame(id);
-      if (disposed || !state.on || asked !== epoch) return;
+      if (outdated(asked)) return;
       if (next === null) {
         clear();
         return;
@@ -200,7 +202,7 @@ function installAuthorLens(
       const outline = await bridge.ask('textDocument/documentSymbol', {}, abort.signal, {
         kind: 'background',
       });
-      if (disposed || !state.on || asked !== epoch) return;
+      if (outdated(asked)) return;
       if (!isSymbolList(outline) || model.getVersionId() !== next.version) return;
       // Kept only once drawn: an id for an answer that was dropped would make the next one "unchanged".
       ({ id } = next);
