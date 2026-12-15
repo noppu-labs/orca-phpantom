@@ -76,5 +76,4 @@ async function gitBaseline(
   }
 }
 
-export { gitEnv } from './git-run.ts';
 export { gitBaseline, NEW_FILE_ID };

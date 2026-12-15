@@ -107,3 +107,12 @@ test('gitEnv drops every inherited GIT_ variable, whatever its case, and keeps t
     PATH: '/usr/bin',
   });
 });
+
+test('gitEnv drops GIT_ variables, refuses every transport and disables lazy fetch', () => {
+  assert.deepEqual(gitEnv({ PATH: '/x', GIT_DIR: '/d', git_index_file: 'i' }), {
+    PATH: '/x',
+    GIT_ALLOW_PROTOCOL: '',
+    GIT_NO_LAZY_FETCH: '1',
+    GIT_TERMINAL_PROMPT: '0',
+  });
+});

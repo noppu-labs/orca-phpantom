@@ -6,12 +6,9 @@ import { join } from 'node:path';
 
 import { assert, test as plainTest } from 'orca/testing';
 
-import {
-  gitBaseline as baseline,
-  gitEnv,
-  NEW_FILE_ID,
-} from '../../../src/services/git-baseline.ts';
+import { gitBaseline as baseline, NEW_FILE_ID } from '../../../src/services/git-baseline.ts';
 import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
+import { gitEnv } from '../../../src/services/git-run.ts';
 
 const GIT = await findGit(gitCandidates(process.env, process.platform, homedir()));
 
@@ -281,15 +278,6 @@ test('GIT_DIR in the worker environment does not redirect the lookup', async () 
     else process.env.GIT_DIR = saved;
     await rm(root, { force: true, recursive: true });
   }
-});
-
-test('gitEnv drops GIT_ variables, refuses every transport and disables lazy fetch', () => {
-  assert.deepEqual(gitEnv({ PATH: '/x', GIT_DIR: '/d', git_index_file: 'i' }), {
-    PATH: '/x',
-    GIT_ALLOW_PROTOCOL: '',
-    GIT_NO_LAZY_FETCH: '1',
-    GIT_TERMINAL_PROMPT: '0',
-  });
 });
 
 const commitFile = async (cwd: string, name: string, text: string): Promise<void> => {
