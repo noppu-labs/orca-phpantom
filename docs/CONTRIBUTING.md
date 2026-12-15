@@ -75,12 +75,12 @@ src/                  # the worker Orca runs (manifest main: src/main.ts)
 │   ├── binary/       # finding, downloading, verifying and extracting phpantom_lsp
 │   ├── locate/       # finding which file on disk an editor holds, and its workspace
 │   ├── lsp/          # the PHPantom child process, JSON-RPC framing, the document mirror
-│   └── outbox.ts, reveals.ts, status.ts
+│   └── git-baseline.ts, git-executable.ts, outbox.ts, reveals.ts, status.ts
 ├── utils/            # json.ts, language.ts, size.ts, uri.ts: pure helpers the editor also imports
 └── constants/
 editor/
 ├── pages/            # blade.html, php.html, twig.html: the manifest's editor entries
-├── src/              # Monaco, the bridge to the worker, the language feature providers
+├── src/              # Monaco, the bridge to the worker, the language feature providers, the Git gutter
 └── dist/             # build output, committed
 scripts/build-editor.ts
 tests/

@@ -1,8 +1,18 @@
 # Upgrading
 
-Every version from 0.2.0 to 0.6.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
+Every version from 0.2.0 to 0.7.0 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
 has the same commands. The settings are the same too, except that 0.4.0 adds `codeLenses`. If you
 are more than one version behind, read each section from yours up.
+
+## From 0.6.x
+
+Nothing to do. Behaviour you may notice:
+
+- **Git change markers** (0.7.0). The margin of a PHP, Blade or Twig file marks the lines that differ
+  from `HEAD`: green for added lines, blue for modified lines and red where lines were deleted. The
+  marks refresh when the editor takes focus, when its tab is shown and every 10 seconds. They need
+  Git, which is optional: the plugin looks for it in `PATH` and in the folders where Git is usually
+  installed. Without it the margin stays empty and the plugin log says so once, and again after a restart.
 
 ## From 0.5.x
 

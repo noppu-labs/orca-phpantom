@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -9,6 +9,7 @@ import { afterEach, assert, test } from 'orca/testing';
 import { Router, type RouterHost } from '../../../src/controllers/router.ts';
 import type { Language, LspRange } from '../../../src/protocol.ts';
 import type { Resolution } from '../../../src/services/binary/resolve.ts';
+import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
 import type { WorkspaceRow } from '../../../src/services/locate/workspaces.ts';
 import { PhpantomServer, type ServerEvents } from '../../../src/services/lsp/server.ts';
 import type { StatusBarUpdate } from '../../../src/services/status.ts';
@@ -58,6 +59,7 @@ async function setup(
     sweepMs?: number;
     now?: () => number;
     resolve?: () => Promise<Resolution>;
+    findGit?: () => Promise<string | null>;
   } = {}
 ) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-router-')));
@@ -114,6 +116,7 @@ async function setup(
     ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs }),
     ...(options.sweepMs === undefined ? {} : { sweepMs: options.sweepMs }),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.findGit === undefined ? {} : { findGit: options.findGit }),
   });
   cleanups.push(
     () => rmSync(dir, { recursive: true, force: true }),
@@ -1744,4 +1747,139 @@ test('with no workspace id, the branch and name together pick the focused copy',
   // A branch without a name is no context: both copies sit in one tier.
   assert.deepEqual(await open('d2', 'feat', null), { reason: 'ambiguous', state: 'single-file' });
   assert.deepEqual(await open('d3', null, null), { reason: 'ambiguous', state: 'single-file' });
+});
+
+test('gitBaseline logs once and answers null when Git is missing', async () => {
+  let probes = 0;
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const ask = () => router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  assert.equal(await ask(), null);
+  assert.equal(await ask(), null);
+  assert.equal(probes, 1);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
+});
+
+test('restartAll forgets the Git lookup, so the next request looks again', async () => {
+  let probes = 0;
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const open = async () =>
+    openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text: '<?php // ok\n' });
+  const first = await open();
+  assert.equal(
+    await router.gitBaseline({ docId: 'd1', session: first.session, previous: null }),
+    null
+  );
+  await router.restartAll();
+  const second = await open();
+  assert.equal(
+    await router.gitBaseline({ docId: 'd1', session: second.session, previous: null }),
+    null
+  );
+  assert.equal(probes, 2);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 2);
+});
+
+test('a rejecting Git lookup answers null and logs once', async () => {
+  const { worker, router, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      throw new Error('lookup failed');
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const ask = () => router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  assert.equal(await ask(), null);
+  assert.equal(await ask(), null);
+  assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
+});
+
+test('gitBaseline answers detached for a stale session or an unknown document', async () => {
+  let probes = 0;
+  const { worker, router } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    findGit: async () => {
+      probes += 1;
+      return null;
+    },
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  assert.deepEqual(await router.gitBaseline({ docId: 'd1', session: 'old', previous: 'a' }), {
+    detached: true,
+  });
+  assert.deepEqual(
+    await router.gitBaseline({ docId: 'nope', session: status.session, previous: null }),
+    { detached: true }
+  );
+  await router.restartAll();
+  assert.deepEqual(
+    await router.gitBaseline({ docId: 'd1', session: status.session, previous: 'a' }),
+    { detached: true }
+  );
+  assert.equal(probes, 0);
+});
+
+test('gitBaseline answers the committed text of an attached document', async () => {
+  const git = await findGit(gitCandidates(process.env, process.platform, homedir()));
+  if (git === null) return;
+  const text = '<?php // committed\n';
+  const { worker, router, docs, dir } = await setup({
+    files: { 'a/A.php': text, 'a/composer.json': '{}' },
+    findGit: async () => git,
+  });
+  const run = (...args: string[]) =>
+    execFileSync(
+      git,
+      [
+        '-c',
+        'user.name=T',
+        '-c',
+        'user.email=t@example.org',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: join(dir, 'a') }
+    );
+  run('init', '-q');
+  run('add', '--', 'A.php');
+  run('commit', '-qm', 'first');
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text,
+  });
+  assert.equal(status.state, 'ready');
+  assert.ok(docs['a/A.php']);
+  const answer = await router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  assert.ok(answer !== null && !('detached' in answer));
+  assert.equal(answer.text, text);
 });

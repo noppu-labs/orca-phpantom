@@ -6,14 +6,14 @@ The file-by-file layout is in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
 
 ## Actors
 
-| Actor            | What it is                                                                                                                      | What it can do to the others                                                                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| User             | The person editing PHP in Orca                                                                                                  | Opens and edits files, sets the three settings, runs the two commands, clicks the status bar item                                                                      |
-| Orca host        | The Orca desktop app                                                                                                            | Installs and starts the plugin, relays requests and events between editor frames and the worker, lists workspaces, opens tabs, saves documents                         |
-| Worker           | `src/main.ts` and what it wires: the router, the binary lookup, the PHPantom servers                                            | Walks local workspaces and reads files, watches each Composer root for changes, downloads PHPantom, starts and stops PHPantom processes, posts events to editor frames |
-| Editor frame     | One isolated frame per tab, loading `editor/pages/php.html`, `blade.html` or `twig.html` and the Monaco bundle in `editor/dist` | Edits the tab's document through Orca's document session, sends `phpantom.*` requests to the worker                                                                    |
-| PHPantom process | `phpantom_lsp --stdio`, one per Composer root, run with the user's rights                                                       | Reads the project, runs PHPStan, PHPCS, PHPMD or Mago when it finds them, answers LSP requests                                                                         |
-| GitHub releases  | `github.com/PHPantom-dev/phpantom_lsp/releases`, used only when no PHPantom is installed and `allowDownload` is on              | Supplies the PHPantom archive                                                                                                                                          |
+| Actor            | What it is                                                                                                                      | What it can do to the others                                                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User             | The person editing PHP in Orca                                                                                                  | Opens and edits files, sets the three settings, runs the two commands, clicks the status bar item                                                                                               |
+| Orca host        | The Orca desktop app                                                                                                            | Installs and starts the plugin, relays requests and events between editor frames and the worker, lists workspaces, opens tabs, saves documents                                                  |
+| Worker           | `src/main.ts` and what it wires: the router, the binary lookup, the PHPantom servers                                            | Walks local workspaces and reads files, watches each Composer root for changes, downloads PHPantom, starts and stops PHPantom processes, runs Git for the gutter, posts events to editor frames |
+| Editor frame     | One isolated frame per tab, loading `editor/pages/php.html`, `blade.html` or `twig.html` and the Monaco bundle in `editor/dist` | Edits the tab's document through Orca's document session, sends `phpantom.*` requests to the worker                                                                                             |
+| PHPantom process | `phpantom_lsp --stdio`, one per Composer root, run with the user's rights                                                       | Reads the project, runs PHPStan, PHPCS, PHPMD or Mago when it finds them, answers LSP requests                                                                                                  |
+| GitHub releases  | `github.com/PHPantom-dev/phpantom_lsp/releases`, used only when no PHPantom is installed and `allowDownload` is on              | Supplies the PHPantom archive                                                                                                                                                                   |
 
 ## Actions
 
@@ -59,7 +59,7 @@ On macOS and Windows one native recursive watch covers the root. Elsewhere each 
 
 ### Restart
 
-`PHPantom: Restart language servers` stops every PHPantom, forgets the binary, and posts `restarting` to each open tab, which then attaches again. When a PHPantom exits on its own, its tabs get an `error` status and attach again later. A root is started again after a crash at most 3 times in 5 minutes. After that, opening a file there answers an error until the oldest of those restarts is 5 minutes old or the command runs.
+`PHPantom: Restart language servers` stops every PHPantom, forgets the binary and the Git lookup, and posts `restarting` to each open tab, which then attaches again. When a PHPantom exits on its own, its tabs get an `error` status and attach again later. A root is started again after a crash at most 3 times in 5 minutes. After that, opening a file there answers an error until the oldest of those restarts is 5 minutes old or the command runs.
 
 ### Binary lookup and download
 
@@ -84,17 +84,18 @@ The manifest's `icon`, `cover` and `screenshots` name the images in `images/` th
 
 ### Panel requests and events
 
-Declared in `src/protocol.ts`. Every request but `open` and `close` carries the worker's `session`. For a stale session or a document the worker no longer holds, `change`, `request` and `ping` answer `detached`, `navigate` answers `failed`, and `peek` returns no files.
+Declared in `src/protocol.ts`. Every request but `open` and `close` carries the worker's `session`. For a stale session or a document the worker no longer holds, `change`, `request`, `ping` and `gitBaseline` answer `detached`, `navigate` answers `failed` and `peek` returns no files.
 
-| Request             | Input                                     | Output                                                                  |
-| ------------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
-| `phpantom.open`     | Document id, language, workspace, a chunk | `ready`, `pending`, `single-file`, `remote` or `error`                  |
-| `phpantom.change`   | Document id, version, LSP changes, length | `ok`, `detached` or `resync`                                            |
-| `phpantom.request`  | Document id, LSP method and params        | The result (with `truncated` when a list is cut), `detached` or `error` |
-| `phpantom.close`    | Document id                               | `ok`                                                                    |
-| `phpantom.navigate` | Document id, a URI and a range            | `opened`, or not with `outside-workspace`, `not-a-file` or `failed`     |
-| `phpantom.peek`     | Document id, URIs                         | The files read, and how many were left out                              |
-| `phpantom.ping`     | Document id                               | `ok` or `detached`                                                      |
+| Request                | Input                                     | Output                                                                                                                    |
+| ---------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `phpantom.open`        | Document id, language, workspace, a chunk | `ready`, `pending`, `single-file`, `remote` or `error`                                                                    |
+| `phpantom.change`      | Document id, version, LSP changes, length | `ok`, `detached` or `resync`                                                                                              |
+| `phpantom.request`     | Document id, LSP method and params        | The result (with `truncated` when a list is cut), `detached` or `error`                                                   |
+| `phpantom.close`       | Document id                               | `ok`                                                                                                                      |
+| `phpantom.navigate`    | Document id, a URI and a range            | `opened`, or not with `outside-workspace`, `not-a-file` or `failed`                                                       |
+| `phpantom.peek`        | Document id, URIs                         | The files read, and how many were left out                                                                                |
+| `phpantom.ping`        | Document id                               | `ok` or `detached`                                                                                                        |
+| `phpantom.gitBaseline` | Document id, the previous blob id         | The HEAD blob id and text, the id alone when unchanged, `new` with empty text for a file not in HEAD, null, or `detached` |
 
 The language in `phpantom.open` is `php`, `blade` or `twig`, the one the tab's page sets, and is sent to PHPantom as the document's `languageId`. PHPantom tells a Twig template by its file name, not by that id.
 
@@ -127,10 +128,28 @@ With `allowDownload` on and no usable binary, the worker fetches `https://github
 - The cache folder: `~/Library/Caches/noppu-labs.phpantom` on macOS, `$XDG_CACHE_HOME/noppu-labs.phpantom` (or `~/.cache/noppu-labs.phpantom`) on Linux, `%LOCALAPPDATA%\noppu-labs.phpantom\cache` on Windows. It holds `1.1.0/<platform>-<arch>/` with the binary and its `verified` marker.
 - After a download only: `~/.config/phpantom_lsp/.phpantom.toml` (under `$XDG_CONFIG_HOME` if set, `%APPDATA%\phpantom_lsp\.phpantom.toml` on Windows), created only when no file is there.
 
-The worker writes nothing in workspaces. It watches each Composer root it runs PHPantom for. There it lists folders the file locator walks and checks whether a path exists and is a folder, but reads no file's contents. Edits reach disk through Orca's document session when the user saves.
+The worker writes nothing in workspaces. It watches each Composer root it runs PHPantom for. There it lists folders the file locator walks and checks whether a path exists and is a folder, but reads no file's contents itself; the one thing it reads for a document is the blob Git returns for the Git gutter. Edits reach disk through Orca's document session when the user saves.
 
 ### Logs
 
 The worker writes to Orca's plugin log: which binary it uses, server starts and stops, released documents, PHPantom's error and warning log messages, messages from PHPantom it could not use, and its stderr tail when it exits.
 
-The editor requests `phpantom.gitBaseline` for its attached document on focus and every ten seconds while visible. The worker resolves the document path from the session and returns the HEAD blob, an empty baseline for a new file, or null. An unchanged blob ID skips the content transfer. Monaco compares that baseline with the live model in its editor worker and draws line decorations.
+When Git is not found, the worker logs `Git not found in PATH or the usual folders; the Git gutter stays empty.` once per lookup, and the gutter stays empty.
+
+### Git gutter
+
+The frame marks the lines that differ from `HEAD` in the margin: green for added, blue for modified, red for deleted. It asks `phpantom.gitBaseline` for the attached document and compares the baseline with the live model in Monaco's editor worker.
+
+The frame asks when the editor takes focus, when the tab becomes visible and every 10 seconds while it is visible. After three answers of null in a row it asks about once a minute, until an answer is not null. An answer of `detached` is not counted: the frame keeps its marks and baseline id, as it does when Orca holds a request back. Each request counts against the tab's share of Orca's frame calls that passive requests use (`takePassive` in `editor/src/pacer.ts`), and a request Orca holds back is retried on the next visible tick. The previous blob id travels with each request, so an unchanged file costs one short answer.
+
+The worker finds Git on the first request and keeps the answer until the servers are restarted, so a restart looks again and, when Git is still missing, logs the line again. It looks in the absolute folders of `PATH` (a relative entry is dropped, because Git runs in the document's folder and that folder could otherwise supply the executable; on Windows only a drive path such as `C:\tools` or a UNC path counts, since a root-relative `\tools` would resolve against the drive of whichever folder Git runs in), then in folders where Git is usually installed: `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`, `/opt/local/bin`, `~/.nix-profile/bin` and Nix's system folders on macOS and Linux; the Git for Windows and Scoop folders on Windows. A candidate counts when it is executable and answers `git --version` within 3 seconds. Each candidate is probed once per lookup, not on every request. On a Mac without the Command Line Tools, `/usr/bin/git` is the `xcode-select` stub, and probing it may show Apple's install dialog once each time the worker starts or the servers are restarted. That has not been tried.
+
+Git runs in the document's folder with no shell, and repository config must not run code. Each command that reads the repository carries `-c core.fsmonitor=` (an empty value, because Git 2.35 and older read `false` as a hook path), `-c protocol.allow=never`, `-c safe.bareRepository=explicit`, `--no-optional-locks` and `--literal-pathspecs`. The environment drops every `GIT_*` variable the shell exported, so a `GIT_DIR` or `GIT_INDEX_FILE` cannot redirect the lookup, and sets `GIT_ALLOW_PROTOCOL=` (empty), `GIT_NO_LAZY_FETCH=1` and `GIT_TERMINAL_PROMPT=0`.
+
+A promisor repository's config can name a program for a lazy fetch to run, as `remote.<name>.uploadpack`. Git honours `GIT_NO_LAZY_FETCH` from 2.45.0, and older Git ignores it. `protocol.allow=never` is only a default: a repository's `protocol.file.allow=always` (or the same for `ssh` or `ext`) overrides it. An empty `GIT_ALLOW_PROTOCOL`, which Git honours from 2.6.1, overrides every `protocol.*.allow` and refuses every transport, so the remote's `upload-pack` never starts. A plain `git clone` can carry such config: a tracked folder holding `HEAD`, `refs/heads/<branch>`, `objects/` and a `config` survives the clone, and Git discovers it as a bare repository for the files inside it. `safe.bareRepository=explicit`, which Git honours from 2.38, refuses a bare repository found that way; older Git ignores the key. On Git from 2.38 to 2.44 these two are what stop the lazy fetch; before 2.38 only the empty `GIT_ALLOW_PROTOCOL` does. Both were checked on Git 2.54 with `GIT_NO_LAZY_FETCH` unset, not on older Git. The `--version` probe carries none of these flags: it runs in the temporary folder, not in a repository, with the same environment. Windows hides the console window. Each command stops after 3 seconds or 512 KiB of output.
+
+The worker reads the file's name in `HEAD` with `git ls-tree`, then the blob with `git cat-file`. A file that is not in `HEAD` but is tracked or not ignored gets the id `new` and an empty baseline, so every line shows as added.
+
+The gutter shows nothing for a file outside a Git repository, an ignored file, a binary file, a file over 512 KiB, a name that is a folder, a symlink or a submodule in `HEAD`, a name Git cannot read, a file in a bare repository Git found by discovery (on Git 2.38 and newer), and a case-only rename on a case-insensitive file system.
+
+The marks follow PHPantom's attach. They appear when the tab is `ready`, are dropped when its status is anything else (including `error`), and stay across a restart, which fires `ready` again for the same file. The frame then keeps the installed gutter and its baseline text instead of installing it again and fetching the text anew, and asks at once, sending the previous blob id, so an unchanged file costs one short answer. A request made between the restart and the new `ready`, such as the one when the editor takes focus as the command palette closes, is answered `detached` and changes nothing. A document the locator matched only by shared lines (the approximate match above) still gets a baseline. The usual cause is the right file with unsaved edits, and the lines that differ are then the edits.

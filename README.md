@@ -38,7 +38,16 @@ Upgrading from an earlier version? See [docs/UPGRADE.md](docs/UPGRADE.md).
 - Orca 1.4.259 or newer, desktop app. The plugin does not run in the web client.
 - Local workspaces. Files in SSH or other remote workspaces open with highlighting only.
 - PHPantom 1.1.0 or newer. You don't have to install it yourself (see below).
+- Git, optional, only for the change markers (see below).
 - `php` on the `PATH` Orca starts with. Without it, PHPStan, PHPCS, PHPMD, Pint, PHP CS Fixer and phpcbf don't run, and nothing says why.
+
+## Git change markers
+
+The margin marks the lines that differ from `HEAD`: green for added lines, blue for modified lines and
+red where lines were deleted. The marks refresh when the editor takes focus, when its tab is shown
+and every 10 seconds. A file that is not in `HEAD` yet shows every line as added. Files outside a Git
+repository, ignored files, binary files and files over 512 KiB get no marks. Git is found in `PATH`
+and in the usual install folders; without it the margin stays empty and the plugin log says so once, and again after a restart.
 
 ## Frameworks
 
@@ -240,6 +249,8 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
 
 ## Known gaps
 
+- The Git change markers need PHPantom attached to the file, so they are hidden while PHPantom is in
+  `error`. A file renamed only in letter case on a case-insensitive file system gets no markers.
 - Symfony's YAML and XML files, Drupal's `.yml` files and `.env` open in Orca's editor without
   PHPantom's completion and navigation. Go to definition still opens them, such as a Drupal
   `.services.yml` file from PHP or `config/routes.yaml` from Twig.
@@ -304,7 +315,7 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
 - PHPantom lets go of a file about three minutes after you close its tab or switch away from it.
 
 The test runs behind this README, with checklists for what needs a person at the keyboard, are in
-[docs/smoke/v1-smoke.md](docs/smoke/v1-smoke.md) and [docs/smoke/frameworks-smoke.md](docs/smoke/frameworks-smoke.md).
+[docs/smoke/v1-smoke.md](docs/smoke/v1-smoke.md), [docs/smoke/frameworks-smoke.md](docs/smoke/frameworks-smoke.md) and [docs/smoke/git-gutter-smoke.md](docs/smoke/git-gutter-smoke.md).
 
 ## Contributing
 
