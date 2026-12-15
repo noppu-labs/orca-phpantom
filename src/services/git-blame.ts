@@ -18,7 +18,7 @@ const AUTHOR_PREFIX = 'author ';
 const AUTHOR_TIME_PREFIX = 'author-time ';
 const IGNORE_REVS_KEY = 'blame.ignorerevsfile';
 const CONFIG_KEYS = String.raw`^(filter\..*|blame\.ignorerevsfile)$`;
-const DRIVER_KEY = /^filter\.(?<driver>.+)\.(?:clean|smudge|process|required)$/iu;
+const DRIVER_KEY = /^filter\.(?<driver>.*)\.(?:clean|smudge|process|required)$/iu;
 const LINE_BREAK = /\r\n|\r|\n/u;
 
 interface ParsedBlame {
@@ -64,7 +64,7 @@ function parseBlame(porcelain: string, lineCount: number): ParsedBlame {
   return { authors, lines, times };
 }
 
-// A driver name may contain dots, so it is everything between `filter.` and the last dot.
+// A driver name may be empty or contain dots, so it is everything between `filter.` and the last dot.
 function filterDrivers(keys: string[]): string[] {
   const drivers = new Set<string>();
   for (const key of keys) {

@@ -185,6 +185,22 @@ test('a clean filter and a process filter do not run, and the blame still answer
   });
 });
 
+test('a filter driver with an empty name does not run, and the blame still answers', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    const marker = join(cwd, 'marker');
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    await writeFile(join(cwd, '.gitattributes'), '*.php filter=\n');
+    runGit(cwd, ADA, 'config', 'filter..clean', `touch "${marker}"; cat`);
+    runGit(cwd, ADA, 'config', 'filter..process', `touch "${marker}"; cat`);
+    runGit(cwd, ADA, 'config', 'filter..required', 'true');
+    const answer = await gitBlame(join(cwd, 'a.php'), 'one\n', 1, null);
+    assert.ok(answer && 'lines' in answer);
+    assert.deepEqual(answer.lines, [0]);
+    assert.equal(existsSync(marker), false);
+  });
+});
+
 test('a filter driver whose name holds an equals sign refuses the blame', async () => {
   if (windows) return;
   await withRepo(async (cwd) => {
