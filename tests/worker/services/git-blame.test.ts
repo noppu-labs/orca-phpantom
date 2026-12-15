@@ -194,54 +194,67 @@ test('textconv is off', async () => {
   });
 });
 
-test('a clean filter and a process filter do not run, and the blame still answers', async () => {
+interface FilterDriverCase {
+  driver: string;
+  attributes: string;
+  line: string;
+  config: (hook: { script: string; marker: string }) => Record<string, string>;
+  lines: number[] | null;
+}
+
+// The attributes name the driver only after a.php is committed, so only the blame could run the driver and leave the marker.
+const blameWithFilterDriver = async (setup: FilterDriverCase): Promise<void> => {
   if (windows) return;
   await withRepo(async (cwd) => {
     const marker = join(cwd, 'marker');
     const script = join(cwd, 'hook.sh');
     await writeFile(script, `#!/bin/sh\necho ran > "${marker}"\ncat\n`, { mode: 0o755 });
     await commitFile(cwd, ADA, 'a.php', 'one\n');
-    await writeFile(join(cwd, '.git', 'info', 'attributes'), '*.php filter=x.y\n');
-    runGit(cwd, ADA, 'config', 'filter.x.y.clean', script);
-    runGit(cwd, ADA, 'config', 'filter.x.y.process', script);
-    runGit(cwd, ADA, 'config', 'filter.x.y.required', 'true');
+    await writeFile(join(cwd, setup.attributes), setup.line);
+    for (const [key, value] of Object.entries(setup.config({ marker, script }))) {
+      runGit(cwd, ADA, 'config', `filter.${setup.driver}.${key}`, value);
+    }
     const answer = await gitBlame(join(cwd, 'a.php'), 'one\n', 1, null);
-    assert.ok(answer && 'lines' in answer);
-    assert.deepEqual(answer.lines, [0]);
+    if (setup.lines === null) {
+      assert.equal(answer, null);
+    } else {
+      assert.ok(answer && 'lines' in answer);
+      assert.deepEqual(answer.lines, setup.lines);
+    }
     assert.equal(existsSync(marker), false);
   });
-});
+};
 
-test('a filter driver with an empty name does not run, and the blame still answers', async () => {
-  if (windows) return;
-  await withRepo(async (cwd) => {
-    const marker = join(cwd, 'marker');
-    await commitFile(cwd, ADA, 'a.php', 'one\n');
-    await writeFile(join(cwd, '.gitattributes'), '*.php filter=\n');
-    runGit(cwd, ADA, 'config', 'filter..clean', `touch "${marker}"; cat`);
-    runGit(cwd, ADA, 'config', 'filter..process', `touch "${marker}"; cat`);
-    runGit(cwd, ADA, 'config', 'filter..required', 'true');
-    const answer = await gitBlame(join(cwd, 'a.php'), 'one\n', 1, null);
-    assert.ok(answer && 'lines' in answer);
-    assert.deepEqual(answer.lines, [0]);
-    assert.equal(existsSync(marker), false);
-  });
-});
+test('a clean filter and a process filter do not run, and the blame still answers', () =>
+  blameWithFilterDriver({
+    driver: 'x.y',
+    attributes: '.git/info/attributes',
+    line: '*.php filter=x.y\n',
+    config: ({ script }) => ({ clean: script, process: script, required: 'true' }),
+    lines: [0],
+  }));
 
-test('a filter driver whose name holds an equals sign refuses the blame', async () => {
-  if (windows) return;
-  await withRepo(async (cwd) => {
-    const marker = join(cwd, 'marker');
-    const script = join(cwd, 'hook.sh');
-    await writeFile(script, `#!/bin/sh\necho ran > "${marker}"\ncat\n`, { mode: 0o755 });
-    await commitFile(cwd, ADA, 'a.php', 'one\n');
-    await writeFile(join(cwd, '.git', 'info', 'attributes'), '*.php filter=a=b\n');
-    runGit(cwd, ADA, 'config', 'filter.a=b.clean', script);
-    runGit(cwd, ADA, 'config', 'filter.a=b.process', script);
-    assert.equal(await gitBlame(join(cwd, 'a.php'), 'one\n', 1, null), null);
-    assert.equal(existsSync(marker), false);
-  });
-});
+test('a filter driver with an empty name does not run, and the blame still answers', () =>
+  blameWithFilterDriver({
+    driver: '',
+    attributes: '.gitattributes',
+    line: '*.php filter=\n',
+    config: ({ marker }) => ({
+      clean: `touch "${marker}"; cat`,
+      process: `touch "${marker}"; cat`,
+      required: 'true',
+    }),
+    lines: [0],
+  }));
+
+test('a filter driver whose name holds an equals sign refuses the blame', () =>
+  blameWithFilterDriver({
+    driver: 'a=b',
+    attributes: '.git/info/attributes',
+    line: '*.php filter=a=b\n',
+    config: ({ script }) => ({ clean: script, process: script }),
+    lines: null,
+  }));
 
 test('an untracked file runs blame once', async () => {
   if (windows) return;
