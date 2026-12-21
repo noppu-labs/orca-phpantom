@@ -371,6 +371,7 @@ test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame 
   if (windows) return;
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const head = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
     await mkdir(join(cwd, 'dir'));
     await writeFile(join(cwd, 'bad-hash'), 'not-a-hash\n');
     await writeFile(join(cwd, 'locked'), 'x\n');
@@ -385,6 +386,8 @@ test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame 
       assert.equal(calls.length, 2, value);
       assert.ok(!calls[0]?.includes(IGNORE_RETRY), value);
       assert.ok(calls[1]?.includes(IGNORE_RETRY), value);
+      // The retry blames the same named HEAD as the first run (Git 2.41 or newer, which the test machine runs).
+      assert.ok(calls[1]?.includes(` - ${head} -- `), calls[1]);
       await rm(join(cwd, 'blame-calls.log'));
     }
   });
