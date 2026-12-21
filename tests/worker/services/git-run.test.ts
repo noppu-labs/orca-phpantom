@@ -32,6 +32,7 @@ test('runGit passes the hardening flags before the arguments', async () => {
     assert.deepEqual(result, {
       status: 0,
       stdout: `${[...GIT_ARGS, 'blame', '--', 'a.php'].join('\n')}\n`,
+      stderr: '',
     });
   });
 });
@@ -40,7 +41,7 @@ test('runGit writes its input to stdin and closes it', async () => {
   if (windows) return;
   await withScript('cat', async (git, cwd) => {
     const result = await runGit(git, cwd, ENV, [], { input: 'one\ntwo\n' });
-    assert.deepEqual(result, { status: 0, stdout: 'one\ntwo\n' });
+    assert.deepEqual(result, { status: 0, stdout: 'one\ntwo\n', stderr: '' });
   });
 });
 
@@ -48,14 +49,36 @@ test('runGit resolves when Git exits without reading an input larger than a pipe
   if (windows) return;
   await withScript('exit 0', async (git, cwd) => {
     const input = 'x'.repeat(4 * 1024 * 1024);
-    assert.deepEqual(await runGit(git, cwd, ENV, [], { input }), { status: 0, stdout: '' });
+    assert.deepEqual(await runGit(git, cwd, ENV, [], { input }), {
+      status: 0,
+      stdout: '',
+      stderr: '',
+    });
   });
 });
 
 test('runGit resolves a non-zero exit with its status and output', async () => {
   if (windows) return;
   await withScript('echo out; exit 3', async (git, cwd) => {
-    assert.deepEqual(await runGit(git, cwd, ENV, []), { status: 3, stdout: 'out\n' });
+    assert.deepEqual(await runGit(git, cwd, ENV, []), { status: 3, stdout: 'out\n', stderr: '' });
+  });
+});
+
+test('runGit returns what Git wrote to stderr, on success and on a non-zero exit', async () => {
+  if (windows) return;
+  await withScript('echo warning >&2', async (git, cwd) => {
+    assert.deepEqual(await runGit(git, cwd, ENV, []), {
+      status: 0,
+      stdout: '',
+      stderr: 'warning\n',
+    });
+  });
+  await withScript('echo fatal: no >&2; exit 128', async (git, cwd) => {
+    assert.deepEqual(await runGit(git, cwd, ENV, []), {
+      status: 128,
+      stdout: '',
+      stderr: 'fatal: no\n',
+    });
   });
 });
 

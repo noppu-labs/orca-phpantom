@@ -11,7 +11,7 @@ const lsTree = (stdout: string, status = 0) => {
   const calls: string[][] = [];
   const git: Git = async (...args) => {
     calls.push(args);
-    return { status, stdout };
+    return { status, stderr: '', stdout };
   };
   return { calls, git };
 };

@@ -17,6 +17,9 @@ const AUTHOR_PREFIX = 'author ';
 const AUTHOR_TIME_PREFIX = 'author-time ';
 const IGNORE_REVS_KEY = 'blame.ignorerevsfile';
 const CONFIG_KEYS = String.raw`^(filter\..*|blame\.ignorerevsfile)$`;
+// What Git dies with when the list in blame.ignoreRevsFile cannot be opened (missing, unreadable, a folder) or holds a line that is no object name.
+// The messages are English, so the blame runs with LC_ALL=C. A message not recognised means no retry, and the blame answers null.
+const IGNORE_REVS_FAILURE = /^fatal: (?:could not open object name list|invalid object name): /mu;
 const DRIVER_KEY = /^filter\.(?<driver>.*)\.(?:clean|smudge|process|required)$/iu;
 
 type ParsedBlame = Pick<GitBlame, 'authors' | 'lines' | 'times'>;
@@ -126,14 +129,20 @@ async function gitBlame(
     '-c',
     `filter.${driver}.required=false`,
   ]);
-  const args = [...quiet, 'blame', '--porcelain', '--no-textconv', '--contents', '-', '--', name];
+  const blameArgs = ['blame', '--porcelain', '--no-textconv', '--contents', '-', '--', name];
   const options = { input: text, maxBytes: BLAME_MAX_BYTES, timeoutMs: BLAME_TIMEOUT_MS };
-  let blamed = await runGit(git, cwd, env, args, options);
-  if (blamed.status !== 0 && keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY)) {
-    // A blame.ignoreRevsFile that this repository lacks makes Git exit non-zero.
+  // The messages that tell a bad ignore list apart are English.
+  const english = { ...env, LC_ALL: 'C' };
+  let blamed = await runGit(git, cwd, english, [...quiet, ...blameArgs], options);
+  if (
+    blamed.status !== 0 &&
+    keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY) &&
+    IGNORE_REVS_FAILURE.test(blamed.stderr)
+  ) {
+    // A blame.ignoreRevsFile that this repository lacks, cannot read or cannot parse makes Git exit non-zero.
     // Blanking the key does not clear it, but the option does, so retry once without any ignore list.
-    const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...args.slice(quiet.length + 1)];
-    blamed = await runGit(git, cwd, env, plain, options);
+    const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...blameArgs.slice(1)];
+    blamed = await runGit(git, cwd, english, plain, options);
   }
   if (blamed.status !== 0) return null;
   const { authors, lines, times } = parseBlame(blamed.stdout, lineCount);

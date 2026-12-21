@@ -37,6 +37,7 @@ function noop(): void {
 interface GitResult {
   status: number;
   stdout: string;
+  stderr: string;
 }
 
 interface GitRunOptions {
@@ -67,11 +68,11 @@ async function runGit(
         timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         windowsHide: true,
       },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         if (!error) {
-          resolve({ status: 0, stdout });
+          resolve({ status: 0, stderr, stdout });
         } else if (typeof error.code === 'number' && error.killed !== true && !error.signal) {
-          resolve({ status: error.code, stdout });
+          resolve({ status: error.code, stderr, stdout });
         } else {
           reject(new Error(error.message));
         }

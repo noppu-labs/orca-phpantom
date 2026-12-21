@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { devNull, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -328,6 +328,118 @@ test('a config lookup that exits with an error answers null without a blame', as
     assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
     const calls = (await readFile(log, 'utf8')).split('\n').filter((l) => l.includes(' blame '));
     assert.equal(calls.length, 0);
+  });
+});
+
+// A Git that runs the real one, except that it records every `blame` call (its arguments and LC_ALL, one call per line) in `log`.
+// `version` answers `--version`; `beforeBlame` runs as a shell command just before the first blame, as a commit would.
+const spyingGit = async (
+  cwd: string,
+  options: { beforeBlame?: string; version?: string } = {}
+): Promise<{ git: string; calls: () => Promise<string[]> }> => {
+  const log = join(cwd, 'blame-calls.log');
+  const marker = join(cwd, 'blame-hook-ran');
+  // Each Git has its own path, since the version is kept per path.
+  const wrapper = join(cwd, `git-spy-${options.version ?? 'real'}.sh`);
+  const version =
+    options.version === undefined
+      ? ''
+      : `case "$*" in *' --version'*) echo "git version ${options.version}"; exit 0 ;; esac\n`;
+  const hook =
+    options.beforeBlame === undefined
+      ? ''
+      : `[ -e "${marker}" ] || { : > "${marker}"; ${options.beforeBlame}; }\n`;
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\n${version}case "$*" in\n  *' blame '*)\n    echo "LC_ALL=$LC_ALL $*" >> "${log}"\n    ${hook}  ;;\nesac\nexec "${GIT}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  return {
+    calls: async () =>
+      existsSync(log)
+        ? (await readFile(log, 'utf8')).split('\n').filter((line) => line !== '')
+        : [],
+    git: wrapper,
+  };
+};
+
+const IGNORE_RETRY = '--no-ignore-revs-file';
+const NOT_READABLE = process.getuid?.() === 0;
+
+test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame answers', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    await mkdir(join(cwd, 'dir'));
+    await writeFile(join(cwd, 'bad-hash'), 'not-a-hash\n');
+    await writeFile(join(cwd, 'locked'), 'x\n');
+    await chmod(join(cwd, 'locked'), 0o000);
+    const values = ['missing', 'dir', 'bad-hash', ...(NOT_READABLE ? [] : ['locked'])];
+    for (const value of values) {
+      runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', value);
+      const spy = await spyingGit(cwd);
+      const answer = await blame(spy.git, join(cwd, 'a.php'), 'one\n', 1, null, ENV);
+      assert.ok(answer && 'lines' in answer, value);
+      const calls = await spy.calls();
+      assert.equal(calls.length, 2, value);
+      assert.ok(!calls[0]?.includes(IGNORE_RETRY), value);
+      assert.ok(calls[1]?.includes(IGNORE_RETRY), value);
+      await rm(join(cwd, 'blame-calls.log'));
+    }
+  });
+});
+
+test('a blame that fails for another reason is not retried', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'missing');
+    const log = join(cwd, 'calls.log');
+    const wrapper = join(cwd, 'git-fails.sh');
+    await writeFile(
+      wrapper,
+      `#!/bin/sh\ncase "$*" in\n  *' blame '*) echo blame >> "${log}"; echo 'fatal: cannot read the object' >&2; exit 128 ;;\nesac\nexec "${GIT}" "$@"\n`,
+      { mode: 0o755 }
+    );
+    assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
+    assert.equal((await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length, 1);
+  });
+});
+
+test('a failing blame with no ignoreRevsFile is not retried either', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const log = join(cwd, 'calls.log');
+    const wrapper = join(cwd, 'git-fails.sh');
+    await writeFile(
+      wrapper,
+      `#!/bin/sh\ncase "$*" in\n  *' blame '*) echo blame >> "${log}"; echo 'fatal: could not open object name list: x' >&2; exit 128 ;;\nesac\nexec "${GIT}" "$@"\n`,
+      { mode: 0o755 }
+    );
+    assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
+    assert.equal((await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length, 1);
+  });
+});
+
+test('the blame reads Git messages in the C locale, so the ignore-list retry can recognise them', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const spy = await spyingGit(cwd);
+    await blame(spy.git, join(cwd, 'a.php'), 'one\n', 1, null, { ...ENV, LC_ALL: 'de_DE.UTF-8' });
+    assert.ok((await spy.calls())[0]?.startsWith('LC_ALL=C '));
+  });
+});
+
+test('a document in a folder reads a relative ignoreRevsFile the way Git does', async () => {
+  await withRepo(async (cwd) => {
+    await mkdir(join(cwd, 'sub'));
+    await commitFile(cwd, ADA, 'sub/b.php', 'one\n');
+    runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'missing');
+    const answer = await gitBlame(join(cwd, 'sub', 'b.php'), 'one\n', 1, null);
+    assert.ok(answer && 'lines' in answer);
+    assert.deepEqual(answer.lines, [0]);
   });
 });
 
