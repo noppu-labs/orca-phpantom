@@ -12,7 +12,7 @@ import { BlameRefusedError } from './blame-refused.ts';
 import type { LspBridge } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
 import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from './git-gutter.ts';
-import { isSymbolList, type LspSymbol } from './lsp-convert.ts';
+import { outlineSymbols, type LspSymbol } from './lsp-convert.ts';
 import type { monaco } from './monaco.ts';
 
 const AUTHOR_REFRESH_MS = 10_000;
@@ -379,8 +379,9 @@ function installAuthorLens(
       return null;
     }
     if (outdated(asked)) return null;
-    if (!isSymbolList(outline) || model.getVersionId() !== blame.version) return null;
-    return { blame, symbols: outline };
+    const symbols = outlineSymbols(outline);
+    if (!symbols || model.getVersionId() !== blame.version) return null;
+    return { blame, symbols };
   }
 
   async function run(poll: boolean): Promise<void> {

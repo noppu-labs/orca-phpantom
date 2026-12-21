@@ -707,6 +707,16 @@ test('rows follow their lines when the model changes', async () => {
   current.installed.dispose();
 });
 
+test('a malformed symbol in the outline is left out and the other rows are drawn', async () => {
+  enable();
+  const current = lens((_call, it) => it.blame(), {
+    outline: () => [null, { name: 'broken', kind: 5 }, ...OUTLINE],
+  });
+  await settle();
+  assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
+  current.installed.dispose();
+});
+
 test('an empty outline keeps the token, and the next poll asks PHPantom alone', async () => {
   enable();
   let outline: unknown[] = [];

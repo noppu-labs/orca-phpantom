@@ -16,8 +16,8 @@ import {
   isInlayHintList,
   isSemanticTokensLegend,
   isSignatureHelp,
-  isSymbolList,
   markdownValue,
+  outlineSymbols,
   toCompletionLabel,
   toDocumentSymbols,
   toInlayHint,
@@ -296,7 +296,8 @@ function registerReadingProviders(
         async provideDocumentSymbols(textModel, token) {
           if (!ours(textModel)) return null;
           const result = await ask('textDocument/documentSymbol', {}, token, 'background');
-          return isSymbolList(result) ? toDocumentSymbols(result) : null;
+          const symbols = outlineSymbols(result);
+          return symbols ? toDocumentSymbols(symbols) : null;
         },
       })
     );
