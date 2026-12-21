@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { countSymbols, cutOutline } from '../../src/services/outline-cut.ts';
+import { countSymbols, cutOutline, outlineDepth } from '../../src/services/outline-cut.ts';
 import { fitsIn, orcaSize } from '../../src/utils/size.ts';
 import { fc } from './setup.ts';
 
@@ -37,6 +37,13 @@ const trees = fc
 
 const walk = (list: Node[]): Node[] => list.flatMap((item) => [item, ...walk(item.children ?? [])]);
 const ids = (list: Node[]): number[] => walk(list).map((item) => item.id);
+const depthOf = (list: Node[]): number =>
+  list.length === 0 ? 0 : 1 + Math.max(...list.map((item) => depthOf(item.children ?? [])));
+/** The tree with every level past `depth` removed. */
+const pruned = (list: Node[], depth: number): Node[] =>
+  depth === 0
+    ? []
+    : list.map((item) => ({ ...item, children: pruned(item.children ?? [], depth - 1) }));
 
 test('cutOutline keeps a document-order prefix that fits, with every parent of a kept child', () => {
   fc.assert(
@@ -93,6 +100,22 @@ test('cutOutline keeps more when the limit grows', () => {
           objects: envelope.objects + spare,
         }).dropped;
       assert.ok(at(Math.max(one, two)) <= at(Math.min(one, two)));
+    })
+  );
+});
+
+test('cutOutline keeps every level up to maxDepth and none deeper', () => {
+  fc.assert(
+    fc.property(trees, fc.integer({ min: 1, max: 4 }), (tree, maxDepth) => {
+      const total = countSymbols(tree);
+      const envelope = orcaSize({ result: [], truncated: total });
+      const whole = orcaSize({ result: tree, truncated: total });
+      const cut = cutOutline(tree, envelope, whole, maxDepth);
+      const kept = cut.kept as Node[];
+      assert.equal(outlineDepth(tree), depthOf(tree));
+      assert.ok(outlineDepth(kept) <= maxDepth);
+      assert.deepEqual(ids(kept), ids(pruned(tree, maxDepth)));
+      assert.equal(cut.dropped, total - walk(kept).length);
     })
   );
 });

@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { PluginRequests } from 'orca';
 
 import { ORCA_NUMBER_BYTES, ORCA_SLOT_BYTES } from '../constants/orca-measure.ts';
+import { MAX_OUTLINE_DEPTH } from '../constants/outline.ts';
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { resolveBinary, type Resolution } from '../services/binary/resolve.ts';
@@ -25,7 +26,7 @@ import {
 import { DocumentMirror } from '../services/lsp/mirror.ts';
 import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
-import { countSymbols, cutOutline } from '../services/outline-cut.ts';
+import { countSymbols, cutOutline, outlineDepth } from '../services/outline-cut.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import {
   aggregate,
@@ -1133,7 +1134,12 @@ class Router {
 
   /** The answer as Orca will take it: a list cut to its leading items when it would be refused whole. */
   private fitAnswer(method: string, result: unknown): Output<'phpantom.request'> {
-    if (fitsIn(orcaSize({ result }), ANSWER_LIMIT)) {
+    // Why depth as well as size: Orca refuses a message nested too deep, however small it is.
+    const tooDeep =
+      method === 'textDocument/documentSymbol' &&
+      Array.isArray(result) &&
+      outlineDepth(result) > MAX_OUTLINE_DEPTH;
+    if (!tooDeep && fitsIn(orcaSize({ result }), ANSWER_LIMIT)) {
       return { result };
     }
     if (method === 'textDocument/completion') {

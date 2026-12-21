@@ -1,4 +1,5 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
+import { MAX_OUTLINE_DEPTH } from '../../src/constants/outline.ts';
 import type { Language, LspContentChange } from '../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../src/utils/json.ts';
 import { sameUri } from '../../src/utils/uri.ts';
@@ -382,9 +383,6 @@ interface MonacoDocumentSymbol {
   tags: never[];
   children?: MonacoDocumentSymbol[];
 }
-
-// Orca's own limit is 100 levels of nesting; PHP's deepest outline is a namespace, a class, a method and the closures in it.
-const MAX_OUTLINE_DEPTH = 32;
 
 function copyOutlineSymbol(value: unknown): LspSymbol | null {
   if (!isRecord(value) || typeof value.name !== 'string') return null;

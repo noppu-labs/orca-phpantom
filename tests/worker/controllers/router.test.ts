@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, assert, test } from 'orca/testing';
 
+import { MAX_OUTLINE_DEPTH } from '../../../src/constants/outline.ts';
 import { Router, type RouterHost } from '../../../src/controllers/router.ts';
 import type { Language, LspRange } from '../../../src/protocol.ts';
 import type { Resolution } from '../../../src/services/binary/resolve.ts';
@@ -942,6 +943,41 @@ test('cuts an oversized list of locations to what Orca accepts, and says how man
   assert.ok(answer.result.length > 1000 && answer.result.length < 6000);
   assert.equal(answer.truncated, 6000 - answer.result.length);
   assert.equal(answer.result[0].uri, 'file:///w/F0.php');
+});
+
+test('cuts an outline nested deeper than MAX_OUTLINE_DEPTH even when it is small', async () => {
+  const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const ask = async (chain: number) =>
+    worker.request('phpantom.request', {
+      docId: 'd1',
+      session: status.session,
+      method: 'textDocument/documentSymbol',
+      params: { chain },
+    });
+  // The chain has one symbol per level, so its depth is how many times `children` can be followed.
+  const levels = (list: unknown): number => {
+    let depth = 0;
+    let level = list;
+    while (Array.isArray(level) && level.length > 0) {
+      depth += 1;
+      const [first]: unknown[] = level;
+      level =
+        typeof first === 'object' && first !== null && 'children' in first ? first.children : [];
+    }
+    return depth;
+  };
+  const deep = await ask(MAX_OUTLINE_DEPTH + 8);
+  assert.equal(levels(deep.result), MAX_OUTLINE_DEPTH);
+  assert.equal(deep.truncated, 8);
+  const shallow = await ask(MAX_OUTLINE_DEPTH);
+  assert.equal(levels(shallow.result), MAX_OUTLINE_DEPTH);
+  assert.equal(shallow.truncated, undefined);
 });
 
 test('cuts an outline that is one class with thousands of methods inside the class, keeping the class', async () => {

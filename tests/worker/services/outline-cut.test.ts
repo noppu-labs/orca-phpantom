@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing';
 
-import { cutOutline } from '../../../src/services/outline-cut.ts';
+import { cutOutline, outlineDepth } from '../../../src/services/outline-cut.ts';
 import { fitsIn, orcaSize } from '../../../src/utils/size.ts';
 
 const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 9 } };
@@ -76,4 +76,22 @@ test('a very deep tree does not overflow the stack', () => {
   for (let i = 0; i < 50_000; i += 1) deep = symbol(`n${i}`, [deep]);
   const cut = cutOutline([deep], envelope(50_001), { bytes: 1e6, objects: 200 });
   assert.ok(cut.dropped > 0);
+});
+
+test('levels past maxDepth are left out even when they fit', () => {
+  const list = [symbol('A', [symbol('a', [symbol('x'), symbol('y')])]), symbol('B')];
+  const cut = cutOutline(list, envelope(5), { bytes: 1e6, objects: 1e5 }, 2);
+  assert.deepEqual(names(cut.kept), ['A', 'a', 'B']);
+  assert.equal(cut.dropped, 2);
+  assert.equal(outlineDepth(cut.kept), 2);
+});
+
+test('outlineDepth counts levels, and a deep chain without overflowing the stack', () => {
+  assert.equal(outlineDepth([]), 0);
+  assert.equal(outlineDepth([symbol('A'), symbol('B')]), 1);
+  assert.equal(outlineDepth([symbol('A', [])]), 1);
+  assert.equal(outlineDepth([symbol('A'), symbol('B', [symbol('b', [symbol('x')])])]), 3);
+  let deep = symbol('leaf');
+  for (let i = 0; i < 50_000; i += 1) deep = symbol(`n${i}`, [deep]);
+  assert.equal(outlineDepth([deep]), 50_001);
 });

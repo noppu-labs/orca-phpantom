@@ -54,7 +54,7 @@ src/
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
 │   ├── git-head.ts            # gitName and treeEntry: the name Git stores for a file, and what a tree holds at it
 │   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
-│   ├── outline-cut.ts         # cutOutline: an outline too big for Orca cut to its leading symbols in document order, parents kept
+│   ├── outline-cut.ts         # cutOutline: an outline too big or too deep for Orca cut to its leading symbols in document order, parents kept; outlineDepth
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
 │   └── status.ts              # aggregate and renderStatus for the status bar item
@@ -68,6 +68,7 @@ src/
     ├── characters.ts          # line-ending and surrogate code units
     ├── languages.ts           # PHP_EXTENSIONS, BLADE_SUFFIX, TWIG_SUFFIX: the file names each language claims
     ├── orca-measure.ts        # the bytes Orca counts per number, array and slot
+    ├── outline.ts             # MAX_OUTLINE_DEPTH: the outline levels the worker sends and the editor reads
     └── units.ts               # BYTES_PER_KIB
 editor/
 ├── pages/

@@ -1,4 +1,5 @@
 import { ORCA_ARRAY_BYTES, ORCA_SLOT_BYTES } from '../constants/orca-measure.ts';
+import { MAX_OUTLINE_DEPTH } from '../constants/outline.ts';
 // An outline too big for Orca, cut to its leading symbols in document order.
 // The outline is a tree: one class with thousands of methods is a single top-level item, so cutting top-level items alone would keep nothing.
 // The cut is a prefix of the depth-first walk, so every kept symbol's parents are kept too and the tree stays valid.
@@ -16,6 +17,8 @@ interface Parent {
   copy: Record<string, unknown>;
   /** The kept children, once there is one. */
   children: unknown[] | null;
+  /** The level of the symbol's children, 2 for a top-level symbol's. */
+  level: number;
 }
 
 const CHILDREN_KEY = 'children';
@@ -40,6 +43,20 @@ function countSymbols(list: unknown[]): number {
   return count;
 }
 
+/** How many levels the outline nests, 1 for a flat list; a loop, like countSymbols. */
+function outlineDepth(list: unknown[]): number {
+  let deepest = 0;
+  const pending: { items: unknown[]; level: number }[] = [{ items: list, level: 1 }];
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    if (next.items.length > 0) deepest = Math.max(deepest, next.level);
+    for (const item of next.items) {
+      const children = childrenOf(item);
+      if (children.length > 0) pending.push({ items: children, level: next.level + 1 });
+    }
+  }
+  return deepest;
+}
+
 /** The symbol without its children, which are measured and kept one at a time. */
 function withoutChildren(item: unknown): unknown {
   if (!isRecord(item) || !Array.isArray(item[CHILDREN_KEY])) return item;
@@ -50,8 +67,14 @@ function withoutChildren(item: unknown): unknown {
 /**
  * The leading symbols of `list` in document order, depth first, that fit in `limit` beside `envelope`, the answer measured with an empty list.
  * A kept symbol keeps the children that fit; its `children` key stays out when none do.
+ * Levels past `maxDepth` are left out whatever their size, since Orca refuses a message nested too deep.
  */
-function cutOutline(list: unknown[], envelope: Size, limit: Size): Cut {
+function cutOutline(
+  list: unknown[],
+  envelope: Size,
+  limit: Size,
+  maxDepth: number = MAX_OUTLINE_DEPTH
+): Cut {
   const kept: unknown[] = [];
   let { bytes } = envelope;
   let { objects } = envelope;
@@ -82,10 +105,13 @@ function cutOutline(list: unknown[], envelope: Size, limit: Size): Cut {
       parent.children.push(copy);
       if (first) parent.copy[CHILDREN_KEY] = parent.children;
     }
-    if (isRecord(copy)) pushAll(childrenOf(item), { children: null, copy });
+    const level = parent === null ? 2 : parent.level + 1;
+    if (isRecord(copy) && level <= maxDepth) {
+      pushAll(childrenOf(item), { children: null, copy, level });
+    }
   }
   return { dropped: countSymbols(list) - count, kept };
 }
 
-export { countSymbols, cutOutline };
+export { countSymbols, cutOutline, outlineDepth };
 export type { Cut };
