@@ -393,20 +393,25 @@ test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame 
   });
 });
 
+/** How many times blame runs when every blame fails with `message`, through a wrapper around Git. */
+async function blameRunsWhenItFails(cwd: string, message: string): Promise<number> {
+  const log = join(cwd, 'calls.log');
+  const wrapper = join(cwd, 'git-fails.sh');
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\ncase "$*" in\n  *' blame '*) echo blame >> "${log}"; echo '${message}' >&2; exit 128 ;;\nesac\nexec "${GIT}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
+  return (await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length;
+}
+
 test('a blame that fails for another reason is not retried', async () => {
   if (windows) return;
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
     runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'missing');
-    const log = join(cwd, 'calls.log');
-    const wrapper = join(cwd, 'git-fails.sh');
-    await writeFile(
-      wrapper,
-      `#!/bin/sh\ncase "$*" in\n  *' blame '*) echo blame >> "${log}"; echo 'fatal: cannot read the object' >&2; exit 128 ;;\nesac\nexec "${GIT}" "$@"\n`,
-      { mode: 0o755 }
-    );
-    assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
-    assert.equal((await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length, 1);
+    assert.equal(await blameRunsWhenItFails(cwd, 'fatal: cannot read the object'), 1);
   });
 });
 
@@ -414,15 +419,7 @@ test('a failing blame with no ignoreRevsFile is not retried either', async () =>
   if (windows) return;
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
-    const log = join(cwd, 'calls.log');
-    const wrapper = join(cwd, 'git-fails.sh');
-    await writeFile(
-      wrapper,
-      `#!/bin/sh\ncase "$*" in\n  *' blame '*) echo blame >> "${log}"; echo 'fatal: could not open object name list: x' >&2; exit 128 ;;\nesac\nexec "${GIT}" "$@"\n`,
-      { mode: 0o755 }
-    );
-    assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
-    assert.equal((await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length, 1);
+    assert.equal(await blameRunsWhenItFails(cwd, 'fatal: could not open object name list: x'), 1);
   });
 });
 
