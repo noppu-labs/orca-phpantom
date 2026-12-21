@@ -945,7 +945,8 @@ test('cuts an oversized list of locations to what Orca accepts, and says how man
   assert.equal(answer.result[0].uri, 'file:///w/F0.php');
 });
 
-test('cuts an outline nested deeper than MAX_OUTLINE_DEPTH even when it is small', async () => {
+/** A worker with one PHP document open, and a way to send the fake server a request for it. */
+async function oneOpenDocument(): Promise<(method: string, params?: object) => Promise<any>> {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
   const status = await openWhole(worker, {
     docId: 'd1',
@@ -953,13 +954,13 @@ test('cuts an outline nested deeper than MAX_OUTLINE_DEPTH even when it is small
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  const ask = async (chain: number) =>
-    worker.request('phpantom.request', {
-      docId: 'd1',
-      session: status.session,
-      method: 'textDocument/documentSymbol',
-      params: { chain },
-    });
+  return async (method, params = {}) =>
+    worker.request('phpantom.request', { docId: 'd1', session: status.session, method, params });
+}
+
+test('cuts an outline nested deeper than MAX_OUTLINE_DEPTH even when it is small', async () => {
+  const request = await oneOpenDocument();
+  const ask = async (chain: number) => request('textDocument/documentSymbol', { chain });
   // The chain has one symbol per level, so its depth is how many times `children` can be followed.
   const levels = (list: unknown): number => {
     let depth = 0;
@@ -981,19 +982,8 @@ test('cuts an outline nested deeper than MAX_OUTLINE_DEPTH even when it is small
 });
 
 test('cuts an outline that is one class with thousands of methods inside the class, keeping the class', async () => {
-  const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
-  const answer = await worker.request('phpantom.request', {
-    docId: 'd1',
-    session: status.session,
-    method: 'textDocument/documentSymbol',
-    params: {},
-  });
+  const request = await oneOpenDocument();
+  const answer = await request('textDocument/documentSymbol');
   const size = orcaSize(answer);
   assert.ok(size.objects <= ORCA_MAX_OBJECTS && size.bytes <= 1024 * 1024, JSON.stringify(size));
   assert.equal(answer.result.length, 1);
