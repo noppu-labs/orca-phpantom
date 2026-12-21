@@ -1210,10 +1210,13 @@ test('a document that stops pinging is released after the lease', async () => {
 });
 
 test('a document that keeps pinging is kept', async () => {
-  const { worker, started } = await setup({
+  // Why a driven clock: real sleeps against a 150 ms lease failed whenever the machine stalled a ping for longer.
+  let clock = 1_000_000;
+  const { worker, router, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     leaseMs: 150,
-    sweepMs: 20,
+    sweepMs: 1e9,
+    now: () => clock,
   });
   const status = await openWhole(worker, {
     docId: 'd1',
@@ -1222,7 +1225,8 @@ test('a document that keeps pinging is kept', async () => {
     text: '<?php // ok\n',
   });
   for (let i = 0; i < 15; i++) {
-    await sleep(30);
+    clock += 100;
+    await router.sweep();
     assert.deepEqual(
       await worker.request('phpantom.ping', { docId: 'd1', session: status.session }),
       { ok: true }
@@ -1233,10 +1237,13 @@ test('a document that keeps pinging is kept', async () => {
 });
 
 test('changes and requests renew the lease as pings do', async () => {
-  const { worker, started } = await setup({
+  // Why a driven clock: see 'a document that keeps pinging is kept'.
+  let clock = 1_000_000;
+  const { worker, router, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     leaseMs: 150,
-    sweepMs: 20,
+    sweepMs: 1e9,
+    now: () => clock,
   });
   const status = await openWhole(worker, {
     docId: 'd1',
@@ -1246,7 +1253,8 @@ test('changes and requests renew the lease as pings do', async () => {
   });
   let length = 12;
   for (let version = 2; version < 10; version++) {
-    await sleep(30);
+    clock += 100;
+    await router.sweep();
     length += 1;
     assert.deepEqual(
       await worker.request('phpantom.change', {
@@ -1258,7 +1266,8 @@ test('changes and requests renew the lease as pings do', async () => {
       }),
       { ok: true }
     );
-    await sleep(30);
+    clock += 100;
+    await router.sweep();
     assert.deepEqual(
       await worker.request('phpantom.request', {
         docId: 'd1',
