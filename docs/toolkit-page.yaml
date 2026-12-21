@@ -53,9 +53,9 @@ highlights:
     - label: templates
       title: Blade and Twig templates
       body: >-
-        `.blade.php` and `.twig` files open in PHPantom's own editors, and Drupal's `.module`
-        and `.theme` files open as PHP. The plugin also ships a Blade grammar for Orca's own
-        editor.
+        `.blade.php` and `.twig` files open in PHPantom's own editors, and Drupal's `.module`,
+        `.theme`, `.install`, `.profile`, `.inc` and `.engine` files open as PHP in every project.
+        A Blade grammar for Orca's own editor ships too.
     - label: lenses
       title: Code lenses above classes and methods
       body: >-
@@ -90,8 +90,9 @@ howItWorks:
       The worker relays language server traffic between PHPantom and the editor, and tells
       PHPantom about files that change on disk, such as after `composer require`.
     - >-
-      For the change marks and the author rows, the worker runs Git in the repository of the open
-      file, hardened against what that repository's config could make Git run.
+      For the change marks and the author rows, the worker runs Git in the open file's repository,
+      with the config keys known to run programs blocked, checked on Git 2.54. Older Git has fewer
+      guards.
 requirements:
   items:
     - Orca 1.4.259 or newer, desktop app. The plugin does not run in the web client.
@@ -112,8 +113,8 @@ security:
     note: Download the tarball from the GitHub release first.
   onYourMachine:
     - >-
-      The plugin's worker runs with your user account, and starts one `phpantom_lsp` for each
-      Composer root you open a PHP file in.
+      The worker runs with your user account and starts one `phpantom_lsp` per Composer root. Orca
+      lists the plugin's capabilities, workspace read and write among them, before you approve.
     - >-
       PHPantom runs your project's own tools, such as PHPStan, PHPCS, Pint and the rest, from
       `vendor/bin` or `PATH`. Opening a file in a repository runs that repository's tools.
@@ -122,13 +123,13 @@ security:
       release from GitHub and checks its SHA-256 before it reads the archive.
     - >-
       It writes the PHPantom binary and a `verified` marker to its cache folder, such as
-      `~/Library/Caches/noppu-labs.phpantom` on macOS. It writes nothing in your workspaces.
+      `~/Library/Caches/noppu-labs.phpantom` on macOS. Your edits reach disk only when you save.
     - >-
-      After a download it also creates the global `~/.config/phpantom_lsp/.phpantom.toml`, turning
-      on full colouring, unless a file is already there.
+      After a download it also creates PHPantom's global `.phpantom.toml` in its config folder,
+      turning on full colouring, unless a file is already there.
     - >-
-      Git runs for the change marks and the author rows, with no shell and hardened against
-      repository config. The `authorLens` setting turns the rows off.
+      Git runs for the change marks and author rows, with no shell. Config keys known to run
+      programs are blocked, checked on Git 2.54; older Git has fewer guards. `authorLens` turns rows off.
 faq:
   - q: Do I need to install PHPantom?
     a: >-
@@ -148,7 +149,8 @@ faq:
     a: >-
       The plugin makes one kind of network request, the download of PHPantom from GitHub, and it
       carries nothing about you. Your files go to the PHPantom process on your machine, and to Git
-      for the change marks and author rows.
+      for the change marks and author rows. What PHPantom and your project's own tools do is
+      outside the plugin's control.
   - q: How do I turn off the author rows?
     a: >-
       Turn off the `authorLens` setting in Orca. The plugin then runs no `git blame`. The change

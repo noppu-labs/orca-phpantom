@@ -129,7 +129,7 @@ tests/
 └── release-workflow.test.ts   # structural checks on release.yml
 ```
 
-Other top-level files: `docs/` (`CONTRIBUTING.md`, `UPGRADE.md`, `ARCHITECTURE.md`, `SECURITY_ASSESSMENT.md`, `GOVERNANCE.md`, manual smoke runs in `smoke/`, the locator experiment in `spike/`, the HTML sources of the listing icon and cover, and of the toolkit page's social preview, in `listing/`, the README's screenshots that are not listing images, and the toolkit page's hero, in `images/`, `toolkit-page.yaml`, the manifest that toolkit.noppu.com copies at each release to build this plugin's page), `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `.github/` (workflows `ci`, `fuzz`, `scorecard`, `release`; the `setup-orca` action; Dependabot; CODEOWNERS).
+Other top-level files: `docs/` (`CONTRIBUTING.md`, `UPGRADE.md`, `ARCHITECTURE.md`, `SECURITY_ASSESSMENT.md`, `GOVERNANCE.md`, manual smoke runs in `smoke/`, the locator experiment in `spike/`, the HTML sources of the listing icon and cover, and of the toolkit page's social preview, in `listing/`, the README's screenshots that are not listing images, and the toolkit page's hero, in `images/`), and `docs/toolkit-page.yaml`, the manifest that toolkit.noppu.com copies at each release to build this plugin's page, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `.github/` (workflows `ci`, `fuzz`, `scorecard`, `release`; the `setup-orca` action; Dependabot; CODEOWNERS).
 
 Where new code goes:
 
