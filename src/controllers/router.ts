@@ -25,6 +25,7 @@ import {
 import { DocumentMirror } from '../services/lsp/mirror.ts';
 import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
+import { countSymbols, cutOutline } from '../services/outline-cut.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import {
   aggregate,
@@ -125,7 +126,6 @@ const CUTTABLE_LISTS = new Set([
   'textDocument/typeDefinition',
   'textDocument/implementation',
   'textDocument/documentHighlight',
-  'textDocument/documentSymbol',
   'textDocument/inlayHint',
   'textDocument/codeAction',
   'textDocument/codeLens',
@@ -1149,6 +1149,15 @@ class Router {
         );
         return { result: { ...shell, isIncomplete: true, items: kept } };
       }
+    }
+    if (method === 'textDocument/documentSymbol' && Array.isArray(result)) {
+      // Why not the leading top-level items: an outline is a tree, and one class holding every method is a single item.
+      const { kept, dropped } = cutOutline(
+        result,
+        orcaSize({ result: [], truncated: countSymbols(result) }),
+        ANSWER_LIMIT
+      );
+      return { result: kept, truncated: dropped };
     }
     if (CUTTABLE_LISTS.has(method) && Array.isArray(result)) {
       // Why measure with the full count: a number is 8 bytes to Orca whatever its value.

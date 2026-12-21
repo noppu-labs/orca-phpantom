@@ -944,6 +944,30 @@ test('cuts an oversized list of locations to what Orca accepts, and says how man
   assert.equal(answer.result[0].uri, 'file:///w/F0.php');
 });
 
+test('cuts an outline that is one class with thousands of methods inside the class, keeping the class', async () => {
+  const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const answer = await worker.request('phpantom.request', {
+    docId: 'd1',
+    session: status.session,
+    method: 'textDocument/documentSymbol',
+    params: {},
+  });
+  const size = orcaSize(answer);
+  assert.ok(size.objects <= ORCA_MAX_OBJECTS && size.bytes <= 1024 * 1024, JSON.stringify(size));
+  assert.equal(answer.result.length, 1);
+  assert.equal(answer.result[0].name, 'Big');
+  const methods = answer.result[0].children;
+  assert.ok(methods.length > 500 && methods.length < 6000);
+  assert.equal(methods[0].name, 'm0');
+  assert.equal(answer.truncated, 6000 - methods.length);
+});
+
 test('cuts an oversized list of code lenses to the leading ones Orca accepts', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
   const status = await openWhole(worker, {
