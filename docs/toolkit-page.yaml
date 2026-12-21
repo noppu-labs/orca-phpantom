@@ -123,7 +123,7 @@ security:
       release from GitHub and checks its SHA-256 before it reads the archive.
     - >-
       It writes the PHPantom binary and a `verified` marker to its cache folder, such as
-      `~/Library/Caches/noppu-labs.phpantom` on macOS. It refuses PHPantom's `workspace/applyEdit`.
+      `~/Library/Caches/noppu-labs.phpantom` on macOS. It declines PHPantom's requests to edit your files.
     - >-
       After a download it also creates PHPantom's global `.phpantom.toml` in its config folder,
       turning on full colouring, unless a file is already there.
