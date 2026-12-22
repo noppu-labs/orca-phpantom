@@ -1,7 +1,6 @@
 // Monaco's code lenses answered by PHPantom through the bridge: the lines above a class or a method that count its references, name the routes that reach it, and link it to its tests, factory, policy and migrations.
 // A lens that lists places becomes a link: one place is gone to, several open in the peek. Any other lens is shown as text.
 import { isRecord, isTruthy } from '../../../src/utils/json.ts';
-import type { LspBridge } from '../modules/bridge/bridge.ts';
 import type { EditorContext } from '../editor.ts';
 import {
   codeLensList,
@@ -14,6 +13,7 @@ import {
   type LspPosition,
   type MonacoRange,
 } from '../lsp-convert.ts';
+import type { LspBridge } from '../modules/bridge/bridge.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../navigation.ts';
 import type { CommandRunner, monaco } from '../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../platform/monaco/notes.ts';

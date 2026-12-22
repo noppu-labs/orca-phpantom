@@ -9,8 +9,8 @@ import {
   TIP_DELAY_MS,
   installAuthorLens,
 } from '../../editor/src/author-lens.ts';
-import { BlameRefusedError } from '../../editor/src/modules/bridge/blame-refused.ts';
 import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from '../../editor/src/git-gutter.ts';
+import { BlameRefusedError } from '../../editor/src/modules/bridge/blame-refused.ts';
 import { STALE_VERSION } from '../../src/constants/blame.ts';
 import type { GitBlame } from '../../src/protocol.ts';
 import { withNotes } from '../helpers/notes.ts';

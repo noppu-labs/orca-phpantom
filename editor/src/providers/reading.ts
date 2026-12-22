@@ -2,7 +2,6 @@
 // Monaco's reading features answered by PHPantom through the bridge: completion, hover, signature help, semantic colouring, inlay hints and the outline.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 import { isRecord, isTruthy } from '../../../src/utils/json.ts';
-import type { LspBridge, RequestKind } from '../modules/bridge/bridge.ts';
 import type { EditorContext } from '../editor.ts';
 import {
   asksFor,
@@ -30,6 +29,7 @@ import {
   type LspPosition,
   type LspTextEdit,
 } from '../lsp-convert.ts';
+import type { LspBridge, RequestKind } from '../modules/bridge/bridge.ts';
 import { noteOutlineCut } from '../outline-note.ts';
 import type { monaco } from '../platform/monaco/monaco.ts';
 import {

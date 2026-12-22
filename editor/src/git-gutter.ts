@@ -1,5 +1,5 @@
-import type { LspBridge } from './modules/bridge/bridge.ts';
 import type { EditorContext } from './editor.ts';
+import type { LspBridge } from './modules/bridge/bridge.ts';
 import type { LineChange, lineDiff } from './platform/monaco/monaco.ts';
 
 const REFRESH_MS = 10_000;

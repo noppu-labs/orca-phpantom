@@ -8,7 +8,12 @@ import type {
 } from 'orca';
 
 import { STALE_VERSION } from '../../../../src/constants/blame.ts';
-import type { AttachStatus, Language, LspContentChange, LspRange } from '../../../../src/protocol.ts';
+import type {
+  AttachStatus,
+  Language,
+  LspContentChange,
+  LspRange,
+} from '../../../../src/protocol.ts';
 import { isTruthy } from '../../../../src/utils/json.ts';
 import { BlameRefusedError } from './blame-refused.ts';
 import { isRateLimited, Pacer } from './pacer.ts';

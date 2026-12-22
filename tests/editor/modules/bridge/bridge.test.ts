@@ -1,7 +1,11 @@
 import { assert, test } from 'orca/testing';
 
 import { BlameRefusedError } from '../../../../editor/src/modules/bridge/blame-refused.ts';
-import { LspBridge, type BridgeHost, type WorkspaceContext } from '../../../../editor/src/modules/bridge/bridge.ts';
+import {
+  LspBridge,
+  type BridgeHost,
+  type WorkspaceContext,
+} from '../../../../editor/src/modules/bridge/bridge.ts';
 import { encodedSize } from '../../../../editor/src/modules/bridge/split.ts';
 import { STALE_VERSION } from '../../../../src/constants/blame.ts';
 import type { AttachStatus } from '../../../../src/protocol.ts';

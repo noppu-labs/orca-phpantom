@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { LspBridge } from '../../../editor/src/modules/bridge/bridge.ts';
 import type { EditorContext } from '../../../editor/src/editor.ts';
+import type { LspBridge } from '../../../editor/src/modules/bridge/bridge.ts';
 import { registerEditingProviders } from '../../../editor/src/providers/editing.ts';
 import { registerReadingProviders } from '../../../editor/src/providers/reading.ts';
 import { withNotes } from '../../helpers/notes.ts';
