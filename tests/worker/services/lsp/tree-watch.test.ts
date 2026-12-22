@@ -64,10 +64,7 @@ const STREAM_RESTARTS_LOSE_EVENTS = process.platform === 'darwin';
 
 let probes = 0;
 const PROBE_DEADLINE_MS = 100;
-/**
- * Waits until the watch on `folder` is live: writes a fresh file there until the watch reports it.
- * The folder watch walks the tree asynchronously and the native watch starts late, so there is no earlier moment to write at.
- */
+/** The folder watch walks the tree asynchronously and the native watch starts late, so there is no earlier moment to write at. */
 async function waitUntilArmed(
   root: string,
   folder: string,
@@ -127,6 +124,8 @@ test('folder watch: never watches node_modules or the packages in vendor', async
   const { paths, watch } = collect(root, false);
   try {
     await waitUntilArmed(root, 'src', paths);
+    // The walk reaches vendor/composer last; once it reports, no watch is still being added.
+    await waitUntilArmed(root, 'vendor/composer', paths);
     writeFileSync(join(root, 'node_modules', 'x', 'a.php'), '<?php');
     writeFileSync(join(root, 'vendor', 'acme', 'lib', 'b.php'), '<?php');
     writeFileSync(join(root, 'src', 'C.php'), '<?php');
@@ -183,9 +182,6 @@ test('folder watch: a removed folder is reported and stops being watched', async
 
 // Why: git checkout removes a folder whose files all differ and makes it again, quicker than the watch hears of it; on Linux the old watch then goes with the removed folder.
 test('folder watch: a folder removed and made again at once is still watched', async () => {
-  if (STREAM_RESTARTS_LOSE_EVENTS) {
-    return;
-  }
   const root = project();
   mkdirSync(join(root, 'src', 'X'));
   const { paths, watch } = collect(root, false);
@@ -254,13 +250,14 @@ test('folder watch: out of system watches, the rest is left out, that is said on
   };
   const { errors, limits, paths, watch } = collect(root, false, undefined, outOfWatches);
   try {
-    // The walk asks for a watch on each folder it follows; a late event for the new app folder can ask again, so the paths are counted, not the asks.
+    // The root, app and the folders of project() the walk follows: not node_modules, nor the packages in vendor.
+    // A late event for the new app folder can ask for it again, so the paths are compared, not the asks.
     const followed = ['', 'app', 'src', 'vendor', 'vendor/composer'].map((folder) =>
       join(root, folder)
     );
-    await until(() => new Set(attempts).size === followed.length);
-    assert.deepEqual(new Set(attempts), new Set(followed));
+    await until(() => followed.every((path) => attempts.includes(path)));
     await quiet();
+    assert.deepEqual(new Set(attempts), new Set(followed));
     assert.deepEqual(limits, ['the system has no file watches left (ENOSPC)']);
     await waitUntilArmed(root, 'src', paths);
     writeFileSync(join(root, 'src', 'A.php'), '<?php');
