@@ -7,12 +7,27 @@ import { join } from 'node:path';
 import { assert, test as plainTest } from 'orca/testing';
 
 import { NOT_COMMITTED } from '../../../src/constants/blame.ts';
-import { BLAME_MAX_LINES, gitBlame as blame, parseBlame } from '../../../src/services/git-blame.ts';
+import { atLeast } from '../../../src/services/binary/find.ts';
+import {
+  BLAME_MAX_LINES,
+  CONTENTS_WITH_REVISION,
+  gitBlame as blame,
+  parseBlame,
+} from '../../../src/services/git-blame.ts';
 import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
 import { gitEnv } from '../../../src/services/git-run.ts';
 
 const GIT = await findGit(gitCandidates(process.env, process.platform, homedir()));
 const windows = process.platform === 'win32';
+// Whether the Git these tests run takes `--contents` with a revision; Apple's Git 2.39, for one, does not.
+const REAL_GIT_VERSION =
+  GIT === null
+    ? undefined
+    : /^git version (?<version>\d+\.\d+\.\d+)/u.exec(
+        execFileSync(GIT, ['--version'], { encoding: 'utf8' })
+      )?.groups?.version;
+const NAMES_REVISION =
+  REAL_GIT_VERSION !== undefined && atLeast(REAL_GIT_VERSION, CONTENTS_WITH_REVISION);
 
 // The developer's global and system config stay out, so a global blame.ignoreRevsFile cannot change what a test counts.
 const ISOLATED = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
@@ -333,10 +348,11 @@ test('a config lookup that exits with an error answers null without a blame', as
 });
 
 // A Git that runs the real one, except that it records every `blame` call (its arguments and LC_ALL, one call per line) in `log`.
-// `version` answers `--version`; `beforeBlame` runs as a shell command just before the first blame, as a commit would.
+// `version` answers `--version`; `firstVersion` runs as a shell command before the first `--version` (it may exit);
+// `beforeBlame` runs as a shell command just before the first blame, as a commit would.
 const spyingGit = async (
   cwd: string,
-  options: { beforeBlame?: string; version?: string } = {}
+  options: { beforeBlame?: string; firstVersion?: string; version?: string } = {}
 ): Promise<{ git: string; calls: () => Promise<string[]> }> => {
   const log = join(cwd, 'blame-calls.log');
   const marker = join(cwd, 'blame-hook-ran');
@@ -346,13 +362,17 @@ const spyingGit = async (
     options.version === undefined
       ? ''
       : `case "$*" in *' --version'*) echo "git version ${options.version}"; exit 0 ;; esac\n`;
+  const firstVersion =
+    options.firstVersion === undefined
+      ? ''
+      : `case "$*" in *' --version'*) ${options.firstVersion} ;; esac\n`;
   const hook =
     options.beforeBlame === undefined
       ? ''
       : `[ -e "${marker}" ] || { : > "${marker}"; ${options.beforeBlame}; }\n`;
   await writeFile(
     wrapper,
-    `#!/bin/sh\n${version}case "$*" in\n  *' blame '*)\n    echo "LC_ALL=$LC_ALL $*" >> "${log}"\n    ${hook}  ;;\nesac\nexec "${GIT}" "$@"\n`,
+    `#!/bin/sh\n${firstVersion}${version}case "$*" in\n  *' blame '*)\n    echo "LC_ALL=$LC_ALL $*" >> "${log}"\n    ${hook}  ;;\nesac\nexec "${GIT}" "$@"\n`,
     { mode: 0o755 }
   );
   return {
@@ -365,7 +385,7 @@ const spyingGit = async (
 };
 
 const IGNORE_RETRY = '--no-ignore-revs-file';
-const NOT_READABLE = process.getuid?.() === 0;
+const RUNNING_AS_ROOT = process.getuid?.() === 0;
 
 test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame answers', async () => {
   if (windows) return;
@@ -376,7 +396,7 @@ test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame 
     await writeFile(join(cwd, 'bad-hash'), 'not-a-hash\n');
     await writeFile(join(cwd, 'locked'), 'x\n');
     await chmod(join(cwd, 'locked'), 0o000);
-    const values = ['missing', 'dir', 'bad-hash', ...(NOT_READABLE ? [] : ['locked'])];
+    const values = ['missing', 'dir', 'bad-hash', ...(RUNNING_AS_ROOT ? [] : ['locked'])];
     for (const value of values) {
       runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', value);
       const spy = await spyingGit(cwd);
@@ -386,15 +406,15 @@ test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame 
       assert.equal(calls.length, 2, value);
       assert.ok(!calls[0]?.includes(IGNORE_RETRY), value);
       assert.ok(calls[1]?.includes(IGNORE_RETRY), value);
-      // The retry blames the same named HEAD as the first run (Git 2.41 or newer, which the test machine runs).
-      assert.ok(calls[1]?.includes(` - ${head} -- `), calls[1]);
+      // The retry blames the same named HEAD as the first run; Git older than 2.41 names none in either.
+      assert.equal(calls[1]?.includes(` - ${head} -- `), NAMES_REVISION, calls[1]);
       await rm(join(cwd, 'blame-calls.log'));
     }
   });
 });
 
 /** How many times blame runs when every blame fails with `message`, through a wrapper around Git. */
-async function blameRunsWhenItFails(cwd: string, message: string): Promise<number> {
+async function countBlameRunsWhenItFails(cwd: string, message: string): Promise<number> {
   const log = join(cwd, 'calls.log');
   const wrapper = join(cwd, 'git-fails.sh');
   await writeFile(
@@ -411,7 +431,7 @@ test('a blame that fails for another reason is not retried', async () => {
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
     runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'missing');
-    assert.equal(await blameRunsWhenItFails(cwd, 'fatal: cannot read the object'), 1);
+    assert.equal(await countBlameRunsWhenItFails(cwd, 'fatal: cannot read the object'), 1);
   });
 });
 
@@ -419,7 +439,10 @@ test('a failing blame with no ignoreRevsFile is not retried either', async () =>
   if (windows) return;
   await withRepo(async (cwd) => {
     await commitFile(cwd, ADA, 'a.php', 'one\n');
-    assert.equal(await blameRunsWhenItFails(cwd, 'fatal: could not open object name list: x'), 1);
+    assert.equal(
+      await countBlameRunsWhenItFails(cwd, 'fatal: could not open object name list: x'),
+      1
+    );
   });
 });
 
@@ -433,18 +456,24 @@ test('the blame reads Git messages in the C locale, so the ignore-list retry can
   });
 });
 
-test('a document in a folder reads a relative ignoreRevsFile the way Git does', async () => {
+test('a relative ignoreRevsFile is read from the repository top', async () => {
+  if (windows) return;
   await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const ignored = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
     await mkdir(join(cwd, 'sub'));
     await commitFile(cwd, ADA, 'sub/b.php', 'one\n');
-    runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'missing');
-    const answer = await gitBlame(join(cwd, 'sub', 'b.php'), 'one\n', 1, null);
+    await commitFile(cwd, ADA, '.git-blame-ignore-revs', `${ignored}\n`);
+    runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', '.git-blame-ignore-revs');
+    const spy = await spyingGit(cwd);
+    const answer = await blame(spy.git, join(cwd, 'sub', 'b.php'), 'one\n', 1, null, ENV);
     assert.ok(answer && 'lines' in answer);
-    assert.deepEqual(answer.lines, [0]);
+    // Read from sub/, the name would be missing and cost a retry without the list.
+    const calls = await spy.calls();
+    assert.equal(calls.length, 1, calls.join('\n'));
+    assert.ok(!calls[0]?.includes(IGNORE_RETRY), calls[0]);
   });
 });
-
-const SINCE_CONTENTS_WITH_REVISION = '2.41.0';
 
 test('a blame names the HEAD it reports, even when a commit lands before Git runs it', async () => {
   if (windows) return;
@@ -457,6 +486,11 @@ test('a blame names the HEAD it reports, even when a commit lands before Git run
     assert.ok(answer && 'lines' in answer);
     assert.equal(answer.id, `${first}:1`);
     const [call] = await spy.calls();
+    if (!NAMES_REVISION) {
+      // Older Git blames whatever HEAD is when it runs; the named HEAD needs 2.41.
+      assert.ok(call !== undefined && !call.includes(first), call);
+      return;
+    }
     // The commit landed, so the second line is the second commit's only when Git blamed the moved HEAD.
     assert.ok(call?.includes(` - ${first} -- `), call);
     assert.deepEqual(answer.lines, [0, NOT_COMMITTED]);
@@ -476,11 +510,7 @@ test('a Git older than 2.41 blames without a revision, as before', async () => {
       assert.ok(call && !call.includes(first), version);
       await rm(join(cwd, 'blame-calls.log'));
     }
-    for (const version of [
-      SINCE_CONTENTS_WITH_REVISION,
-      '2.54.0 (Apple Git-157)',
-      '2.43.0.windows.1',
-    ]) {
+    for (const version of [CONTENTS_WITH_REVISION, '2.54.0 (Apple Git-157)', '2.43.0.windows.1']) {
       const spy = await spyingGit(cwd, { version });
       await blame(spy.git, join(cwd, 'a.php'), 'one\n', 1, null, ENV);
       const [call] = await spy.calls();
@@ -505,6 +535,27 @@ test('the Git version is read once per Git', async () => {
       await blame(wrapper, join(cwd, 'a.php'), 'one\n', revision, null, ENV);
     }
     assert.equal((await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length, 1);
+  });
+});
+
+test('a version Git could not report is asked again on the next blame', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const head = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
+    const failed = join(cwd, 'version-failed');
+    const spy = await spyingGit(cwd, {
+      firstVersion: `[ -e "${failed}" ] || { : > "${failed}"; exit 1; }`,
+    });
+    for (const [revision, named] of [
+      [1, false],
+      [2, NAMES_REVISION],
+    ] as const) {
+      const answer = await blame(spy.git, join(cwd, 'a.php'), 'one\n', revision, null, ENV);
+      assert.ok(answer && 'lines' in answer, String(revision));
+      const calls = await spy.calls();
+      assert.equal(calls.at(-1)?.includes(` - ${head} -- `), named, calls.at(-1));
+    }
   });
 });
 
