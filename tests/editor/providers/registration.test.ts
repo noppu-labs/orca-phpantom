@@ -422,3 +422,76 @@ test('Twig registers only the providers PHPantom answers there, and adds the dot
     '|',
   ]);
 });
+
+// PHPantom 1.1.0 answers `/**` above a declaration with one snippet item that expands into a docblock.
+const DOCBLOCK_ITEM = {
+  label: '/** PHPDoc Block */',
+  kind: 15,
+  insertTextFormat: 2,
+  filterText: '/**',
+  preselect: true,
+  textEdit: {
+    range: { start: { line: 2, character: 4 }, end: { line: 2, character: 7 } },
+    newText:
+      // oxlint-disable-next-line eslint/no-template-curly-in-string -- LSP snippet placeholders, not a template
+      '/**\n * @param array<${1:mixed}> \\$a\n *\n * @throws RuntimeException\n *\n * @return array<${2:mixed}>|null\n */',
+  },
+  additionalTextEdits: [
+    {
+      range: { start: { line: 1, character: 0 }, end: { line: 1, character: 0 } },
+      newText: 'use RuntimeException;\n',
+    },
+  ],
+};
+
+test('typing /** offers the docblock as a snippet that replaces the slashes and adds the throws import', async () => {
+  const { provider, model } = registerAll(
+    { completionProvider: { triggerCharacters: ['*'] } },
+    { 'textDocument/completion': [DOCBLOCK_ITEM] }
+  );
+  const list = await provider('registerCompletionItemProvider').provideCompletionItems(
+    model,
+    position,
+    { triggerKind: 1, triggerCharacter: '*' },
+    token
+  );
+  assert.equal(list.suggestions.length, 1);
+  const [suggestion] = list.suggestions;
+  assert.equal(suggestion.label, '/** PHPDoc Block */');
+  assert.equal(suggestion.insertText, DOCBLOCK_ITEM.textEdit.newText);
+  assert.equal(
+    String(suggestion.insertText).includes(String.raw`\$a`),
+    true,
+    'the escaped dollar survives'
+  );
+  assert.equal(suggestion.insertTextRules, 4, 'InsertAsSnippet');
+  assert.equal(suggestion.filterText, '/**');
+  assert.equal(suggestion.preselect, true);
+  assert.deepEqual(suggestion.range, {
+    startLineNumber: 3,
+    startColumn: 5,
+    endLineNumber: 3,
+    endColumn: 8,
+  });
+  assert.deepEqual(suggestion.additionalTextEdits, [
+    {
+      range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 1 },
+      text: 'use RuntimeException;\n',
+    },
+  ]);
+});
+
+test('PHP and Blade keep the star among the characters that open completion, so /** opens it', () => {
+  for (const language of ['php', 'blade']) {
+    const { provider } = registerAll(
+      { completionProvider: { triggerCharacters: ['$', '>', '*'] } },
+      {},
+      language
+    );
+    assert.equal(
+      (provider('registerCompletionItemProvider').triggerCharacters as string[]).includes('*'),
+      true,
+      language
+    );
+  }
+});
