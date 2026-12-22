@@ -6,9 +6,9 @@ import {
   REQUEST_BUDGET_BYTES,
   REQUEST_BUDGET_OBJECTS,
   splitChanges,
-} from '../../editor/src/split.ts';
-import { DocumentMirror } from '../../src/services/lsp/mirror.ts';
-import { orcaSize } from '../../src/utils/size.ts';
+} from '../../../../editor/src/modules/bridge/split.ts';
+import { DocumentMirror } from '../../../../src/services/lsp/mirror.ts';
+import { orcaSize } from '../../../../src/utils/size.ts';
 
 const ins = (line: number, character: number, text: string) => ({
   range: { start: { line, character }, end: { line, character } },

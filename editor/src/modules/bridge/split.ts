@@ -5,11 +5,11 @@ import {
   LINE_FEED,
   LOW_SURROGATE_MAX,
   LOW_SURROGATE_MIN,
-} from '../../src/constants/characters.ts';
-import { ORCA_ARRAY_BYTES, ORCA_SLOT_BYTES } from '../../src/constants/orca-measure.ts';
-import { BYTES_PER_KIB } from '../../src/constants/units.ts';
-import type { LspContentChange } from '../../src/protocol.ts';
-import { orcaSize } from '../../src/utils/size.ts';
+} from '../../../../src/constants/characters.ts';
+import { ORCA_ARRAY_BYTES, ORCA_SLOT_BYTES } from '../../../../src/constants/orca-measure.ts';
+import { BYTES_PER_KIB } from '../../../../src/constants/units.ts';
+import type { LspContentChange } from '../../../../src/protocol.ts';
+import { orcaSize } from '../../../../src/utils/size.ts';
 
 // Orca refuses a panel request ("panel message exceeds the size limit") whose whole message is over 64 KiB or
 // 10,000 arrays and objects by its own measure (see src/utils/size.ts), not by its JSON.

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { LspBridge } from '../../../editor/src/bridge.ts';
+import type { LspBridge } from '../../../editor/src/modules/bridge/bridge.ts';
 import type { EditorContext } from '../../../editor/src/editor.ts';
 import { OPEN_LENS, registerCodeLenses } from '../../../editor/src/providers/lenses.ts';
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { REQUEST_BUDGET_BYTES, chunkText, encodedSize } from '../../editor/src/split.ts';
+import { REQUEST_BUDGET_BYTES, chunkText, encodedSize } from '../../editor/src/modules/bridge/split.ts';
 import { anyText, fc } from './setup.ts';
 
 // Default-sized strings never reach the real budget, so the small budgets are what make chunkText cut.

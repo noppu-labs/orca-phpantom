@@ -8,8 +8,8 @@ import {
   type AuthorRow,
   type AuthorState,
 } from './author-rows.ts';
-import { BlameRefusedError } from './blame-refused.ts';
-import type { LspBridge } from './bridge.ts';
+import { BlameRefusedError } from './modules/bridge/blame-refused.ts';
+import type { LspBridge } from './modules/bridge/bridge.ts';
 import type { EditorContext } from './editor.ts';
 import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from './git-gutter.ts';
 import { outlineSymbols, type LspSymbol } from './lsp-convert.ts';

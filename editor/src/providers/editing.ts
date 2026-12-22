@@ -4,7 +4,7 @@
 import { isRecord, isTruthy } from '../../../src/utils/json.ts';
 import { languageOfName } from '../../../src/utils/language.ts';
 import { isFileUri } from '../../../src/utils/uri.ts';
-import type { AskOptions, LspBridge } from '../bridge.ts';
+import type { AskOptions, LspBridge } from '../modules/bridge/bridge.ts';
 import type { EditorContext } from '../editor.ts';
 import {
   asksFor,
