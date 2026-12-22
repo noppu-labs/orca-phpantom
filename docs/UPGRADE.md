@@ -1,6 +1,6 @@
 # Upgrading
 
-Every version from 0.2.0 to 0.8.1 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
+Every version from 0.2.0 to 0.8.2 needs Orca 1.4.259 or newer and PHPantom 1.1.0 or newer, and
 has the same commands. The settings are the same too, except that 0.4.0 adds `codeLenses` and
 0.8.0 adds `authorLens` and `authorLensMode`. If you are more than one version behind, read each
 section from yours up.
