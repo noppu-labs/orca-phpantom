@@ -14,8 +14,8 @@ the project, with nothing to switch on. The editor follows Orca's theme, font an
 behaviour, and adds:
 
 - errors and warnings as you type, and completion that adds the `use` line for a class
-- typing `/**` above a function, method, property or class offers a PHPDoc block, with `@param`,
-  `@return` and `@throws` filled in
+- typing `/**` above a declaration offers a PHPDoc block: `@param` and `@return` where the types
+  need more than the signature says, `@throws` for what the body throws, and `@var` for a property
 - hover, signature help, inlay hints, go to definition (also into `vendor/`), find references
 - quick fixes, code actions, formatting, rename within the file, colouring and an outline
 - code lenses above classes and methods: how many references each has, and links to a class's

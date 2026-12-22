@@ -365,7 +365,6 @@ test('a crash closes the watch', async () => {
   assert.equal(tree.closed, 1);
 });
 
-test('the client declares snippet support, which PHPantom needs to offer a docblock snippet', () => {
-  const { completion } = CLIENT_CAPABILITIES.textDocument as any;
-  assert.equal(completion.completionItem.snippetSupport, true);
+test('the client declares snippet support, since the editor inserts snippet items as snippets', () => {
+  assert.equal(CLIENT_CAPABILITIES.textDocument.completion.completionItem.snippetSupport, true);
 });
