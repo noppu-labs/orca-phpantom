@@ -12,7 +12,7 @@
   "useTabs": false,
   "ignorePatterns": [
     "editor/dist/**",
-    "editor/src/vendor/**",
+    "editor/src/modules/document/vendor/**",
     "editor/pages/**",
     "syntaxes/tm-grammars/**",
     ".orca/**",

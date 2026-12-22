@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing';
 
-import { mergeText } from '../../editor/src/merge.ts';
+import { mergeText } from '../../../../editor/src/modules/document/merge.ts';
 
 // Why CPU time, not wall-clock: a busy runner stalls the process without the merge doing more work. A quadratic regression fails this budget; a hang is stopped only by the CI job's time limit.
 const CPU_BUDGET_MS = 400;
