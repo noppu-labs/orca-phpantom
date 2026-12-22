@@ -98,6 +98,23 @@ test('a location symbol, clamping and the first symbol on a line', () => {
   assert.equal(twice.length, 1);
 });
 
+test('a symbol whose range starts far before the blame still gets its row at once', () => {
+  const blame = { authors: AUTHORS, lines: [0, 1, 1], times: [1, 2, 3] };
+  const far = {
+    name: 'far',
+    kind: 12,
+    range: { start: { line: -1e7, character: 0 }, end: { line: 2, character: 0 } },
+    selectionRange: range(0, 0),
+  };
+  const started = Date.now();
+  const [row] = authorRows([far], blame, 'lines');
+  assert.ok(Date.now() - started < 500, `took ${Date.now() - started} ms`);
+  assert.deepEqual(row?.authors, [
+    { lines: 2, name: 'Grace Sample' },
+    { lines: 1, name: 'Ada Example' },
+  ]);
+});
+
 test('rowLabel and rowTooltip copy', () => {
   const row = {
     line: 1,

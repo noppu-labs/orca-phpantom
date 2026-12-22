@@ -37,6 +37,8 @@ import {
   toMarker,
   toSemanticTokens,
 } from '../../editor/src/lsp-convert.ts';
+import { MAX_OUTLINE_DEPTH } from '../../src/constants/outline.ts';
+import { cutOutline } from '../../src/services/outline-cut.ts';
 
 test('positions and ranges convert between 0-based LSP and 1-based Monaco, and back', () => {
   assert.deepEqual(toLspPosition({ lineNumber: 3, column: 5 }), { line: 2, character: 4 });
@@ -208,9 +210,43 @@ test('outlineSymbols cuts a tree nested deeper than an outline can be, without r
   const symbols = outlineSymbols([deep]);
   let depth = 0;
   for (let node = symbols?.[0]; node; node = node.children?.[0]) depth += 1;
-  assert.ok(depth > 1 && depth <= 64, `depth ${depth}`);
+  assert.equal(depth, MAX_OUTLINE_DEPTH);
   // What was cut is still valid to convert and to walk.
   assert.equal(toDocumentSymbols(symbols)[0].name, 'n99999');
+});
+
+test('outlineSymbols drops a symbol whose range has a negative, fractional or infinite position', () => {
+  const at = (line: number) => ({ start: { line, character: 0 }, end: { line: 4, character: 1 } });
+  const odd = [-3e8, 1.5, Number.NEGATIVE_INFINITY].flatMap((line) => [
+    { name: `range ${line}`, kind: 5, range: at(line), selectionRange: outlineRange },
+    { name: `location ${line}`, kind: 12, location: { range: at(line) } },
+  ]);
+  const survivors = outlineSymbols([...odd, documentSymbol('good')]);
+  assert.deepEqual(
+    survivors?.map((symbol) => symbol.name),
+    ['good']
+  );
+});
+
+test('outlineSymbols copies the ranges it keeps', () => {
+  const answer = documentSymbol('A');
+  const [symbol] = outlineSymbols([answer]) ?? [];
+  assert.deepEqual(symbol?.range, outlineRange);
+  assert.notEqual(symbol?.range, answer.range);
+  assert.notEqual(symbol?.range?.start, answer.range.start);
+  assert.notEqual(symbol?.selectionRange, answer.selectionRange);
+});
+
+test('an outline cut by the worker passes the editor check whole', () => {
+  let chain: unknown = documentSymbol('leaf');
+  for (let i = 0; i < MAX_OUTLINE_DEPTH + 4; i += 1) chain = documentSymbol(`n${i}`, [chain]);
+  const unbounded = { bytes: Number.MAX_SAFE_INTEGER, objects: Number.MAX_SAFE_INTEGER };
+  const { kept } = cutOutline([chain], { bytes: 0, objects: 0 }, unbounded);
+  const symbols = outlineSymbols(kept);
+  let depth = 0;
+  for (let node = symbols?.[0]; node; node = node.children?.[0]) depth += 1;
+  assert.equal(depth, MAX_OUTLINE_DEPTH);
+  assert.deepEqual(symbols, kept);
 });
 
 test('markdownValue joins every part of the documentation and says nothing when there is none', () => {

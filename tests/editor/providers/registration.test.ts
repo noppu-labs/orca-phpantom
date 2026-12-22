@@ -385,6 +385,26 @@ test('a code action a server marks preferred with a truthy non-boolean is prefer
   assert.deepEqual(list.actions, [{ title: 'a', isPreferred: true }]);
 });
 
+test('the outline provider keeps the well-formed symbols and answers null for an answer that is no list', async () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+  const good = { name: 'A', kind: 5, range, selectionRange: range };
+  for (const [answer, names] of [
+    [[good, { name: 1 }], ['A']],
+    [{ name: 'A' }, null],
+    [null, null],
+  ] as const) {
+    const { provider, model } = registerAll(
+      { documentSymbolProvider: true },
+      { 'textDocument/documentSymbol': answer }
+    );
+    const symbols = await provider('registerDocumentSymbolProvider').provideDocumentSymbols(
+      model,
+      token
+    );
+    assert.deepEqual(symbols?.map((symbol: { name: string }) => symbol.name) ?? null, names);
+  }
+});
+
 test('Twig registers only the providers PHPantom answers there, and adds the dot and the bar to completion', () => {
   const offered = ['$', '>'];
   const everything = {

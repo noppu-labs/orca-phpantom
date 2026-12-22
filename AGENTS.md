@@ -54,8 +54,8 @@ src/
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
 │   ├── git-head.ts            # gitName and treeEntry: the name Git stores for a file, and what a tree holds at it
 │   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
-│   ├── outline-cut.ts         # cutOutline: an outline too big or too deep for Orca cut to its leading symbols in document order, parents kept; outlineDepth
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
+│   ├── outline-cut.ts         # cutOutline: an outline too big or too deep for Orca cut to its leading symbols in the order PHPantom lists them, parents kept; countSymbols, outlineDepth
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
 │   └── status.ts              # aggregate and renderStatus for the status bar item
 ├── utils/                     # pure, also imported by the editor bundle

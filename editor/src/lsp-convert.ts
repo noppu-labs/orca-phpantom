@@ -358,8 +358,14 @@ function diagnosticsTouching<Diagnostic extends { range: LspRange }>(
   );
 }
 
+// LSP positions are `uinteger`s; a negative, fractional or infinite one would send a walk over lines off for good.
+const isLine = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
 const isPosition = (value: unknown): value is LspPosition =>
-  isRecord(value) && typeof value.line === 'number' && typeof value.character === 'number';
+  isRecord(value) && isLine(value.line) && isLine(value.character);
+const copyRange = ({ start, end }: LspRange): LspRange => ({
+  end: { character: end.character, line: end.line },
+  start: { character: start.character, line: start.line },
+});
 const isRange = (value: unknown): value is LspRange =>
   isRecord(value) && isPosition(value.start) && isPosition(value.end);
 
@@ -392,10 +398,10 @@ function copyOutlineSymbol(value: unknown): LspSymbol | null {
   if (typeof value.detail === 'string') symbol.detail = value.detail;
   if (typeof value.containerName === 'string') symbol.containerName = value.containerName;
   if (isRange(value.range) && isRange(value.selectionRange)) {
-    symbol.range = value.range;
-    symbol.selectionRange = value.selectionRange;
+    symbol.range = copyRange(value.range);
+    symbol.selectionRange = copyRange(value.selectionRange);
   } else if (isRecord(value.location) && isRange(value.location.range)) {
-    symbol.location = { range: value.location.range };
+    symbol.location = { range: copyRange(value.location.range) };
   } else {
     return null;
   }

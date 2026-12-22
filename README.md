@@ -315,7 +315,7 @@ To switch a file to PHPantom, use the view toggle at the top right of the editor
   grammar adds those rules through TextMate injections, which Orca's plugin grammars don't load yet,
   so the plugin moves them to where Orca reads them and that covers Blade outside tags only.
   PHPantom's Blade editor is not affected.
-- The outline can come up empty for a very large class, such as one with 5,820 methods.
+- In a very large class the outline lists only the leading methods (about 1,300 of 5,820); the rest, and their author rows, are left out.
 - A tab whose file the plugin can't identify gets highlighting only and tries again after you save.
   Two files with the same text can't be told apart, such as a Drupal template copied unchanged into
   a theme, until one of them is edited and saved.
