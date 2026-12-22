@@ -2,6 +2,12 @@
 
 import type { GitBlame } from '../../../../src/protocol.ts';
 import { isRecord } from '../../../../src/utils/json.ts';
+import type { EditorContext } from '../../editor.ts';
+import { outlineSymbols, type LspSymbol } from '../../lsp-convert.ts';
+import { noteOutlineCut } from '../../outline-note.ts';
+import type { monaco } from '../../platform/monaco/monaco.ts';
+import { BlameRefusedError } from '../bridge/blame-refused.ts';
+import type { LspBridge } from '../bridge/bridge.ts';
 import {
   authorRows,
   rowLabel,
@@ -9,13 +15,7 @@ import {
   type AuthorRow,
   type AuthorState,
 } from './author-rows.ts';
-import type { EditorContext } from '../../editor.ts';
 import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from './git-gutter.ts';
-import { outlineSymbols, type LspSymbol } from '../../lsp-convert.ts';
-import { BlameRefusedError } from '../bridge/blame-refused.ts';
-import type { LspBridge } from '../bridge/bridge.ts';
-import { noteOutlineCut } from '../../outline-note.ts';
-import type { monaco } from '../../platform/monaco/monaco.ts';
 
 const AUTHOR_REFRESH_MS = 10_000;
 /** The poll waits until the model has been still this long, so it does not blame text mid-word. */

@@ -2,6 +2,7 @@ import { mock } from 'node:test';
 
 import { afterEach, assert, test } from 'orca/testing';
 
+import { BlameRefusedError } from '../../../../editor/src/modules/bridge/blame-refused.ts';
 import {
   AUTHOR_QUIET_MS,
   AUTHOR_REFRESH_MS,
@@ -9,8 +10,10 @@ import {
   TIP_DELAY_MS,
   installAuthorLens,
 } from '../../../../editor/src/modules/git/author-lens.ts';
-import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from '../../../../editor/src/modules/git/git-gutter.ts';
-import { BlameRefusedError } from '../../../../editor/src/modules/bridge/blame-refused.ts';
+import {
+  BACKOFF_TICKS,
+  MISSES_BEFORE_BACKOFF,
+} from '../../../../editor/src/modules/git/git-gutter.ts';
 import { STALE_VERSION } from '../../../../src/constants/blame.ts';
 import type { GitBlame } from '../../../../src/protocol.ts';
 import { withNotes } from '../../../helpers/notes.ts';
