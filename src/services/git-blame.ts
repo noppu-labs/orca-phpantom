@@ -2,6 +2,7 @@ import { NOT_COMMITTED } from '../constants/blame.ts';
 import { CARRIAGE_RETURN, LINE_FEED } from '../constants/characters.ts';
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { GitBlame } from '../protocol.ts';
+import { atLeast } from './binary/find.ts';
 import { gitName, treeEntry, type Git } from './git-head.ts';
 import { gitEnv, runGit } from './git-run.ts';
 
@@ -17,7 +18,16 @@ const AUTHOR_PREFIX = 'author ';
 const AUTHOR_TIME_PREFIX = 'author-time ';
 const IGNORE_REVS_KEY = 'blame.ignorerevsfile';
 const CONFIG_KEYS = String.raw`^(filter\..*|blame\.ignorerevsfile)$`;
+// What Git dies with when the list in blame.ignoreRevsFile cannot be opened (missing, unreadable, a folder) or holds a line that is no object name.
+// The messages are English, so the blame runs with LC_ALL=C. A message not recognised means no retry, and the blame answers null.
+const IGNORE_REVS_FAILURE = /^fatal: (?:could not open object name list|invalid object name): /mu;
+// `git blame --contents <file> <revision>` is refused by older Git (2.41 release notes).
+const CONTENTS_WITH_REVISION = '2.41.0';
+const GIT_VERSION = /^git version (?<version>\d+\.\d+\.\d+)/u;
 const DRIVER_KEY = /^filter\.(?<driver>.*)\.(?:clean|smudge|process|required)$/iu;
+
+// Whether each Git, by path, lets `--contents` come with a revision; asked once, since a Git's version does not change.
+const revisionAllowed = new Map<string, Promise<boolean>>();
 
 type ParsedBlame = Pick<GitBlame, 'authors' | 'lines' | 'times'>;
 
@@ -56,6 +66,20 @@ function parseBlame(porcelain: string, lineCount: number): ParsedBlame {
     }
   }
   return { authors, lines, times };
+}
+
+async function allowsRevision(git: string, cwd: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+  let known = revisionAllowed.get(git);
+  if (known === undefined) {
+    // An unreadable version is not kept, so the next blame asks again; this one blames as older Git does.
+    known = runGit(git, cwd, env, ['--version']).then(({ stdout }) => {
+      const version = GIT_VERSION.exec(stdout)?.groups?.version;
+      return version !== undefined && atLeast(version, CONTENTS_WITH_REVISION);
+    });
+    revisionAllowed.set(git, known);
+    known.catch(() => revisionAllowed.delete(git));
+  }
+  return known.catch(() => false);
 }
 
 // A driver name may be empty or contain dots, so it is everything between `filter.` and the last dot.
@@ -126,14 +150,31 @@ async function gitBlame(
     '-c',
     `filter.${driver}.required=false`,
   ]);
-  const args = [...quiet, 'blame', '--porcelain', '--no-textconv', '--contents', '-', '--', name];
+  // Naming the revision blames the HEAD the id carries, even if HEAD moves after the lookup above.
+  const revisionArgs = (await allowsRevision(git, cwd, env)) ? [hash] : [];
+  const blameArgs = [
+    'blame',
+    '--porcelain',
+    '--no-textconv',
+    '--contents',
+    '-',
+    ...revisionArgs,
+    '--',
+    name,
+  ];
   const options = { input: text, maxBytes: BLAME_MAX_BYTES, timeoutMs: BLAME_TIMEOUT_MS };
-  let blamed = await runGit(git, cwd, env, args, options);
-  if (blamed.status !== 0 && keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY)) {
-    // A blame.ignoreRevsFile that this repository lacks makes Git exit non-zero.
+  // The messages that tell a bad ignore list apart are English.
+  const english = { ...env, LC_ALL: 'C' };
+  let blamed = await runGit(git, cwd, english, [...quiet, ...blameArgs], options);
+  if (
+    blamed.status !== 0 &&
+    keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY) &&
+    IGNORE_REVS_FAILURE.test(blamed.stderr)
+  ) {
+    // A blame.ignoreRevsFile that this repository lacks, cannot read or cannot parse makes Git exit non-zero.
     // Blanking the key does not clear it, but the option does, so retry once without any ignore list.
-    const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...args.slice(quiet.length + 1)];
-    blamed = await runGit(git, cwd, env, plain, options);
+    const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...blameArgs.slice(1)];
+    blamed = await runGit(git, cwd, english, plain, options);
   }
   if (blamed.status !== 0) return null;
   const { authors, lines, times } = parseBlame(blamed.stdout, lineCount);

@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { devNull, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { assert, test as plainTest } from 'orca/testing';
 
+import { NOT_COMMITTED } from '../../../src/constants/blame.ts';
 import { BLAME_MAX_LINES, gitBlame as blame, parseBlame } from '../../../src/services/git-blame.ts';
 import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
 import { gitEnv } from '../../../src/services/git-run.ts';
@@ -328,6 +329,182 @@ test('a config lookup that exits with an error answers null without a blame', as
     assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
     const calls = (await readFile(log, 'utf8')).split('\n').filter((l) => l.includes(' blame '));
     assert.equal(calls.length, 0);
+  });
+});
+
+// A Git that runs the real one, except that it records every `blame` call (its arguments and LC_ALL, one call per line) in `log`.
+// `version` answers `--version`; `beforeBlame` runs as a shell command just before the first blame, as a commit would.
+const spyingGit = async (
+  cwd: string,
+  options: { beforeBlame?: string; version?: string } = {}
+): Promise<{ git: string; calls: () => Promise<string[]> }> => {
+  const log = join(cwd, 'blame-calls.log');
+  const marker = join(cwd, 'blame-hook-ran');
+  // Each Git has its own path, since the version is kept per path.
+  const wrapper = join(cwd, `git-spy-${options.version ?? 'real'}.sh`);
+  const version =
+    options.version === undefined
+      ? ''
+      : `case "$*" in *' --version'*) echo "git version ${options.version}"; exit 0 ;; esac\n`;
+  const hook =
+    options.beforeBlame === undefined
+      ? ''
+      : `[ -e "${marker}" ] || { : > "${marker}"; ${options.beforeBlame}; }\n`;
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\n${version}case "$*" in\n  *' blame '*)\n    echo "LC_ALL=$LC_ALL $*" >> "${log}"\n    ${hook}  ;;\nesac\nexec "${GIT}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  return {
+    calls: async () =>
+      existsSync(log)
+        ? (await readFile(log, 'utf8')).split('\n').filter((line) => line !== '')
+        : [],
+    git: wrapper,
+  };
+};
+
+const IGNORE_RETRY = '--no-ignore-revs-file';
+const NOT_READABLE = process.getuid?.() === 0;
+
+test('an ignoreRevsFile Git cannot read or parse costs one retry, and the blame answers', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const head = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
+    await mkdir(join(cwd, 'dir'));
+    await writeFile(join(cwd, 'bad-hash'), 'not-a-hash\n');
+    await writeFile(join(cwd, 'locked'), 'x\n');
+    await chmod(join(cwd, 'locked'), 0o000);
+    const values = ['missing', 'dir', 'bad-hash', ...(NOT_READABLE ? [] : ['locked'])];
+    for (const value of values) {
+      runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', value);
+      const spy = await spyingGit(cwd);
+      const answer = await blame(spy.git, join(cwd, 'a.php'), 'one\n', 1, null, ENV);
+      assert.ok(answer && 'lines' in answer, value);
+      const calls = await spy.calls();
+      assert.equal(calls.length, 2, value);
+      assert.ok(!calls[0]?.includes(IGNORE_RETRY), value);
+      assert.ok(calls[1]?.includes(IGNORE_RETRY), value);
+      // The retry blames the same named HEAD as the first run (Git 2.41 or newer, which the test machine runs).
+      assert.ok(calls[1]?.includes(` - ${head} -- `), calls[1]);
+      await rm(join(cwd, 'blame-calls.log'));
+    }
+  });
+});
+
+/** How many times blame runs when every blame fails with `message`, through a wrapper around Git. */
+async function blameRunsWhenItFails(cwd: string, message: string): Promise<number> {
+  const log = join(cwd, 'calls.log');
+  const wrapper = join(cwd, 'git-fails.sh');
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\ncase "$*" in\n  *' blame '*) echo blame >> "${log}"; echo '${message}' >&2; exit 128 ;;\nesac\nexec "${GIT}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  assert.equal(await blame(wrapper, join(cwd, 'a.php'), 'one\n', 1, null, ENV), null);
+  return (await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length;
+}
+
+test('a blame that fails for another reason is not retried', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'missing');
+    assert.equal(await blameRunsWhenItFails(cwd, 'fatal: cannot read the object'), 1);
+  });
+});
+
+test('a failing blame with no ignoreRevsFile is not retried either', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    assert.equal(await blameRunsWhenItFails(cwd, 'fatal: could not open object name list: x'), 1);
+  });
+});
+
+test('the blame reads Git messages in the C locale, so the ignore-list retry can recognise them', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const spy = await spyingGit(cwd);
+    await blame(spy.git, join(cwd, 'a.php'), 'one\n', 1, null, { ...ENV, LC_ALL: 'de_DE.UTF-8' });
+    assert.ok((await spy.calls())[0]?.startsWith('LC_ALL=C '));
+  });
+});
+
+test('a document in a folder reads a relative ignoreRevsFile the way Git does', async () => {
+  await withRepo(async (cwd) => {
+    await mkdir(join(cwd, 'sub'));
+    await commitFile(cwd, ADA, 'sub/b.php', 'one\n');
+    runGit(cwd, ADA, 'config', 'blame.ignoreRevsFile', 'missing');
+    const answer = await gitBlame(join(cwd, 'sub', 'b.php'), 'one\n', 1, null);
+    assert.ok(answer && 'lines' in answer);
+    assert.deepEqual(answer.lines, [0]);
+  });
+});
+
+const SINCE_CONTENTS_WITH_REVISION = '2.41.0';
+
+test('a blame names the HEAD it reports, even when a commit lands before Git runs it', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const first = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
+    const commit = `cd "${cwd}" && printf 'one\\ntwo\\n' > a.php && "${GIT}" -c user.name=G -c user.email=g@example.org -c commit.gpgsign=false commit -qam two`;
+    const spy = await spyingGit(cwd, { beforeBlame: commit });
+    const answer = await blame(spy.git, join(cwd, 'a.php'), 'one\ntwo\n', 1, null, ENV);
+    assert.ok(answer && 'lines' in answer);
+    assert.equal(answer.id, `${first}:1`);
+    const [call] = await spy.calls();
+    // The commit landed, so the second line is the second commit's only when Git blamed the moved HEAD.
+    assert.ok(call?.includes(` - ${first} -- `), call);
+    assert.deepEqual(answer.lines, [0, NOT_COMMITTED]);
+  });
+});
+
+test('a Git older than 2.41 blames without a revision, as before', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const first = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
+    for (const version of ['2.40.1', '2.39.5 (Apple Git-154)']) {
+      const spy = await spyingGit(cwd, { version });
+      const answer = await blame(spy.git, join(cwd, 'a.php'), 'one\n', 1, null, ENV);
+      assert.ok(answer && 'lines' in answer, version);
+      const [call] = await spy.calls();
+      assert.ok(call && !call.includes(first), version);
+      await rm(join(cwd, 'blame-calls.log'));
+    }
+    for (const version of [
+      SINCE_CONTENTS_WITH_REVISION,
+      '2.54.0 (Apple Git-157)',
+      '2.43.0.windows.1',
+    ]) {
+      const spy = await spyingGit(cwd, { version });
+      await blame(spy.git, join(cwd, 'a.php'), 'one\n', 1, null, ENV);
+      const [call] = await spy.calls();
+      assert.ok(call?.includes(` - ${first} -- `), version);
+      await rm(join(cwd, 'blame-calls.log'));
+    }
+  });
+});
+
+test('the Git version is read once per Git', async () => {
+  if (windows) return;
+  await withRepo(async (cwd) => {
+    await commitFile(cwd, ADA, 'a.php', 'one\n');
+    const log = join(cwd, 'versions.log');
+    const wrapper = join(cwd, 'git-count.sh');
+    await writeFile(
+      wrapper,
+      `#!/bin/sh\ncase "$*" in *' --version'*) echo v >> "${log}" ;; esac\nexec "${GIT}" "$@"\n`,
+      { mode: 0o755 }
+    );
+    for (const revision of [1, 2, 3]) {
+      await blame(wrapper, join(cwd, 'a.php'), 'one\n', revision, null, ENV);
+    }
+    assert.equal((await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').length, 1);
   });
 });
 
