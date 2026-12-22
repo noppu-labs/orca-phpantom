@@ -59,7 +59,7 @@ function collect(root: string, recursive: boolean, maxFolders?: number, watchFol
 // A quiet period for checks that something was NOT reported; on a slow machine it can only weaken such a check.
 const quiet = async (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Why: on macOS libuv serves every folder watch from one FSEvents stream and restarts it whenever a watch is added or closed, losing what happens meanwhile. A test whose awaited event follows a watch the folder watch adds or drops mid-test cannot wait that out; production uses this mode only on Linux, where CI runs these tests.
+// Why: on macOS libuv serves every folder watch from one FSEvents stream and restarts it whenever a watch is added or closed, losing what happens meanwhile. A test that drops a watched folder and then awaits the one report of that change has nothing to probe in between, so on macOS it can miss it; production uses this mode only on Linux, where CI runs these tests.
 const STREAM_RESTARTS_LOSE_EVENTS = process.platform === 'darwin';
 
 let probes = 0;
@@ -140,9 +140,6 @@ test('folder watch: never watches node_modules or the packages in vendor', async
 });
 
 test('folder watch: a new folder is watched, and the files already in it are reported', async () => {
-  if (STREAM_RESTARTS_LOSE_EVENTS) {
-    return;
-  }
   const root = project();
   const { paths, watch } = collect(root, false);
   try {
@@ -150,6 +147,8 @@ test('folder watch: a new folder is watched, and the files already in it are rep
     mkdirSync(join(root, 'app', 'Models'), { recursive: true });
     writeFileSync(join(root, 'app', 'Models', 'User.php'), '<?php');
     await until(() => paths().has('app/Models/User.php'));
+    // User.php can come from the walk's listing of the new folder, before that folder's own watch is live.
+    await waitUntilArmed(root, 'app/Models', paths);
     writeFileSync(join(root, 'app', 'Models', 'Post.php'), '<?php');
     await until(() => paths().has('app/Models/Post.php'));
   } finally {
