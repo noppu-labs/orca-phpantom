@@ -1,4 +1,5 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
+import { MAX_OUTLINE_DEPTH } from '../../src/constants/outline.ts';
 import type { Language, LspContentChange } from '../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../src/utils/json.ts';
 import { sameUri } from '../../src/utils/uri.ts';
@@ -357,6 +358,11 @@ function diagnosticsTouching<Diagnostic extends { range: LspRange }>(
   );
 }
 
+const isPosition = (value: unknown): value is LspPosition =>
+  isRecord(value) && typeof value.line === 'number' && typeof value.character === 'number';
+const isRange = (value: unknown): value is LspRange =>
+  isRecord(value) && isPosition(value.start) && isPosition(value.end);
+
 interface LspSymbol {
   name: string;
   detail?: string;
@@ -378,7 +384,49 @@ interface MonacoDocumentSymbol {
   children?: MonacoDocumentSymbol[];
 }
 
-const isSymbolList = (value: unknown): value is LspSymbol[] => Array.isArray(value);
+function copyOutlineSymbol(value: unknown): LspSymbol | null {
+  if (!isRecord(value) || typeof value.name !== 'string') return null;
+  const { kind } = value;
+  if (typeof kind !== 'number' || !Number.isFinite(kind)) return null;
+  const symbol: LspSymbol = { kind, name: value.name };
+  if (typeof value.detail === 'string') symbol.detail = value.detail;
+  if (typeof value.containerName === 'string') symbol.containerName = value.containerName;
+  if (isRange(value.range) && isRange(value.selectionRange)) {
+    symbol.range = value.range;
+    symbol.selectionRange = value.selectionRange;
+  } else if (isRecord(value.location) && isRange(value.location.range)) {
+    symbol.location = { range: value.location.range };
+  } else {
+    return null;
+  }
+  return symbol;
+}
+
+/**
+ * The outline as a list of checked symbols, or null when the answer is not a list.
+ * A symbol that is not well formed is left out with its children and the rest stay: an outline is a convenience, and one odd symbol must not blank the whole outline and every author row.
+ * Children nested deeper than MAX_OUTLINE_DEPTH are left out too, so later walks of the tree cannot run away.
+ * The symbols are copies holding only the fields read.
+ */
+function outlineSymbols(value: unknown): LspSymbol[] | null {
+  if (!Array.isArray(value)) return null;
+  const roots: LspSymbol[] = [];
+  const pending: { items: unknown[]; into: LspSymbol[]; depth: number }[] = [
+    { depth: 1, into: roots, items: value },
+  ];
+  for (let work = pending.pop(); work; work = pending.pop()) {
+    for (const item of work.items) {
+      const symbol = copyOutlineSymbol(item);
+      if (!symbol) continue;
+      work.into.push(symbol);
+      if (isRecord(item) && Array.isArray(item.children) && work.depth < MAX_OUTLINE_DEPTH) {
+        symbol.children = [];
+        pending.push({ depth: work.depth + 1, into: symbol.children, items: item.children });
+      }
+    }
+  }
+  return roots;
+}
 
 /** Document symbols (tree or flat list) in Monaco's shape. LSP's symbol kinds are Monaco's plus one. */
 function toDocumentSymbols(symbols: LspSymbol[] | null | undefined): MonacoDocumentSymbol[] {
@@ -632,10 +680,6 @@ interface LspCodeLens {
   data?: unknown;
 }
 
-const isPosition = (value: unknown): value is LspPosition =>
-  isRecord(value) && typeof value.line === 'number' && typeof value.character === 'number';
-const isRange = (value: unknown): value is LspRange =>
-  isRecord(value) && isPosition(value.start) && isPosition(value.end);
 const isCodeLens = (value: unknown): value is LspCodeLens =>
   isRecord(value) && isRange(value.range);
 /** The lenses of an answer that have a line to sit on; null when the answer is no list. */
@@ -735,7 +779,7 @@ export {
   isInlayHintList,
   isSemanticTokensLegend,
   isSignatureHelp,
-  isSymbolList,
+  outlineSymbols,
   isTextEditList,
   isWorkspaceEdit,
 };

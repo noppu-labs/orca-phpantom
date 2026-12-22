@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, assert, test } from 'orca/testing';
 
+import { MAX_OUTLINE_DEPTH } from '../../../src/constants/outline.ts';
 import { Router, type RouterHost } from '../../../src/controllers/router.ts';
 import type { Language, LspRange } from '../../../src/protocol.ts';
 import type { Resolution } from '../../../src/services/binary/resolve.ts';
@@ -942,6 +943,55 @@ test('cuts an oversized list of locations to what Orca accepts, and says how man
   assert.ok(answer.result.length > 1000 && answer.result.length < 6000);
   assert.equal(answer.truncated, 6000 - answer.result.length);
   assert.equal(answer.result[0].uri, 'file:///w/F0.php');
+});
+
+/** A worker with one PHP document open, and a way to send the fake server a request for it. */
+async function oneOpenDocument(): Promise<(method: string, params?: object) => Promise<any>> {
+  const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  return async (method, params = {}) =>
+    worker.request('phpantom.request', { docId: 'd1', session: status.session, method, params });
+}
+
+test('cuts an outline nested deeper than MAX_OUTLINE_DEPTH even when it is small', async () => {
+  const request = await oneOpenDocument();
+  const ask = async (chain: number) => request('textDocument/documentSymbol', { chain });
+  // The chain has one symbol per level, so its depth is how many times `children` can be followed.
+  const levels = (list: unknown): number => {
+    let depth = 0;
+    let level = list;
+    while (Array.isArray(level) && level.length > 0) {
+      depth += 1;
+      const [first]: unknown[] = level;
+      level =
+        typeof first === 'object' && first !== null && 'children' in first ? first.children : [];
+    }
+    return depth;
+  };
+  const deep = await ask(MAX_OUTLINE_DEPTH + 8);
+  assert.equal(levels(deep.result), MAX_OUTLINE_DEPTH);
+  assert.equal(deep.truncated, 8);
+  const shallow = await ask(MAX_OUTLINE_DEPTH);
+  assert.equal(levels(shallow.result), MAX_OUTLINE_DEPTH);
+  assert.equal(shallow.truncated, undefined);
+});
+
+test('cuts an outline that is one class with thousands of methods inside the class, keeping the class', async () => {
+  const request = await oneOpenDocument();
+  const answer = await request('textDocument/documentSymbol');
+  const size = orcaSize(answer);
+  assert.ok(size.objects <= ORCA_MAX_OBJECTS && size.bytes <= 1024 * 1024, JSON.stringify(size));
+  assert.equal(answer.result.length, 1);
+  assert.equal(answer.result[0].name, 'Big');
+  const methods = answer.result[0].children;
+  assert.ok(methods.length > 500 && methods.length < 6000);
+  assert.equal(methods[0].name, 'm0');
+  assert.equal(answer.truncated, 6000 - methods.length);
 });
 
 test('cuts an oversized list of code lenses to the leading ones Orca accepts', async () => {

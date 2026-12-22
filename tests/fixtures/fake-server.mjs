@@ -1,6 +1,6 @@
 // A tiny language server for tests, plain JavaScript with its own framing so `node` runs it directly.
 // FAKE_CONFIG_ITEMS=n: after `initialized`, asks for n configuration items and logs the answer as a warning.
-// Hover answers `len=<text length>`; `fake/text` answers the whole text it holds; `fake/initialize` answers the initialize params it was sent; completion answers 5000 items of about 400 bytes each; references answer 6000 small locations (over Orca's object limit); formatting answers one 1.2 MB edit; semanticTokens/full answers 40,000 tokens (200,000 numbers).
+// Hover answers `len=<text length>`; `fake/text` answers the whole text it holds; `fake/initialize` answers the initialize params it was sent; completion answers 5000 items of about 400 bytes each; references answer 6000 small locations (over Orca's object limit); documentSymbol answers one class holding 6000 methods, or with `chain: n` in its params a small outline nested n levels deep; formatting answers one 1.2 MB edit; semanticTokens/full answers 40,000 tokens (200,000 numbers).
 // FAKE_NULL_PARAMS=1: after `initialized`, sends publishDiagnostics, $/progress and window/logMessage with `params: null`.
 // FAKE_CAPABILITIES=<json>: initialize answers these capabilities instead of the usual ones.
 // FAKE_WATCHERS=<json>: after `initialized`, registers these file watchers (id `watch`), and logs each workspace/didChangeWatchedFiles as a warning.
@@ -200,6 +200,41 @@ const handlers = new Map([
         jsonrpc: '2.0',
         id,
         result: Array.from({ length: 6000 }, (_, i) => ({ uri: `file:///w/F${i}.php`, range })),
+      });
+    },
+  ],
+  [
+    'textDocument/documentSymbol',
+    ({ id, params }) => {
+      const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 9 } };
+      if (typeof params?.chain === 'number') {
+        // A small outline nested `chain` levels deep: one symbol inside the next.
+        let symbol = { name: `s${params.chain}`, kind: 12, range, selectionRange: range };
+        for (let level = params.chain - 1; level >= 1; level -= 1) {
+          symbol = {
+            name: `s${level}`,
+            kind: 12,
+            range,
+            selectionRange: range,
+            children: [symbol],
+          };
+        }
+        send({ jsonrpc: '2.0', id, result: [symbol] });
+        return;
+      }
+      const method = (i) => ({ name: `m${i}`, kind: 6, range, selectionRange: range });
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: [
+          {
+            name: 'Big',
+            kind: 5,
+            range,
+            selectionRange: range,
+            children: Array.from({ length: 6000 }, (_, i) => method(i)),
+          },
+        ],
       });
     },
   ],

@@ -23,6 +23,7 @@ import {
   markdownValue,
   markerSeverity,
   normalizeLocations,
+  outlineSymbols,
   renameRange,
   splitWorkspaceEdit,
   toDocumentSymbols,
@@ -142,6 +143,74 @@ test('toDocumentSymbols converts a tree and a flat list', () => {
   ]) as { detail: string }[];
   assert.equal(flat[0].detail, 'mod');
   assert.deepEqual(toDocumentSymbols(null), []);
+});
+
+const outlineRange = { start: { line: 0, character: 0 }, end: { line: 4, character: 1 } };
+const documentSymbol = (name: string, children?: unknown[]) => ({
+  name,
+  kind: 5,
+  range: outlineRange,
+  selectionRange: outlineRange,
+  ...(children ? { children } : {}),
+});
+
+test('outlineSymbols takes a tree of document symbols and a flat list of symbol information', () => {
+  const tree = [documentSymbol('A', [documentSymbol('m')])];
+  assert.deepEqual(outlineSymbols(tree), tree);
+  const flat = [{ name: 'f', kind: 12, location: { uri: 'file:///a', range: outlineRange } }];
+  assert.deepEqual(outlineSymbols(flat), [
+    { name: 'f', kind: 12, location: { range: outlineRange } },
+  ]);
+  assert.deepEqual(outlineSymbols([]), []);
+});
+
+test('outlineSymbols refuses what is not a list', () => {
+  for (const value of [null, undefined, 'x', 3, {}, { name: 'A' }]) {
+    assert.equal(outlineSymbols(value), null);
+  }
+});
+
+test('outlineSymbols drops a malformed symbol with its children and keeps the rest', () => {
+  const broken = [
+    null,
+    'x',
+    { kind: 5, range: outlineRange, selectionRange: outlineRange },
+    { name: 7, kind: 5, range: outlineRange, selectionRange: outlineRange },
+    { name: 'k', kind: '5', range: outlineRange, selectionRange: outlineRange },
+    { name: 'noRanges', kind: 5 },
+    { name: 'half', kind: 5, range: outlineRange },
+    { name: 'badRange', kind: 5, range: { start: 1, end: 2 }, selectionRange: outlineRange },
+    { name: 'badLocation', kind: 5, location: {} },
+    { ...documentSymbol('parent'), children: [{ name: 'bad' }] },
+    { ...documentSymbol('badKids'), children: 'none' },
+  ];
+  const survivors = outlineSymbols([documentSymbol('first'), ...broken, documentSymbol('last')]);
+  assert.deepEqual(
+    survivors?.map((symbol) => symbol.name),
+    ['first', 'parent', 'badKids', 'last']
+  );
+  assert.deepEqual(survivors?.[1].children, []);
+  assert.equal(survivors?.[2].children, undefined);
+});
+
+test('outlineSymbols keeps only the fields it checked', () => {
+  const [symbol] = outlineSymbols([
+    { ...documentSymbol('A'), detail: 4, containerName: 'c', extra: { deep: true } },
+  ]) ?? [{ name: '', kind: 0 }];
+  assert.equal(symbol.detail, undefined);
+  assert.equal(symbol.containerName, 'c');
+  assert.equal('extra' in symbol, false);
+});
+
+test('outlineSymbols cuts a tree nested deeper than an outline can be, without recursing', () => {
+  let deep: unknown = documentSymbol('leaf');
+  for (let i = 0; i < 100_000; i += 1) deep = documentSymbol(`n${i}`, [deep]);
+  const symbols = outlineSymbols([deep]);
+  let depth = 0;
+  for (let node = symbols?.[0]; node; node = node.children?.[0]) depth += 1;
+  assert.ok(depth > 1 && depth <= 64, `depth ${depth}`);
+  // What was cut is still valid to convert and to walk.
+  assert.equal(toDocumentSymbols(symbols)[0].name, 'n99999');
 });
 
 test('markdownValue joins every part of the documentation and says nothing when there is none', () => {
