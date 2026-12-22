@@ -26,7 +26,7 @@ const CONTENTS_WITH_REVISION = '2.41.0';
 const GIT_VERSION = /^git version (?<version>\d+\.\d+\.\d+)/u;
 const DRIVER_KEY = /^filter\.(?<driver>.*)\.(?:clean|smudge|process|required)$/iu;
 
-// Whether each Git, by path, lets `--contents` come with a revision; asked once, since a Git's version does not change.
+// Whether each Git, by path, lets `--contents` come with a revision; asked once per Git path while the answer is good.
 const revisionAllowed = new Map<string, Promise<boolean>>();
 
 type ParsedBlame = Pick<GitBlame, 'authors' | 'lines' | 'times'>;
@@ -71,11 +71,16 @@ function parseBlame(porcelain: string, lineCount: number): ParsedBlame {
 async function allowsRevision(git: string, cwd: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   let known = revisionAllowed.get(git);
   if (known === undefined) {
-    // An unreadable version is not kept, so the next blame asks again; this one blames as older Git does.
-    known = runGit(git, cwd, env, ['--version']).then(({ stdout }) => {
-      const version = GIT_VERSION.exec(stdout)?.groups?.version;
-      return version !== undefined && atLeast(version, CONTENTS_WITH_REVISION);
+    // Only a version Git reported cleanly is kept. A failed or unparsed one is dropped, so the next blame asks again, and this one blames as older Git does.
+    const asked = runGit(git, cwd, env, ['--version']).then(({ status, stdout }) => {
+      const version = status === 0 ? GIT_VERSION.exec(stdout)?.groups?.version : undefined;
+      if (version === undefined) {
+        if (revisionAllowed.get(git) === asked) revisionAllowed.delete(git);
+        return false;
+      }
+      return atLeast(version, CONTENTS_WITH_REVISION);
     });
+    known = asked;
     revisionAllowed.set(git, known);
     known.catch(() => revisionAllowed.delete(git));
   }
@@ -163,7 +168,6 @@ async function gitBlame(
     name,
   ];
   const options = { input: text, maxBytes: BLAME_MAX_BYTES, timeoutMs: BLAME_TIMEOUT_MS };
-  // The messages that tell a bad ignore list apart are English.
   const english = { ...env, LC_ALL: 'C' };
   let blamed = await runGit(git, cwd, english, [...quiet, ...blameArgs], options);
   if (
@@ -171,7 +175,7 @@ async function gitBlame(
     keys.some((key) => key.toLowerCase() === IGNORE_REVS_KEY) &&
     IGNORE_REVS_FAILURE.test(blamed.stderr)
   ) {
-    // A blame.ignoreRevsFile that this repository lacks, cannot read or cannot parse makes Git exit non-zero.
+    // A blame.ignoreRevsFile that is missing, unreadable or holds a line that is no object name makes Git exit non-zero.
     // Blanking the key does not clear it, but the option does, so retry once without any ignore list.
     const plain = [...quiet, 'blame', '--no-ignore-revs-file', ...blameArgs.slice(1)];
     blamed = await runGit(git, cwd, english, plain, options);
@@ -181,4 +185,12 @@ async function gitBlame(
   return { authors, id, lines, times, version: revision };
 }
 
-export { BLAME_MAX_BYTES, BLAME_MAX_LINES, BLAME_TIMEOUT_MS, countLines, gitBlame, parseBlame };
+export {
+  BLAME_MAX_BYTES,
+  BLAME_MAX_LINES,
+  BLAME_TIMEOUT_MS,
+  CONTENTS_WITH_REVISION,
+  countLines,
+  gitBlame,
+  parseBlame,
+};
