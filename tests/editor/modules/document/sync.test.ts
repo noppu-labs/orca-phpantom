@@ -1,6 +1,10 @@
 import { assert, test, mockEditorHost } from 'orca/testing';
 
-import { bindDocument, flushWhenHidden, type TextView } from '../../../../editor/src/modules/document/sync.ts';
+import {
+  bindDocument,
+  flushWhenHidden,
+  type TextView,
+} from '../../../../editor/src/modules/document/sync.ts';
 
 function fakeView(initial = ''): TextView & { type: (text: string) => void } {
   let value = initial;
