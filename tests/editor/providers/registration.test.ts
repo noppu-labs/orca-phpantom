@@ -6,6 +6,7 @@ import type { LspBridge } from '../../../editor/src/bridge.ts';
 import type { EditorContext } from '../../../editor/src/editor.ts';
 import { registerEditingProviders } from '../../../editor/src/providers/editing.ts';
 import { registerReadingProviders } from '../../../editor/src/providers/reading.ts';
+import { withNotes } from '../../helpers/notes.ts';
 
 // A Monaco that records each provider registered, and a bridge that answers each method from a table.
 // Pins which values of a capability or an answer each provider takes as "there", so the condition rewrite keeps it.
@@ -84,7 +85,7 @@ function fakeContext(language = 'php') {
   return { ctx, model, registrations, provider };
 }
 
-function fakeBridge(answers: Record<string, unknown> = {}) {
+function fakeBridge(answers: Record<string, unknown> = {}, truncated = 0) {
   const asked: { method: string; params: any }[] = [];
   const answer = (method: string): unknown => (method in answers ? answers[method] : null);
   const bridge = {
@@ -95,7 +96,7 @@ function fakeBridge(answers: Record<string, unknown> = {}) {
     },
     askDetailed: async (method: string, params: object) => {
       asked.push({ method, params });
-      return { result: answer(method), truncated: 0 };
+      return { result: answer(method), truncated };
     },
     peek: async () => null,
     onRefresh: () => disposable,
@@ -130,10 +131,11 @@ const READING_KEYS = [
 function registerAll(
   capabilities: Record<string, unknown>,
   answers: Record<string, unknown> = {},
-  language = 'php'
+  language = 'php',
+  truncated = 0
 ) {
   const context = fakeContext(language);
-  const { bridge, asked } = fakeBridge(answers);
+  const { bridge, asked } = fakeBridge(answers, truncated);
   registerEditingProviders(context.ctx, bridge, capabilities);
   registerReadingProviders(context.ctx, bridge, capabilities);
   return { ...context, asked };
@@ -383,6 +385,43 @@ test('a code action a server marks preferred with a truthy non-boolean is prefer
     token
   );
   assert.deepEqual(list.actions, [{ title: 'a', isPreferred: true }]);
+});
+
+test('the outline provider keeps the well-formed symbols and answers null for an answer that is no list', async () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+  const good = { name: 'A', kind: 5, range, selectionRange: range };
+  for (const [answer, names] of [
+    [[good, { name: 1 }], ['A']],
+    [{ name: 'A' }, null],
+    [null, null],
+  ] as const) {
+    const { provider, model } = registerAll(
+      { documentSymbolProvider: true },
+      { 'textDocument/documentSymbol': answer }
+    );
+    const symbols = await provider('registerDocumentSymbolProvider').provideDocumentSymbols(
+      model,
+      token
+    );
+    assert.deepEqual(symbols?.map((symbol: { name: string }) => symbol.name) ?? null, names);
+  }
+});
+
+test('an outline the worker cut says so in a note', async () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+  const good = { name: 'A', kind: 5, range, selectionRange: range };
+  const notes = await withNotes(async () => {
+    const { provider, model } = registerAll(
+      { documentSymbolProvider: true },
+      { 'textDocument/documentSymbol': [good] },
+      'php',
+      4520
+    );
+    await provider('registerDocumentSymbolProvider').provideDocumentSymbols(model, token);
+  });
+  assert.deepEqual(notes, [
+    'The outline was too large to send whole: its last 4,520 symbols, and their author rows, are left out.',
+  ]);
 });
 
 test('Twig registers only the providers PHPantom answers there, and adds the dot and the bar to completion', () => {

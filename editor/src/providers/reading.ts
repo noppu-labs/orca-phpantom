@@ -31,6 +31,7 @@ import {
   type LspTextEdit,
 } from '../lsp-convert.ts';
 import type { monaco } from '../monaco.ts';
+import { noteOutlineCut } from '../outline-note.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -295,8 +296,11 @@ function registerReadingProviders(
         displayName: SERVER_NAME,
         async provideDocumentSymbols(textModel, token) {
           if (!ours(textModel)) return null;
-          const result = await ask('textDocument/documentSymbol', {}, token, 'background');
-          const symbols = outlineSymbols(result);
+          const answer = await withSignal(token, async (signal) =>
+            bridge.askDetailed('textDocument/documentSymbol', {}, signal, { kind: 'background' })
+          );
+          if (answer) noteOutlineCut(answer.truncated);
+          const symbols = outlineSymbols(answer?.result);
           return symbols ? toDocumentSymbols(symbols) : null;
         },
       })

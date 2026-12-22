@@ -55,7 +55,7 @@ function sorted<Item>(items: Iterable<Item>, compare: (left: Item, right: Item) 
   return [...items].sort(compare);
 }
 
-/** Committed lines of `first`..`last` (1-based, inclusive) per author, in the order `compare` ranks them. */
+/** Committed lines of `first`..`last` (1-based, inclusive, kept within the blame) per author, in the order `compare` ranks them. */
 function tally(
   blame: Blame,
   first: number,
@@ -63,7 +63,8 @@ function tally(
   compare: (left: Tally, right: Tally) => number
 ): Tally[] {
   const found = new Map<number, Tally>();
-  for (let line = first; line <= last; line += 1) {
+  const end = Math.min(last, blame.lines.length);
+  for (let line = Math.max(first, 1); line <= end; line += 1) {
     const index = blame.lines[line - 1] ?? NOT_COMMITTED;
     const name = blame.authors[index];
     if (index < 0 || name === undefined) {

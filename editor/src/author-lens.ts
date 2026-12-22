@@ -14,6 +14,7 @@ import type { EditorContext } from './editor.ts';
 import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from './git-gutter.ts';
 import { outlineSymbols, type LspSymbol } from './lsp-convert.ts';
 import type { monaco } from './monaco.ts';
+import { noteOutlineCut } from './outline-note.ts';
 
 const AUTHOR_REFRESH_MS = 10_000;
 /** The poll waits until the model has been still this long, so it does not blame text mid-word. */
@@ -76,7 +77,7 @@ function indentColumns(text: string, tabSize: number): number {
 
 function installAuthorLens(
   { editor, model, monaco: api }: EditorContext,
-  bridge: Pick<LspBridge, 'gitBlame' | 'ask'>,
+  bridge: Pick<LspBridge, 'gitBlame' | 'askDetailed'>,
   page: Page = document
 ): {
   dispose: () => void;
@@ -330,6 +331,21 @@ function installAuthorLens(
 
   const outdated = (asked: number): boolean => disposed || !state.on || asked !== epoch;
 
+  /** PHPantom's outline, checked, or null when it failed or the turn that asked is over; notes when the worker cut it. */
+  async function askOutline(asked: number): Promise<LspSymbol[] | null> {
+    let answer: Awaited<ReturnType<LspBridge['askDetailed']>>;
+    try {
+      answer = await bridge.askDetailed('textDocument/documentSymbol', {}, abort.signal, {
+        kind: 'background',
+      });
+    } catch {
+      return null;
+    }
+    if (outdated(asked) || !answer) return null;
+    noteOutlineCut(answer.truncated);
+    return outlineSymbols(answer.result);
+  }
+
   /**
    * Only the two requests are caught: a blame Git could not finish keeps the rows until the text
    * changes or the tab is focused or shown; a refused blame or a failed outline, until the next tick.
@@ -370,16 +386,7 @@ function installAuthorLens(
     } else {
       return null;
     }
-    let outline: unknown;
-    try {
-      outline = await bridge.ask('textDocument/documentSymbol', {}, abort.signal, {
-        kind: 'background',
-      });
-    } catch {
-      return null;
-    }
-    if (outdated(asked)) return null;
-    const symbols = outlineSymbols(outline);
+    const symbols = await askOutline(asked);
     if (!symbols || model.getVersionId() !== blame.version) return null;
     return { blame, symbols };
   }
