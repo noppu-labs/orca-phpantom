@@ -37,9 +37,9 @@ import {
   toMarkdown,
   toMarker,
   toSemanticTokens,
-} from '../../editor/src/lsp-convert.ts';
-import { MAX_OUTLINE_DEPTH } from '../../src/constants/outline.ts';
-import { cutOutline } from '../../src/services/outline-cut.ts';
+} from '../../../../../editor/src/modules/language/lsp/lsp-convert.ts';
+import { MAX_OUTLINE_DEPTH } from '../../../../../src/constants/outline.ts';
+import { cutOutline } from '../../../../../src/services/outline-cut.ts';
 
 test('positions and ranges convert between 0-based LSP and 1-based Monaco, and back', () => {
   assert.deepEqual(toLspPosition({ lineNumber: 3, column: 5 }), { line: 2, character: 4 });

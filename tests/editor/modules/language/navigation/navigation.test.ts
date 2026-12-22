@@ -9,8 +9,8 @@ import {
   moreResultsNote,
   PeekModels,
   peekBatch,
-} from '../../editor/src/navigation.ts';
-import { renameReachesOtherFiles } from '../../editor/src/providers/editing.ts';
+} from '../../../../../editor/src/modules/language/navigation/navigation.ts';
+import { renameReachesOtherFiles } from '../../../../../editor/src/modules/language/editing.ts';
 
 const r = (
   startLineNumber: number,

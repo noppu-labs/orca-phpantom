@@ -2,11 +2,11 @@
 // Monaco shows only models it has, so the files a result points at get read-only models for its previews (peek, Cmd-hover), and opening one goes to the worker, which opens the file in an Orca tab.
 // The pure parts here take no Monaco, so Node can test them.
 
-import { sameUri } from '../../src/utils/uri.ts';
-import type { EditorContext } from './editor.ts';
-import { toLspRange, type MonacoRange } from './lsp-convert.ts';
-import type { LspBridge } from './modules/bridge/bridge.ts';
-import { showNote } from './platform/monaco/notes.ts';
+import { sameUri } from '../../../../../src/utils/uri.ts';
+import type { EditorContext } from '../../../editor.ts';
+import { toLspRange, type MonacoRange } from '../lsp/lsp-convert.ts';
+import type { LspBridge } from '../../bridge/bridge.ts';
+import { showNote } from '../../../platform/monaco/notes.ts';
 
 interface Disposable {
   dispose: () => void;

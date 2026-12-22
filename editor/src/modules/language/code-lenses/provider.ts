@@ -1,8 +1,8 @@
 // Monaco's code lenses answered by PHPantom through the bridge: the lines above a class or a method that count its references, name the routes that reach it, and link it to its tests, factory, policy and migrations.
 // A lens that lists places becomes a link: one place is gone to, several open in the peek. Any other lens is shown as text.
 
-import { isRecord, isTruthy } from '../../../src/utils/json.ts';
-import type { EditorContext } from '../editor.ts';
+import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
+import type { EditorContext } from '../../../editor.ts';
 import {
   codeLensList,
   codeLensWanted,
@@ -13,12 +13,12 @@ import {
   type LspCommand,
   type LspPosition,
   type MonacoRange,
-} from '../lsp-convert.ts';
-import type { LspBridge } from '../modules/bridge/bridge.ts';
-import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../navigation.ts';
-import type { CommandRunner, monaco } from '../platform/monaco/monaco.ts';
-import { clearNote, showNote } from '../platform/monaco/notes.ts';
-import { capability, disposeAll, noop, withSignal, type Disposable } from './shared.ts';
+} from '../lsp/lsp-convert.ts';
+import type { LspBridge } from '../../bridge/bridge.ts';
+import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../navigation/navigation.ts';
+import type { CommandRunner, monaco } from '../../../platform/monaco/monaco.ts';
+import { clearNote, showNote } from '../../../platform/monaco/notes.ts';
+import { capability, disposeAll, noop, withSignal, type Disposable } from '../lsp/shared.ts';
 
 /** The command a lens link runs here, with where the list opens from, the places, and how many places the worker cut. */
 const OPEN_LENS = 'phpantom.openLens';

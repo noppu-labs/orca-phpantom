@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { LspSymbol } from '../../editor/src/lsp-convert.ts';
+import type { LspSymbol } from '../../editor/src/modules/language/lsp/lsp-convert.ts';
 import { authorRows } from '../../editor/src/modules/git/author-rows.ts';
 import { fc } from './setup.ts';
 

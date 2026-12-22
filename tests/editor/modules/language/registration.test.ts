@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { EditorContext } from '../../../editor/src/editor.ts';
-import type { LspBridge } from '../../../editor/src/modules/bridge/bridge.ts';
-import { registerEditingProviders } from '../../../editor/src/providers/editing.ts';
-import { registerReadingProviders } from '../../../editor/src/providers/reading.ts';
-import { withNotes } from '../../helpers/notes.ts';
+import type { EditorContext } from '../../../../editor/src/editor.ts';
+import type { LspBridge } from '../../../../editor/src/modules/bridge/bridge.ts';
+import { registerEditingProviders } from '../../../../editor/src/modules/language/editing.ts';
+import { registerReadingProviders } from '../../../../editor/src/modules/language/reading.ts';
+import { withNotes } from '../../../helpers/notes.ts';
 
 // A Monaco that records each provider registered, and a bridge that answers each method from a table.
 // Pins which values of a capability or an answer each provider takes as "there", so the condition rewrite keeps it.

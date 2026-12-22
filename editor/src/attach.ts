@@ -2,18 +2,18 @@
 
 import type { AttachStatus } from '../../src/protocol.ts';
 import type { EditorContext } from './editor.ts';
-import { fromLspRange, toLspContentChange } from './lsp-convert.ts';
+import { fromLspRange, toLspContentChange } from './modules/language/lsp/lsp-convert.ts';
 import { LspBridge, type DocumentSource } from './modules/bridge/bridge.ts';
 import { installAuthorLens } from './modules/git/author-lens.ts';
 import type { AuthorState } from './modules/git/author-rows.ts';
 import { installGitGutter } from './modules/git/git-gutter.ts';
-import { installOpener } from './navigation.ts';
+import { installOpener } from './modules/language/navigation/navigation.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
 import { clearNote, showNote } from './platform/monaco/notes.ts';
 import { frameHost, watchAuthorLens, watchCodeLenses } from './platform/orca/frame-host.ts';
-import { showDiagnostics } from './providers/diagnostics.ts';
-import { registerEditingProviders } from './providers/editing.ts';
-import { registerReadingProviders } from './providers/reading.ts';
+import { showDiagnostics } from './modules/language/diagnostics/provider.ts';
+import { registerEditingProviders } from './modules/language/editing.ts';
+import { registerReadingProviders } from './modules/language/reading.ts';
 
 // oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the author rows' styles with the editor.
 import './modules/git/author-lens.css';

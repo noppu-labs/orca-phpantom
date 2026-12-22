@@ -1,6 +1,6 @@
 // The note that says an outline came back cut, so a method missing from it, or missing its author row, is not read as absent.
 
-import { clearNote, showNote } from './platform/monaco/notes.ts';
+import { clearNote, showNote } from '../../../platform/monaco/notes.ts';
 
 const OUTLINE_NOTE = 'outline-cut';
 
