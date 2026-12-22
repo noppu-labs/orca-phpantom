@@ -30,7 +30,7 @@ import {
   type LspPosition,
   type LspTextEdit,
 } from '../lsp-convert.ts';
-import type { monaco } from '../monaco.ts';
+import type { monaco } from '../platform/monaco/monaco.ts';
 import { noteOutlineCut } from '../outline-note.ts';
 import {
   SERVER_NAME,

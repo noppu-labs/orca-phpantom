@@ -60,7 +60,7 @@ await build({
   splitting: true,
 });
 // Why a second build: the worker is loaded on its own and must not depend on the page's chunks.
-await build({ ...shared, entryPoints: { 'editor.worker': 'editor/src/editor.worker.ts' } });
+await build({ ...shared, entryPoints: { 'editor.worker': 'editor/src/platform/monaco/editor.worker.ts' } });
 
 // Why: esbuild also writes the CSS of a split chunk to chunks/*.css, but no page loads those files.
 // One that only repeats main.css is deleted. One with rules of its own fails the build, because its styles would never apply.

@@ -14,9 +14,9 @@ import {
   type LspPosition,
   type MonacoRange,
 } from '../lsp-convert.ts';
-import type { CommandRunner, monaco } from '../monaco.ts';
+import type { CommandRunner, monaco } from '../platform/monaco/monaco.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../navigation.ts';
-import { clearNote, showNote } from '../notes.ts';
+import { clearNote, showNote } from '../platform/monaco/notes.ts';
 import { capability, disposeAll, noop, withSignal, type Disposable } from './shared.ts';
 
 /** The command a lens link runs here, with where the list opens from, the places, and how many places the worker cut. */

@@ -11,7 +11,7 @@ import {
   themeColors,
   themeRules,
   typographyOptions,
-} from '../../editor/src/theme.ts';
+} from '../../../../editor/src/platform/monaco/theme.ts';
 
 test('every semantic token type has a rule in both themes', () => {
   for (const dark of [true, false]) {
@@ -67,7 +67,7 @@ test('styles the container the context menu sits in', () => {
 test("the bundled Monaco still sets its colour variables on the editor container's class", () => {
   // The context menu's shadow host sits in #root, outside .monaco-editor, so it only sees the
   // --vscode-* variables through this rule. A Monaco that renames the selector brings the bug back.
-  const dist = new URL('../../editor/dist/', import.meta.url);
+  const dist = new URL('../../../../editor/dist/', import.meta.url);
   const bundle = readdirSync(dist, { encoding: 'utf8', recursive: true })
     .filter((file) => file.endsWith('.js'))
     .map((file) => readFileSync(new URL(file, dist), 'utf8'))

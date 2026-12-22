@@ -19,8 +19,8 @@ import { conf, language } from 'monaco-editor/languages/definitions/html/html';
 import { ICommandService } from 'monaco-editor/platform/commands/common/commands';
 import { ILabelService } from 'monaco-editor/platform/label/common/label';
 
-import { isRecord } from '../../src/utils/json.ts';
-import { bladeGrammar } from './blade.ts';
+import { isRecord } from '../../../../src/utils/json.ts';
+import { bladeGrammar } from './languages/blade.ts';
 import { ModelLabels } from './labels.ts';
 
 // Monaco's background worker sits beside the bundle in editor/dist.

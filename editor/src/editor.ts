@@ -3,10 +3,10 @@
 import type { Language } from '../../src/protocol.ts';
 import { pageLanguage } from '../../src/utils/language.ts';
 import { modelView } from './model-view.ts';
-import { commandRunner, monaco, nameModel, type CommandRunner } from './monaco.ts';
-import { showNote } from './notes.ts';
+import { commandRunner, monaco, nameModel, type CommandRunner } from './platform/monaco/monaco.ts';
+import { showNote } from './platform/monaco/notes.ts';
 import { bindDocument, flushWhenHidden } from './sync.ts';
-import { defineThemes, styleContainer, THEME_NAME, typographyOptions } from './theme.ts';
+import { defineThemes, styleContainer, THEME_NAME, typographyOptions } from './platform/monaco/theme.ts';
 
 interface EditorContext {
   monaco: typeof monaco;
