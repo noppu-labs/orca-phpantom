@@ -540,23 +540,29 @@ test('the Git version is read once per Git', async () => {
 
 test('a version Git could not report is asked again on the next blame', async () => {
   if (windows) return;
-  await withRepo(async (cwd) => {
-    await commitFile(cwd, ADA, 'a.php', 'one\n');
-    const head = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
-    const failed = join(cwd, 'version-failed');
-    const spy = await spyingGit(cwd, {
-      firstVersion: `[ -e "${failed}" ] || { : > "${failed}"; exit 1; }`,
+  // The first `--version` fails, or succeeds with output that names no version.
+  for (const firstAnswer of ['exit 1;', 'echo garbage; exit 0;']) {
+    await withRepo(async (cwd) => {
+      await commitFile(cwd, ADA, 'a.php', 'one\n');
+      const head = runGit(cwd, ADA, 'rev-parse', 'HEAD').trim();
+      const answered = join(cwd, 'version-answered');
+      const asked = join(cwd, 'versions.log');
+      const spy = await spyingGit(cwd, {
+        firstVersion: `echo v >> "${asked}"; [ -e "${answered}" ] || { : > "${answered}"; ${firstAnswer} }`,
+      });
+      for (const [revision, named] of [
+        [1, false],
+        [2, NAMES_REVISION],
+      ] as const) {
+        const answer = await blame(spy.git, join(cwd, 'a.php'), 'one\n', revision, null, ENV);
+        assert.ok(answer && 'lines' in answer, `${firstAnswer} ${revision}`);
+        const calls = await spy.calls();
+        assert.equal(calls.at(-1)?.includes(` - ${head} -- `), named, calls.at(-1));
+      }
+      const versions = (await readFile(asked, 'utf8')).split('\n').filter((line) => line !== '');
+      assert.equal(versions.length, 2, firstAnswer);
     });
-    for (const [revision, named] of [
-      [1, false],
-      [2, NAMES_REVISION],
-    ] as const) {
-      const answer = await blame(spy.git, join(cwd, 'a.php'), 'one\n', revision, null, ENV);
-      assert.ok(answer && 'lines' in answer, String(revision));
-      const calls = await spy.calls();
-      assert.equal(calls.at(-1)?.includes(` - ${head} -- `), named, calls.at(-1));
-    }
-  });
+  }
 });
 
 const HASH_A = 'a'.repeat(40);
