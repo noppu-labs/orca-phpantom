@@ -156,13 +156,14 @@ Where new code goes:
 - Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`.
 - `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme, languages and notes, `orca/` for Orca's frame API.
 - `editor/src/modules/` holds one folder per domain.
-- A language feature gets its own folder under `editor/src/modules/language/`, with a `provider.ts`; what several features share goes in `lsp/`. `reading.ts` and `editing.ts` hold the features not split out yet.
+- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. Not split out yet: `reading.ts`, `editing.ts`, and the per-feature parts of `lsp/lsp-convert.ts`.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules
 
 - Worker code imports only `orca` modules, Node builtins and relative files: Orca loads it without a bundler, and `orca plugin test` refuses any other bare import. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`.
 - `editor/dist` is committed and must match a fresh `npm run build`; CI fails on any difference. Rebuild and commit it after changing `editor/src` or bumping `monaco-editor`, `esbuild` or `dompurify`.
+- Leave a blank line between a file's header comment and its first import. oxfmt moves a comment that touches an import along with it.
 - `dompurify` is a direct dev dependency with an override, and the build swaps Monaco's own copy for it. Bump it there, never through `npm audit fix`.
 - `syntaxes/tm-grammars` is committed build output too: never edit it by hand. Rebuild and commit it after bumping `tm-grammars` or changing the manifest's `syntaxes`. Only the `blade` syntax declares `extensions`; a helper grammar with an extension or file name would take over files Orca colours itself.
 - No symlinks, archives, files with the executable bit, native modules, bytecode or TTF/OTF fonts in the repo. Orca refuses a plugin that holds one; `tests/ship-set.test.ts` checks every tracked file. That is why `AGENTS.md` and `CLAUDE.md` are two files.

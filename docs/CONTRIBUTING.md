@@ -80,7 +80,7 @@ src/                  # the worker Orca runs (manifest main: src/main.ts)
 └── constants/        # blame.ts, characters.ts, languages.ts, orca-measure.ts, units.ts: fixed values, no imports
 editor/
 ├── pages/            # blade.html, php.html, twig.html: the manifest's editor entries
-├── src/              # Monaco, the bridge to the worker, the language feature providers, the Git gutter, the author rows
+├── src/              # the editor that runs in each tab
 │   ├── platform/     # Monaco's setup and Orca's frame API
 │   └── modules/      # the bridge to the worker, the document session, the Git gutter and author rows, the language features
 └── dist/             # build output, committed
