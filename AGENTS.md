@@ -79,9 +79,6 @@ editor/
 │   ├── main.ts                # bundle entry: startEditor, then attachLanguageServer
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
 │   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers, gutter, author rows
-│   ├── navigation.ts          # opening other files, read-only peek models
-│   ├── lsp-convert.ts         # pure LSP <-> Monaco conversions
-│   ├── outline-note.ts        # noteOutlineCut: the note that says how many symbols the worker cut from an outline
 │   ├── modules/
 │   │   ├── bridge/
 │   │   │   ├── blame-refused.ts    # BlameRefusedError: the bridge's own refusal of a blame, asked again on the next tick
@@ -94,12 +91,26 @@ editor/
 │   │   │   ├── merge.ts            # mergeText: three-way line merge for an outside write over local edits
 │   │   │   ├── edits.ts            # smallestEdit between two texts
 │   │   │   └── vendor/diff3.mjs    # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
-│   │   └── git/
-│   │       ├── author-rows.ts      # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
-│   │       ├── author-lens.ts      # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
-│   │       ├── author-lens.css     # the author rows' lens colour and icon
-│   │       ├── git-gutter.ts       # installGitGutter: change marks in the margin from Monaco's diff against HEAD
-│   │       └── git-gutter.css      # the margin marks' colours and shapes
+│   │   ├── git/
+│   │   │   ├── author-rows.ts      # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
+│   │   │   ├── author-lens.ts      # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
+│   │   │   ├── author-lens.css     # the author rows' lens colour and icon
+│   │   │   ├── git-gutter.ts       # installGitGutter: change marks in the margin from Monaco's diff against HEAD
+│   │   │   └── git-gutter.css      # the margin marks' colours and shapes
+│   │   └── language/
+│   │       ├── reading.ts          # completion, hover, signature help, semantic tokens, inlay hints, outline
+│   │       ├── editing.ts          # definitions, references, formatting, rename, code actions
+│   │       ├── lsp/
+│   │       │   ├── lsp-convert.ts  # pure LSP <-> Monaco conversions
+│   │       │   └── shared.ts       # what the providers share: types, cancellation, disposal
+│   │       ├── diagnostics/
+│   │       │   └── provider.ts     # PHPantom's diagnostics as Monaco markers
+│   │       ├── code-lenses/
+│   │       │   └── provider.ts     # code lenses: a lens that lists places as a link, any other as text
+│   │       ├── outline/
+│   │       │   └── outline-note.ts # noteOutlineCut: the note that says how many symbols the worker cut from an outline
+│   │       └── navigation/
+│   │           └── navigation.ts   # opening other files, read-only peek models
 │   ├── platform/
 │   │   ├── monaco/
 │   │   │   ├── monaco.ts           # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
@@ -112,12 +123,6 @@ editor/
 │   │   │       └── blade.ts        # the Blade Monarch grammar over Monaco's HTML grammar
 │   │   └── orca/
 │   │       └── frame-host.ts       # Orca's frame API as a BridgeHost; watchCodeLenses and watchAuthorLens follow the settings
-│   ├── providers/
-│   │   ├── shared.ts          # what the providers share: types, cancellation, disposal
-│   │   ├── diagnostics.ts     # PHPantom's diagnostics as Monaco markers
-│   │   ├── reading.ts         # completion, hover, signature help, semantic tokens, inlay hints, outline
-│   │   ├── editing.ts         # definitions, references, formatting, rename, code actions
-│   │   └── lenses.ts          # code lenses: a lens that lists places as a link, any other as text
 │   └── env.d.ts               # the __PHPANTOM_LANGUAGE__ global the pages set
 └── dist/                      # build output, committed
 syntaxes/
@@ -151,6 +156,7 @@ Where new code goes:
 - Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`.
 - `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme, languages and notes, `orca/` for Orca's frame API.
 - `editor/src/modules/` holds one folder per domain.
+- A language feature gets its own folder under `editor/src/modules/language/`, with a `provider.ts`; what several features share goes in `lsp/`. `reading.ts` and `editing.ts` hold the features not split out yet.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules
@@ -162,7 +168,7 @@ Where new code goes:
 - No symlinks, archives, files with the executable bit, native modules, bytecode or TTF/OTF fonts in the repo. Orca refuses a plugin that holds one; `tests/ship-set.test.ts` checks every tracked file. That is why `AGENTS.md` and `CLAUDE.md` are two files.
 - Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file, 1 MiB per grammar and 16 syntaxes. Listing images: a square PNG or WEBP icon of 128x128 or more and at most 256 KB, at most 6 screenshots of 1280x800 or more and 1536 KB each, a cover of 800x500 or more and 1024 KB, 8 MB together. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).
 - `orca-plugin.json` keeps `main` at `src/main.ts` and the three `entry` paths as they are. Its `version` and `package.json`'s must match.
-- `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README. It also means probing again what `NOT_ASKED` and `TWIG_COMPLETION_TRIGGERS` in `editor/src/lsp-convert.ts` record: which requests the editor skips in Blade and Twig, and the characters PHPantom completes after in Twig without offering them as triggers.
+- `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README. It also means probing again what `NOT_ASKED` and `TWIG_COMPLETION_TRIGGERS` in `editor/src/modules/language/lsp/lsp-convert.ts` record: which requests the editor skips in Blade and Twig, and the characters PHPantom completes after in Twig without offering them as triggers.
 - The frame drops an answer that edits text (formatting, rename, a resolved code action) when the text moved while it waited, and refuses an edit that reaches another file.
 - Every GitHub Action is pinned to a full commit SHA with a version comment, every workflow declares `permissions`, and checkouts use `persist-credentials: false`.
 - Releases go through `.github/workflows/release.yml`: a push to `main` whose `orca-plugin.json` version has no `v*` tag is pre-checked, tagged, and published from a run dispatched at the tag. Do not tag or publish by hand.
