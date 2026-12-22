@@ -101,6 +101,7 @@ editor/
 │   ├── blade.ts               # the Blade Monarch grammar over Monaco's HTML grammar
 │   ├── theme.ts               # dark and light themes with the semantic token rules
 │   ├── notes.ts               # short notes over the editor
+│   ├── outline-note.ts        # noteOutlineCut: the note that says how many symbols the worker cut from an outline
 │   ├── providers/
 │   │   ├── shared.ts          # what the providers share: types, cancellation, disposal
 │   │   ├── diagnostics.ts     # PHPantom's diagnostics as Monaco markers
@@ -123,7 +124,7 @@ tests/
 ├── worker/                    # mirrors src/ (tests/worker/services/lsp/server.test.ts tests src/services/lsp/server.ts)
 ├── editor/                    # mirrors editor/src/
 ├── property/                  # *.property.ts fast-check properties; setup.ts applies FC_NUM_RUNS
-├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-source.ts, monarch-walk.ts
+├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts)
 ├── fixtures/fake-server.mjs   # a tiny language server for the server and router tests
 ├── scripts/                   # tests for the pure parts of scripts/
 ├── ship-set.test.ts           # what Orca's plugin indexer would refuse, install limits, matching versions, listing image limits
