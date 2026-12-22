@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { renameReachesOtherFiles } from '../../../../../editor/src/modules/language/editing.ts';
 import {
   afterPeek,
   cutNoteFor,
@@ -10,7 +11,6 @@ import {
   PeekModels,
   peekBatch,
 } from '../../../../../editor/src/modules/language/navigation/navigation.ts';
-import { renameReachesOtherFiles } from '../../../../../editor/src/modules/language/editing.ts';
 
 const r = (
   startLineNumber: number,

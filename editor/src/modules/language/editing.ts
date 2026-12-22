@@ -6,6 +6,11 @@ import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import { languageOfName } from '../../../../src/utils/language.ts';
 import { isFileUri } from '../../../../src/utils/uri.ts';
 import type { EditorContext } from '../../editor.ts';
+import type { monaco } from '../../platform/monaco/monaco.ts';
+import { clearNote, showNote } from '../../platform/monaco/notes.ts';
+import type { AskOptions, LspBridge } from '../bridge/bridge.ts';
+import { registerCodeLenses } from './code-lenses/provider.ts';
+import { diagnosticsOf } from './diagnostics/provider.ts';
 import {
   asksFor,
   diagnosticsTouching,
@@ -26,20 +31,6 @@ import {
   type MonacoRange,
   type MonacoWorkspaceEdit,
 } from './lsp/lsp-convert.ts';
-import type { AskOptions, LspBridge } from '../bridge/bridge.ts';
-import {
-  afterPeek,
-  cutNoteFor,
-  mapLocations,
-  moreResultsNote,
-  NAVIGATION_NOTE,
-  PeekModels,
-  peekBatch,
-} from './navigation/navigation.ts';
-import type { monaco } from '../../platform/monaco/monaco.ts';
-import { clearNote, showNote } from '../../platform/monaco/notes.ts';
-import { diagnosticsOf } from './diagnostics/provider.ts';
-import { registerCodeLenses } from './code-lenses/provider.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -51,6 +42,15 @@ import {
   type Disposable,
   type Model,
 } from './lsp/shared.ts';
+import {
+  afterPeek,
+  cutNoteFor,
+  mapLocations,
+  moreResultsNote,
+  NAVIGATION_NOTE,
+  PeekModels,
+  peekBatch,
+} from './navigation/navigation.ts';
 
 // Why 60 s, twice Orca's default: PHPantom may run Pint to format, which can be slow on a cold start.
 const FORMAT_TIMEOUT_MS = 60_000;

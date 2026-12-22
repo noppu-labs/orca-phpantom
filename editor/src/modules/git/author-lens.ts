@@ -3,11 +3,11 @@
 import type { GitBlame } from '../../../../src/protocol.ts';
 import { isRecord } from '../../../../src/utils/json.ts';
 import type { EditorContext } from '../../editor.ts';
-import { outlineSymbols, type LspSymbol } from '../language/lsp/lsp-convert.ts';
-import { noteOutlineCut } from '../language/outline/outline-note.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import { BlameRefusedError } from '../bridge/blame-refused.ts';
 import type { LspBridge } from '../bridge/bridge.ts';
+import { outlineSymbols, type LspSymbol } from '../language/lsp/lsp-convert.ts';
+import { noteOutlineCut } from '../language/outline/outline-note.ts';
 import {
   authorRows,
   rowLabel,

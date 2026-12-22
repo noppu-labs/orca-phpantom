@@ -2,8 +2,8 @@
 // PHPantom's diagnostics for this editor, kept as sent and shown as markers.
 
 import type { EditorContext } from '../../../editor.ts';
-import { isDiagnosticList, toMarker, type LspDiagnostic } from '../lsp/lsp-convert.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
+import { isDiagnosticList, toMarker, type LspDiagnostic } from '../lsp/lsp-convert.ts';
 import { disposeAll, type Disposable, type Model } from '../lsp/shared.ts';
 
 const MARKER_OWNER = 'phpantom';

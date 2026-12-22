@@ -4,9 +4,9 @@
 
 import { sameUri } from '../../../../../src/utils/uri.ts';
 import type { EditorContext } from '../../../editor.ts';
-import { toLspRange, type MonacoRange } from '../lsp/lsp-convert.ts';
-import type { LspBridge } from '../../bridge/bridge.ts';
 import { showNote } from '../../../platform/monaco/notes.ts';
+import type { LspBridge } from '../../bridge/bridge.ts';
+import { toLspRange, type MonacoRange } from '../lsp/lsp-convert.ts';
 
 interface Disposable {
   dispose: () => void;
