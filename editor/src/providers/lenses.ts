@@ -14,8 +14,8 @@ import {
   type LspPosition,
   type MonacoRange,
 } from '../lsp-convert.ts';
-import type { CommandRunner, monaco } from '../platform/monaco/monaco.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../navigation.ts';
+import type { CommandRunner, monaco } from '../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../platform/monaco/notes.ts';
 import { capability, disposeAll, noop, withSignal, type Disposable } from './shared.ts';
 

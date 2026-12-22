@@ -26,7 +26,6 @@ import {
   type MonacoRange,
   type MonacoWorkspaceEdit,
 } from '../lsp-convert.ts';
-import type { monaco } from '../platform/monaco/monaco.ts';
 import {
   afterPeek,
   cutNoteFor,
@@ -36,6 +35,7 @@ import {
   PeekModels,
   peekBatch,
 } from '../navigation.ts';
+import type { monaco } from '../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../platform/monaco/notes.ts';
 import { diagnosticsOf } from './diagnostics.ts';
 import { registerCodeLenses } from './lenses.ts';
