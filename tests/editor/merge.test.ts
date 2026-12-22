@@ -2,11 +2,8 @@ import { assert, test } from 'orca/testing';
 
 import { mergeText } from '../../editor/src/merge.ts';
 
-// Why CPU time: the budget guards against the quadratic diff the anchors avoid, which takes tens of seconds on these files.
-// Wall-clock time also counts the moments the machine gave the process to others, which made a busy CI run fail a merge that took 40 ms of work.
-// The 1 MB merge takes about 50 ms of CPU cold, so the 1 s budget leaves 20 times headroom and drops the load dependence.
-// A regression past the anchors never finishes inside a test: the runner's timeout catches it, since orca/testing's test() takes no timeout.
-const CPU_BUDGET_MS = 1000;
+// Why CPU time, not wall-clock: a busy runner stalls the process without the merge doing more work. A quadratic regression fails this budget; a hang is stopped only by the CI job's time limit.
+const CPU_BUDGET_MS = 400;
 const cpuMs = (): number => {
   const { system, user } = process.cpuUsage();
   return (system + user) / 1000;
@@ -30,7 +27,7 @@ test('keeps both sides when an agent rewrites the lines being edited', () => {
 test('treats the same change on both sides as no conflict', () => {
   assert.deepEqual(mergeText('a\n', 'b\n', 'b\n'), { text: 'b\n', conflicts: 0 });
 });
-test('merges a 1 MB file inside 1 s of CPU time', () => {
+test('merges a 1 MB file inside 400 ms of CPU time', () => {
   const base = Array.from({ length: 30_000 }, (_, i) => `line ${i} ${'x'.repeat(20)}\n`).join('');
   const mine = base.replace('line 10 ', 'line ten ');
   const outside = base.replace('line 29000 ', 'line 29k ');
