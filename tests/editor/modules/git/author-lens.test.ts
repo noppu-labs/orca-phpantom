@@ -8,12 +8,12 @@ import {
   AUTHOR_ZONE_ORDINAL,
   TIP_DELAY_MS,
   installAuthorLens,
-} from '../../editor/src/author-lens.ts';
-import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from '../../editor/src/git-gutter.ts';
-import { BlameRefusedError } from '../../editor/src/modules/bridge/blame-refused.ts';
-import { STALE_VERSION } from '../../src/constants/blame.ts';
-import type { GitBlame } from '../../src/protocol.ts';
-import { withNotes } from '../helpers/notes.ts';
+} from '../../../../editor/src/modules/git/author-lens.ts';
+import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from '../../../../editor/src/modules/git/git-gutter.ts';
+import { BlameRefusedError } from '../../../../editor/src/modules/bridge/blame-refused.ts';
+import { STALE_VERSION } from '../../../../src/constants/blame.ts';
+import type { GitBlame } from '../../../../src/protocol.ts';
+import { withNotes } from '../../../helpers/notes.ts';
 
 /** Monaco's code-lens zone has no ordinal, so its afterColumn orders it (codelensWidget.js). */
 const LENS_ZONE_AFTER_COLUMN = 1_073_741_824;

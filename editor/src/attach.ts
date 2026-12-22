@@ -1,10 +1,10 @@
 // The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
 
 import type { AttachStatus } from '../../src/protocol.ts';
-import { installAuthorLens } from './author-lens.ts';
-import type { AuthorState } from './author-rows.ts';
+import { installAuthorLens } from './modules/git/author-lens.ts';
+import type { AuthorState } from './modules/git/author-rows.ts';
 import type { EditorContext } from './editor.ts';
-import { installGitGutter } from './git-gutter.ts';
+import { installGitGutter } from './modules/git/git-gutter.ts';
 import { fromLspRange, toLspContentChange } from './lsp-convert.ts';
 import { LspBridge, type DocumentSource } from './modules/bridge/bridge.ts';
 import { installOpener } from './navigation.ts';
@@ -16,9 +16,9 @@ import { registerEditingProviders } from './providers/editing.ts';
 import { registerReadingProviders } from './providers/reading.ts';
 
 // oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the author rows' styles with the editor.
-import './author-lens.css';
+import './modules/git/author-lens.css';
 // oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the margin styles with the editor.
-import './git-gutter.css';
+import './modules/git/git-gutter.css';
 
 const NOTE = 'phpantom-attach';
 const BUSY_NOTE = 'phpantom-busy';
