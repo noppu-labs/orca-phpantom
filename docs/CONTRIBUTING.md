@@ -58,7 +58,7 @@ A failure prints a seed, a path and the smallest failing input. Reproduce it by 
 
 ## Dependencies
 
-The plugin has no runtime dependencies. Orca loads the worker without a bundler, so worker code imports only `orca` modules, Node builtins and relative files. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`. `editor/src/vendor/diff3.mjs` is a copied file for that reason (see `THIRD_PARTY_NOTICES.md`). Everything in `package.json` is under `devDependencies`: `monaco-editor` and `dompurify` end up in `editor/dist`, `esbuild` builds it, `tm-grammars` supplies the grammars copied into `syntaxes/tm-grammars`, and the rest is tooling.
+The plugin has no runtime dependencies. Orca loads the worker without a bundler, so worker code imports only `orca` modules, Node builtins and relative files. Editor code follows the same rule, except for `monaco-editor`, which esbuild bundles into `editor/dist`. `editor/src/modules/document/vendor/diff3.mjs` is a copied file for that reason (see `THIRD_PARTY_NOTICES.md`). Everything in `package.json` is under `devDependencies`: `monaco-editor` and `dompurify` end up in `editor/dist`, `esbuild` builds it, `tm-grammars` supplies the grammars copied into `syntaxes/tm-grammars`, and the rest is tooling.
 
 A dependency is added or changed only in a pull request, where it is reviewed like any other change. `package-lock.json` pins the whole tree and is committed. CI installs with `npm ci --ignore-scripts`, so it uses the locked versions and runs no install script. GitHub Actions are pinned to a commit SHA.
 

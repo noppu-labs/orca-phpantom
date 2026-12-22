@@ -84,19 +84,21 @@ editor/
 │   ├── author-lens.css        # the author rows' lens colour and icon
 │   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   ├── git-gutter.css         # the margin marks' colours and shapes
-│   ├── sync.ts                # bindDocument: Monaco <-> Orca document session; flushWhenHidden
-│   ├── model-view.ts          # applies Orca's outside writes to the Monaco model
-│   ├── merge.ts               # mergeText: three-way line merge for an outside write over local edits
-│   ├── edits.ts               # smallestEdit between two texts
 │   ├── navigation.ts          # opening other files, read-only peek models
 │   ├── lsp-convert.ts         # pure LSP <-> Monaco conversions
 │   ├── outline-note.ts        # noteOutlineCut: the note that says how many symbols the worker cut from an outline
 │   ├── modules/
-│   │   └── bridge/
-│   │       ├── blame-refused.ts    # BlameRefusedError: the bridge's own refusal of a blame, asked again on the next tick
-│   │       ├── bridge.ts           # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
-│   │       ├── split.ts            # chunkText and splitChanges under Orca's 64 KiB request limit
-│   │       └── pacer.ts            # Pacer: this tab's share of Orca's 120 frame calls per 10 s
+│   │   ├── bridge/
+│   │   │   ├── blame-refused.ts    # BlameRefusedError: the bridge's own refusal of a blame, asked again on the next tick
+│   │   │   ├── bridge.ts           # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
+│   │   │   ├── split.ts            # chunkText and splitChanges under Orca's 64 KiB request limit
+│   │   │   └── pacer.ts            # Pacer: this tab's share of Orca's 120 frame calls per 10 s
+│   │   └── document/
+│   │       ├── sync.ts             # bindDocument: Monaco <-> Orca document session; flushWhenHidden
+│   │       ├── model-view.ts       # applies Orca's outside writes to the Monaco model
+│   │       ├── merge.ts            # mergeText: three-way line merge for an outside write over local edits
+│   │       ├── edits.ts            # smallestEdit between two texts
+│   │       └── vendor/diff3.mjs    # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
 │   ├── platform/
 │   │   ├── monaco/
 │   │   │   ├── monaco.ts           # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
@@ -115,7 +117,6 @@ editor/
 │   │   ├── reading.ts         # completion, hover, signature help, semantic tokens, inlay hints, outline
 │   │   ├── editing.ts         # definitions, references, formatting, rename, code actions
 │   │   └── lenses.ts          # code lenses: a lens that lists places as a link, any other as text
-│   ├── vendor/diff3.mjs       # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
 │   └── env.d.ts               # the __PHPANTOM_LANGUAGE__ global the pages set
 └── dist/                      # build output, committed
 syntaxes/

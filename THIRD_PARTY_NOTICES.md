@@ -29,7 +29,7 @@ at commit `da5a6803f4a4b2c30be8591795682f76c02ad347`, which is released under th
 
 ## node-diff3
 
-`editor/src/vendor/diff3.mjs` (with `diff3.d.mts`) is a copy of `src/diff3.mjs` from
+`editor/src/modules/document/vendor/diff3.mjs` (with `diff3.d.mts`) is a copy of `src/diff3.mjs` from
 [node-diff3](https://github.com/bhousel/node-diff3) 3.2.1, released under the MIT License. It is copied
 because plugin code cannot import npm packages. The diff function derives from Project Synchrotron.
 
