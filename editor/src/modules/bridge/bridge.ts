@@ -1,5 +1,6 @@
 // Keeps one editor's document attached to PHPantom through the worker: opens it in chunks, streams incremental changes, forwards LSP requests, and opens it again when the worker or its server restarts or the frame turns out to belong to another workspace.
 // No Monaco here, so Node can test it with fakes.
+
 import type {
   PluginPanelEvents,
   PluginRequestInput,

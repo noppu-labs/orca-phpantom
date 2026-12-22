@@ -1,4 +1,5 @@
 // The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
+
 import type { AttachStatus } from '../../src/protocol.ts';
 import { installAuthorLens } from './author-lens.ts';
 import type { AuthorState } from './author-rows.ts';

@@ -1,4 +1,5 @@
 // The author row over each class and method: Git's blame of the live text and PHPantom's outline, drawn as a Monaco view zone above the code-lens row.
+
 import type { GitBlame } from '../../src/protocol.ts';
 import { isRecord } from '../../src/utils/json.ts';
 import {

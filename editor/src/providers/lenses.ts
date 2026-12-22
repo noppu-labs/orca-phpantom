@@ -1,5 +1,6 @@
 // Monaco's code lenses answered by PHPantom through the bridge: the lines above a class or a method that count its references, name the routes that reach it, and link it to its tests, factory, policy and migrations.
 // A lens that lists places becomes a link: one place is gone to, several open in the peek. Any other lens is shown as text.
+
 import { isRecord, isTruthy } from '../../../src/utils/json.ts';
 import type { EditorContext } from '../editor.ts';
 import {
