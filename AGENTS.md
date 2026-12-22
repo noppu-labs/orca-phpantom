@@ -82,19 +82,21 @@ editor/
 │   ├── author-rows.ts         # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
 │   ├── author-lens.ts         # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
 │   ├── author-lens.css        # the author rows' lens colour and icon
-│   ├── blame-refused.ts       # BlameRefusedError: the bridge's own refusal of a blame, asked again on the next tick
-│   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
 │   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   ├── git-gutter.css         # the margin marks' colours and shapes
 │   ├── sync.ts                # bindDocument: Monaco <-> Orca document session; flushWhenHidden
 │   ├── model-view.ts          # applies Orca's outside writes to the Monaco model
 │   ├── merge.ts               # mergeText: three-way line merge for an outside write over local edits
 │   ├── edits.ts               # smallestEdit between two texts
-│   ├── split.ts               # chunkText and splitChanges under Orca's 64 KiB request limit
-│   ├── pacer.ts               # Pacer: this tab's share of Orca's 120 frame calls per 10 s
 │   ├── navigation.ts          # opening other files, read-only peek models
 │   ├── lsp-convert.ts         # pure LSP <-> Monaco conversions
 │   ├── outline-note.ts        # noteOutlineCut: the note that says how many symbols the worker cut from an outline
+│   ├── modules/
+│   │   └── bridge/
+│   │       ├── blame-refused.ts    # BlameRefusedError: the bridge's own refusal of a blame, asked again on the next tick
+│   │       ├── bridge.ts           # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
+│   │       ├── split.ts            # chunkText and splitChanges under Orca's 64 KiB request limit
+│   │       └── pacer.ts            # Pacer: this tab's share of Orca's 120 frame calls per 10 s
 │   ├── platform/
 │   │   ├── monaco/
 │   │   │   ├── monaco.ts           # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
@@ -146,6 +148,7 @@ Where new code goes:
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
 - Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`.
 - `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme, languages and notes, `orca/` for Orca's frame API.
+- `editor/src/modules/` holds one folder per domain.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules
