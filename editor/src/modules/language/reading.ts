@@ -20,10 +20,8 @@ import { registerHover } from './hover/provider.ts';
 import { registerInlayHints } from './inlay-hints/provider.ts';
 import { featureContext } from './lsp/feature.ts';
 import { markdownValue } from './lsp/markdown.ts';
-import { asksFor } from './lsp/not-asked.ts';
 import { fromLspRange, atCursor } from './lsp/positions.ts';
 import {
-  SERVER_NAME,
   canceled,
   capability,
   disposeAll,
@@ -31,9 +29,9 @@ import {
   withSignal,
   type Model,
 } from './lsp/shared.ts';
-import { outlineSymbols } from './lsp/symbols.ts';
+import type { NoteOutlineCut } from './lsp/symbols.ts';
 import { toMonacoEdit, type LspTextEdit } from './lsp/text-edits.ts';
-import { toDocumentSymbols } from './outline/convert.ts';
+import { registerOutline } from './outline/provider.ts';
 import { registerSemanticTokens } from './semantic-tokens/provider.ts';
 import { registerSignatureHelp } from './signature-help/provider.ts';
 
@@ -44,7 +42,7 @@ function registerReadingProviders(
   ctx: EditorContext,
   bridge: LspBridge,
   capabilities: Record<string, unknown>,
-  noteOutlineCut: (dropped: number) => void
+  noteOutlineCut: NoteOutlineCut
 ): Disposable {
   const feature = featureContext(ctx, bridge, capabilities);
   const { monaco, model } = ctx;
@@ -157,26 +155,9 @@ function registerReadingProviders(
     registerHover(feature),
     registerSignatureHelp(feature),
     registerSemanticTokens(feature),
-    registerInlayHints(feature)
+    registerInlayHints(feature),
+    registerOutline(feature, noteOutlineCut)
   );
-
-  // --- the outline ---
-  if (asksFor(language, 'documentSymbols') && isTruthy(capabilities.documentSymbolProvider)) {
-    registered.push(
-      monaco.languages.registerDocumentSymbolProvider(language, {
-        displayName: SERVER_NAME,
-        async provideDocumentSymbols(textModel, token) {
-          if (!ours(textModel)) return null;
-          const answer = await withSignal(token, async (signal) =>
-            bridge.askDetailed('textDocument/documentSymbol', {}, signal, { kind: 'background' })
-          );
-          if (answer) noteOutlineCut(answer.truncated);
-          const symbols = outlineSymbols(answer?.result);
-          return symbols ? toDocumentSymbols(symbols) : null;
-        },
-      })
-    );
-  }
 
   return disposeAll(registered);
 }
