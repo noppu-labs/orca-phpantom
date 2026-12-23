@@ -5,7 +5,7 @@ import type { PluginRequests } from 'orca';
 import { MS_PER_MINUTE } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { BinaryProvider } from '../services/binary/provider.ts';
-import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
+import { resolveBinary } from '../services/binary/resolve.ts';
 import { Attachments } from '../services/documents/attachments.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
 import { DocumentLanes } from '../services/documents/lanes.ts';
@@ -21,6 +21,7 @@ import { PhpantomServer, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
+import { CommandsController } from './commands.ts';
 import { DocumentsController } from './documents.ts';
 import { GitController } from './git.ts';
 import { LspRequestsController } from './lsp-requests.ts';
@@ -75,6 +76,7 @@ class Router {
   private readonly requests: LspRequestsController;
   private readonly navigation: NavigationController;
   private readonly git: GitController;
+  private readonly commands: CommandsController;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private readonly leases: Leases;
@@ -193,6 +195,12 @@ class Router {
       serverPool: this.serverPool,
       statusReporter: this.statusReporter,
     });
+    this.commands = new CommandsController({
+      binaryProvider: this.binaryProvider,
+      lifecycle: this.lifecycle,
+      registry: this.registry,
+      serverPool: this.serverPool,
+    });
   }
 
   public async open(
@@ -247,12 +255,9 @@ class Router {
     return this.navigation.peek(input);
   }
 
-  /** Stops every server; open editors are told `restarting` and re-attach, which starts them again. */
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async restartAll(): Promise<string> {
-    const running = await this.lifecycle.restart();
-    return running === 0
-      ? 'PHPantom: nothing was running; servers start again as PHP files open.'
-      : `PHPantom: stopped ${running} server(s); open editors start them again.`;
+    return this.commands.restart();
   }
 
   /** Settings changed: find the binary again before the next server starts. */
@@ -261,28 +266,7 @@ class Router {
   }
 
   public describe(): string {
-    const lines: string[] = [];
-    const { resolved, error } = this.binaryProvider.snapshot();
-    if (resolved !== null) {
-      lines.push(
-        `PHPantom ${resolved.version} (${SOURCE_WORDS[resolved.source]}): ${resolved.path}`
-      );
-    }
-    if (error !== null) {
-      lines.push(`PHPantom error: ${error}`);
-    }
-    for (const entry of this.serverPool.entries()) {
-      const { phase, percent, message } = entry.state;
-      const detail = `${phase}${percent === undefined ? '' : ` ${percent}%`}${message === undefined || message === '' ? '' : ` (${message})`}`;
-      lines.push(`${entry.root}: ${detail}, ${entry.docs.size} open document(s)`);
-      for (const docId of entry.docs) {
-        const doc = this.registry.get(docId);
-        if (doc) {
-          lines.push(`  ${doc.path}: ${doc.diagnostics} diagnostic(s)`);
-        }
-      }
-    }
-    return lines.length === 0 ? 'PHPantom: no PHP files open.' : lines.join('\n');
+    return this.commands.status();
   }
 
   public async dispose(): Promise<void> {
