@@ -156,6 +156,67 @@
       }
     },
     {
+      "files": ["editor/src/**"],
+      "excludeFiles": [
+        "editor/src/platform/monaco/monaco.ts",
+        "editor/src/platform/monaco/editor.worker.ts",
+        "editor/src/platform/monaco/monaco-modules.d.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^monaco-editor(/|$)",
+                "message": "Import Monaco from platform/monaco/monaco.ts. Only that file and the worker entry import monaco-editor."
+              },
+              {
+                "regex": "^(\\.\\./)+(editor|attach|main)(\\.ts)?$",
+                "message": "editor.ts, attach.ts and main.ts compose the modules; nothing below imports them. Pass in what this file needs."
+              },
+              {
+                "regex": "^\\.\\./(.*/)?modules/",
+                "message": "platform/ never imports a module, except for the types of a port it implements."
+              },
+              {
+                "group": ["../**/language/**", "!../**/language/lsp/**"],
+                "message": "Another domain takes only language/lsp/ from the language domain. Build shared state in attach.ts and pass it in."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "editor/src/platform/monaco/monaco.ts",
+        "editor/src/platform/monaco/editor.worker.ts",
+        "editor/src/platform/monaco/monaco-modules.d.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(editor|attach|main)(\\.ts)?$",
+                "message": "editor.ts, attach.ts and main.ts compose the modules; nothing below imports them. Pass in what this file needs."
+              },
+              {
+                "regex": "^\\.\\./(.*/)?modules/",
+                "message": "platform/ never imports a module, except for the types of a port it implements."
+              },
+              {
+                "group": ["../**/language/**", "!../**/language/lsp/**"],
+                "message": "Another domain takes only language/lsp/ from the language domain. Build shared state in attach.ts and pass it in."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["editor/src/platform/monaco/monaco-modules.d.ts"],
       "rules": {
         "import/unambiguous": "off"

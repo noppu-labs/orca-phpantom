@@ -2,6 +2,7 @@
 
 import type { PluginRequestArgs } from 'orca';
 
+// oxlint-disable-next-line eslint/no-restricted-imports -- types only: this file implements the bridge's port
 import type { BridgeHost, WorkspaceContext } from '../../modules/bridge/bridge.ts';
 
 function context(
