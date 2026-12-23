@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import {
   cutNoteFor,
+  cutResultsNote,
   mapLocations,
   normalizeLocations,
 } from '../../../../../editor/src/modules/language/lsp/places.ts';
@@ -82,4 +83,9 @@ test('own-file locations match whichever way the server spells the URI', () => {
 test('the cut note counts what is shown and goes away when nothing was cut', () => {
   assert.equal(cutNoteFor(2, 5), 'Showing the first 2 results; 5 more were cut.');
   assert.equal(cutNoteFor(2, 0), null);
+});
+
+test('the note for a cut list counts in the singular and the plural', () => {
+  assert.equal(cutResultsNote(1, 1), 'Showing the first 1 result; 1 more was cut.');
+  assert.equal(cutResultsNote(2400, 3600), 'Showing the first 2400 results; 3600 more were cut.');
 });

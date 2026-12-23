@@ -14,10 +14,8 @@ import {
   BACKOFF_TICKS,
   MISSES_BEFORE_BACKOFF,
 } from '../../../../editor/src/modules/git/git-gutter.ts';
-import { outlineCutNote } from '../../../../editor/src/modules/language/outline/outline-note.ts';
 import { STALE_VERSION } from '../../../../src/constants/blame.ts';
 import type { GitBlame } from '../../../../src/protocol.ts';
-import { withNotes } from '../../../helpers/notes.ts';
 
 /** Monaco's code-lens zone has no ordinal, so its afterColumn orders it (codelensWidget.js). */
 const LENS_ZONE_AFTER_COLUMN = 1_073_741_824;
@@ -337,11 +335,17 @@ function lens(
       return result === null ? null : { result, truncated: options.truncated ?? 0 };
     },
   };
-  const installed = installAuthorLens(ctx as never, bridge, outlineCutNote(), page as never);
+  const cuts: number[] = [];
+  const noteOutlineCut = (dropped: number): void => {
+    cuts.push(dropped);
+  };
+  const installed = installAuthorLens(ctx as never, bridge, noteOutlineCut, page as never);
   if (options.start !== false) installed.setState({ mode: 'lines', on: true });
   return {
     ...fixture,
     anchors,
+    /** What each outline that arrived had lost. */
+    cuts,
     configure(option: string, value: unknown) {
       editorOptions[option] = value;
       for (const listener of configListeners) listener({ hasChanged: (key) => key === option });
@@ -724,18 +728,13 @@ test('a malformed symbol in the outline is left out and the other rows are drawn
   current.installed.dispose();
 });
 
-test('an outline the worker cut says so in a note, and its rows are still drawn', async () => {
+test('an outline the worker cut is reported with its count, and its rows are still drawn', async () => {
   enable();
-  let current: ReturnType<typeof lens> | undefined;
-  const notes = await withNotes(async () => {
-    current = lens((_call, it) => it.blame(), { truncated: 7 });
-    await settle();
-  });
-  assert.deepEqual(notes, [
-    'The outline was too large to send whole: its last 7 symbols, and their author rows, are left out.',
-  ]);
-  assert.deepEqual(current?.labels(), ['Ada +1', 'Bob +1']);
-  current?.installed.dispose();
+  const current = lens((_call, it) => it.blame(), { truncated: 7 });
+  await settle();
+  assert.deepEqual(current.cuts, [7]);
+  assert.deepEqual(current.labels(), ['Ada +1', 'Bob +1']);
+  current.installed.dispose();
 });
 
 test('an empty outline keeps the token, and the next poll asks PHPantom alone', async () => {

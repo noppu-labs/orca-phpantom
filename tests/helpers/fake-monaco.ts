@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict';
 
 import type { LspBridge } from '../../editor/src/modules/bridge/bridge.ts';
+import {
+  featureContext,
+  type FeatureContext,
+} from '../../editor/src/modules/language/lsp/feature.ts';
 import type { EditorContext } from '../../editor/src/platform/monaco/editor-context.ts';
 
 // Stand-ins for what a language provider is given: an editor, a bridge, a cancellation token and a position.
@@ -124,8 +128,22 @@ function fakeBridge(answers: Record<string, unknown> = {}, truncated = 0) {
   return { alive, bridge: bridge as unknown as LspBridge, asked, answers };
 }
 
+/** One feature registered over the stand-ins above. */
+function registerFeature(
+  register: (feature: FeatureContext) => unknown,
+  capabilities: Record<string, unknown>,
+  answers: Record<string, unknown> = {},
+  language = 'php',
+  truncated = 0
+) {
+  const context = fakeContext(language);
+  const { bridge, asked } = fakeBridge(answers, truncated);
+  register(featureContext(context.ctx, bridge, capabilities));
+  return { ...context, asked };
+}
+
 const token = { isCancellationRequested: false, onCancellationRequested: () => disposable };
 const position = { lineNumber: 1, column: 1 };
 const FALSY = [undefined, false, null, 0, '', Number.NaN];
 
-export { FALSY, fakeBridge, fakeContext, position, token };
+export { FALSY, fakeBridge, fakeContext, position, registerFeature, token };

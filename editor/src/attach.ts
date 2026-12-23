@@ -12,7 +12,7 @@ import { installGitGutter } from './modules/git/git-gutter.ts';
 import { watchCodeLenses } from './modules/language/code-lenses/setting.ts';
 import { showDiagnostics } from './modules/language/diagnostics/provider.ts';
 import { fromLspRange } from './modules/language/lsp/positions.ts';
-import { outlineCutNote } from './modules/language/outline/outline-note.ts';
+import { pageOutlineCutNotifier } from './modules/language/outline/outline-note.ts';
 import { registerLanguageFeatures } from './modules/language/register.ts';
 import type { EditorContext } from './platform/monaco/editor-context.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
@@ -70,7 +70,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   const bridge = new LspBridge(frameHost(), modelSource(ctx), { docId });
   showDiagnostics(ctx, bridge);
   // One for the frame: the outline provider and the author rows both ask for the outline.
-  const noteOutlineCut = outlineCutNote();
+  const noteOutlineCut = pageOutlineCutNotifier();
   // Why off first: the setting is read after the editor exists, and a tab whose owner turned lenses off must not show them until then.
   editor.updateOptions({ codeLens: false });
   const lensSetting = watchCodeLenses((wanted) => {

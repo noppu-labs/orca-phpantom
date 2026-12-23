@@ -1,6 +1,7 @@
 // The note that says an outline came back cut, so a method missing from it, or missing its author row, is not read as absent.
 
 import { clearNote, showNote } from '../../../platform/page/notes.ts';
+import type { NoteOutlineCut } from '../lsp/symbols.ts';
 
 const OUTLINE_NOTE = 'outline-cut';
 
@@ -17,10 +18,7 @@ function outlineCutText(dropped: number): string | null {
  * Shows the note when the cut count changes, and clears it when an outline arrives whole.
  * The outline is asked for again after every edit, so a note the person dismissed stays dismissed until the count changes.
  */
-function outlineCutNotifier(
-  show: (text: string) => void,
-  clear: () => void
-): (dropped: number) => void {
+function outlineCutNotifier(show: (text: string) => void, clear: () => void): NoteOutlineCut {
   let noted = 0;
   return (dropped) => {
     if (dropped === noted) return;
@@ -32,7 +30,7 @@ function outlineCutNotifier(
 }
 
 /** The notifier over the page's notes. A frame needs one, shared by all who ask for the outline: it holds the count last shown. */
-const outlineCutNote = (): ((dropped: number) => void) =>
+const pageOutlineCutNotifier = (): NoteOutlineCut =>
   outlineCutNotifier(
     (text) => {
       showNote('info', text, OUTLINE_NOTE);
@@ -42,4 +40,4 @@ const outlineCutNote = (): ((dropped: number) => void) =>
     }
   );
 
-export { outlineCutNote, outlineCutNotifier, outlineCutText };
+export { outlineCutNotifier, outlineCutText, pageOutlineCutNotifier };
