@@ -10,9 +10,9 @@ import type { PluginRequests } from 'orca';
 import { ORCA_NUMBER_BYTES, ORCA_SLOT_BYTES } from '../constants/orca-measure.ts';
 import { MAX_OUTLINE_DEPTH } from '../constants/outline.ts';
 import { PEEK_MAX_FILES } from '../constants/peek.ts';
-import { BYTES_PER_KIB } from '../constants/units.ts';
+import { BYTES_PER_KIB, MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
-import { resolveBinary, type Resolution } from '../services/binary/resolve.ts';
+import { resolveBinary, SOURCE_WORDS, type Resolution } from '../services/binary/resolve.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
 import { findGit, gitCandidates } from '../services/git-executable.ts';
@@ -35,6 +35,7 @@ import {
   type ServerState,
   type StatusBarUpdate,
 } from '../services/status.ts';
+import { messageOf } from '../utils/errors.ts';
 import { isRecord } from '../utils/json.ts';
 import { fitsIn, leadingThatFit, orcaSize } from '../utils/size.ts';
 import { isFileUri, sameUri, uriKey } from '../utils/uri.ts';
@@ -114,9 +115,6 @@ interface Doc {
   lastSeen: number;
 }
 
-const MS_PER_SECOND = 1000;
-const MS_PER_MINUTE = 60_000;
-
 // Orca takes an answer of at most 1 MiB and 10,000 objects by its own measure (see size.ts); this leaves room for what the measure may miss.
 const ANSWER_LIMIT_KIB = 900;
 const ANSWER_LIMIT = { bytes: ANSWER_LIMIT_KIB * BYTES_PER_KIB, objects: 9000 };
@@ -181,16 +179,7 @@ const RESTART_WINDOW_MS = RESTART_WINDOW_MINUTES * MS_PER_MINUTE;
 const NUMBERS_PER_TOKEN = 5;
 const MAX_RESTARTS = 3;
 
-const SOURCE_WORDS: Record<string, string> = {
-  cache: 'cached',
-  download: 'downloaded',
-  path: 'from PATH',
-  setting: 'from settings',
-};
-
 const bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? '', 'utf8');
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);

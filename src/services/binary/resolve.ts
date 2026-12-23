@@ -7,9 +7,18 @@ import { extractSingleFile } from './extract.ts';
 import { atLeast, findExecutable, readVersion, wellKnownDirs } from './find.ts';
 import { assetFor, downloadUrl, PHPANTOM_VERSION, type ReleaseAsset } from './release.ts';
 
+type ResolvedSource = 'setting' | 'path' | 'cache' | 'download';
+
 type Resolution =
-  | { ok: true; path: string; version: string; source: 'setting' | 'path' | 'cache' | 'download' }
+  | { ok: true; path: string; version: string; source: ResolvedSource }
   | { ok: false; message: string };
+
+const SOURCE_WORDS: Record<ResolvedSource, string> = {
+  cache: 'cached',
+  download: 'downloaded',
+  path: 'from PATH',
+  setting: 'from settings',
+};
 
 function cacheDir(env: NodeJS.ProcessEnv, platform: string, home: string): string {
   if (platform === 'win32') {
@@ -155,5 +164,5 @@ async function download(
   }
 }
 
-export { cacheDir, resolveBinary };
-export type { Resolution, ResolveOptions };
+export { SOURCE_WORDS, cacheDir, resolveBinary };
+export type { Resolution, ResolvedSource, ResolveOptions };
