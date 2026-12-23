@@ -69,6 +69,7 @@ src/
     ├── languages.ts           # PHP_EXTENSIONS, BLADE_SUFFIX, TWIG_SUFFIX: the file names each language claims
     ├── orca-measure.ts        # the bytes Orca counts per number, array and slot
     ├── outline.ts             # MAX_OUTLINE_DEPTH: the outline levels the worker sends and the editor reads
+    ├── peek.ts                # PEEK_MAX_FILES: the files one peek reads
     └── units.ts               # BYTES_PER_KIB
 editor/
 ├── pages/
@@ -87,6 +88,7 @@ editor/
 │   │   │   └── pacer.ts            # Pacer: this tab's share of Orca's 120 frame calls per 10 s
 │   │   ├── document/
 │   │   │   ├── sync.ts             # bindDocument: Monaco <-> Orca document session; flushWhenHidden
+│   │   │   ├── model-source.ts     # modelSource: the Monaco model as the bridge reads it, its changes as LSP changes
 │   │   │   ├── model-view.ts       # applies Orca's outside writes to the Monaco model
 │   │   │   ├── merge.ts            # mergeText: three-way line merge for an outside write over local edits
 │   │   │   ├── align.ts            # alignToBase: which base line each line of an edited copy comes from, by edit distance
@@ -102,18 +104,35 @@ editor/
 │   │   └── language/
 │   │       ├── reading.ts          # completion, hover, signature help, semantic tokens, inlay hints, outline
 │   │       ├── editing.ts          # definitions, references, formatting, rename, code actions
-│   │       ├── lsp/
-│   │       │   ├── lsp-convert.ts  # pure LSP <-> Monaco conversions
-│   │       │   └── shared.ts       # what the providers share: types, cancellation, disposal
+│   │       ├── lsp/                # pure, except shared.ts: what several features read or send
+│   │       │   ├── positions.ts    # LSP <-> Monaco positions and ranges, the checks on them; Place
+│   │       │   ├── text-edits.ts   # toMonacoEdit: LSP text edits in Monaco's shape
+│   │       │   ├── workspace-edit.ts # splitWorkspaceEdit: the edits to the open document, and how many other files an edit reaches
+│   │       │   ├── markdown.ts     # hover and documentation text of any LSP shape as Markdown
+│   │       │   ├── symbols.ts      # outlineSymbols: the outline checked and copied, for the outline and the author rows
+│   │       │   ├── places.ts       # normalizeLocations, mapLocations, isPlace: the places an answer leads to, and the note for a cut list
+│   │       │   ├── not-asked.ts    # asksFor: what the editor leaves unasked in Blade and Twig
+│   │       │   └── shared.ts       # what the providers share: cancellation, disposal, reading capabilities
+│   │       ├── completion/convert.ts      # completion items, labels, kinds and trigger characters
+│   │       ├── hover/convert.ts           # the hover answer
+│   │       ├── signature-help/convert.ts  # the signature help answer
+│   │       ├── semantic-tokens/convert.ts # semantic tokens and their legend
+│   │       ├── inlay-hints/convert.ts     # inlay hints, and which languages have them
+│   │       ├── rename/convert.ts          # the range a prepareRename answer names
+│   │       ├── code-actions/convert.ts    # code actions, and the diagnostics a request sends back
 │   │       ├── diagnostics/
+│   │       │   ├── convert.ts      # a diagnostic as a marker
 │   │       │   └── provider.ts     # PHPantom's diagnostics as Monaco markers
 │   │       ├── code-lenses/
+│   │       │   ├── convert.ts      # lensTargets: the places a lens leads to
 │   │       │   ├── provider.ts     # code lenses: a lens that lists places as a link, any other as text
 │   │       │   └── setting.ts      # watchCodeLenses: the codeLenses setting as the frame follows it
 │   │       ├── outline/
+│   │       │   ├── convert.ts      # toDocumentSymbols: the outline in Monaco's shape
 │   │       │   └── outline-note.ts # outlineCutNote: the note that says how many symbols the worker cut from an outline
 │   │       └── navigation/
-│   │           └── navigation.ts   # opening other files, read-only peek models
+│   │           ├── peek.ts         # PeekModels: read-only models for the files a peek previews
+│   │           └── opener.ts       # installOpener: opens another file in an Orca tab
 │   ├── platform/
 │   │   ├── monaco/
 │   │   │   ├── monaco.ts           # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
@@ -161,12 +180,12 @@ Where new code goes:
 - `controllers/` handle panel requests and commands and delegate to services. `services/` hold the logic and stay testable without Orca.
 - `utils/` and `constants/` are pure and shared with the editor; keep them free of Node-only imports.
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
-- Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`, besides the types in `monaco-modules.d.ts`.
+- Editor code that can run without Monaco stays free of it (`bridge.ts`, `split.ts`, every `convert.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`, besides the types in `monaco-modules.d.ts`.
 - `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme and languages, `orca/` for the bridge's host over Orca's frame API and the reading of settings, `page/` for the notes. `editor.ts`, `attach.ts` and `modules/document/sync.ts` still call Orca directly.
 - `editor/src/modules/` holds one folder per domain.
 - Imports point down: `editor.ts` and `attach.ts` compose the modules, and the modules use `platform/`. A module never imports a composition file. `platform/` never imports a module, except for the types of the port that `frame-host.ts` implements (`BridgeHost`). Another domain takes only `language/lsp/` from the language domain. State that two modules share is built in `attach.ts` and passed in.
 - Lint checks these import directions, and where `monaco-editor` is imported (`eslint/no-restricted-imports` in `.oxlintrc.json`). It matches the path as the import writes it. When two blocks there match a file, the later one replaces the earlier one's patterns, so add a pattern to the existing block, or repeat its patterns in the new one. `tests/import-rules.test.ts` plants a bad import in each layer and expects lint to refuse it.
-- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. Not split out yet: `reading.ts`, `editing.ts`, and the per-feature parts of `lsp/lsp-convert.ts`; `navigation/` and `outline/` hold only helpers until their providers come out of those files.
+- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. Not split out yet: the providers in `reading.ts` and `editing.ts`.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules
@@ -179,7 +198,7 @@ Where new code goes:
 - No symlinks, archives, files with the executable bit, native modules, bytecode or TTF/OTF fonts in the repo. Orca refuses a plugin that holds one; `tests/ship-set.test.ts` checks every tracked file. That is why `AGENTS.md` and `CLAUDE.md` are two files.
 - Orca's limits: 2,000 files and 50 MiB for the folder, 10 MiB per editor file, 1 MiB per `.ts` file, 1 MiB per grammar and 16 syntaxes. Listing images: a square PNG or WEBP icon of 128x128 or more and at most 256 KB, at most 6 screenshots of 1280x800 or more and 1536 KB each, a cover of 800x500 or more and 1024 KB, 8 MB together. Requests from a frame are at most 64 KiB, answers 1 MiB, worker posts 256 KiB, all by Orca's measure (`src/utils/size.ts`).
 - `orca-plugin.json` keeps `main` at `src/main.ts` and the three `entry` paths as they are. Its `version` and `package.json`'s must match.
-- `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README. It also means probing again what `NOT_ASKED` and `TWIG_COMPLETION_TRIGGERS` in `editor/src/modules/language/lsp/lsp-convert.ts` record: which requests the editor skips in Blade and Twig, and the characters PHPantom completes after in Twig without offering them as triggers.
+- `PHPANTOM_VERSION` and the SHA-256 pins live in `src/services/binary/release.ts`. A new PHPantom release means new pins for all six assets, and the version also appears in the not-found message in `resolve.ts` and in the README. It also means probing again what `NOT_ASKED` in `editor/src/modules/language/lsp/not-asked.ts` and `TWIG_COMPLETION_TRIGGERS` in `editor/src/modules/language/completion/convert.ts` record: which requests the editor skips in Blade and Twig, and the characters PHPantom completes after in Twig without offering them as triggers.
 - The frame drops an answer that edits text (formatting, rename, a resolved code action) when the text moved while it waited, and refuses an edit that reaches another file.
 - Every GitHub Action is pinned to a full commit SHA with a version comment, every workflow declares `permissions`, and checkouts use `persist-credentials: false`.
 - Releases go through `.github/workflows/release.yml`: a push to `main` whose `orca-plugin.json` version has no `v*` tag is pre-checked, tagged, and published from a run dispatched at the tag. Do not tag or publish by hand.

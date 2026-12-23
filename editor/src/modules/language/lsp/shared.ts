@@ -1,12 +1,11 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // What the language feature providers share: their types, the server name they show, and the cancellation and disposal helpers.
 
+import type { Disposable } from 'orca';
+
 import { isRecord } from '../../../../../src/utils/json.ts';
 import type { monaco } from '../../../platform/monaco/monaco.ts';
 
-interface Disposable {
-  dispose: () => void;
-}
 type Model = monaco.editor.ITextModel;
 
 const SERVER_NAME = 'PHPantom';
@@ -66,4 +65,4 @@ function disposeAll(list: Disposable[]): Disposable {
 }
 
 export { SERVER_NAME, canceled, capability, disposeAll, listOrUndefined, noop, withSignal };
-export type { Disposable, Model };
+export type { Model };

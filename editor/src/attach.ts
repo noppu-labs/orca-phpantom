@@ -1,7 +1,8 @@
-// The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
+// The Monaco side of the bridge: what the person sees (markers, reveals, notes, the language features) from what the worker says.
 
 import type { AttachStatus } from '../../src/protocol.ts';
-import { LspBridge, type DocumentSource } from './modules/bridge/bridge.ts';
+import { LspBridge } from './modules/bridge/bridge.ts';
+import { modelSource } from './modules/document/model-source.ts';
 import { installAuthorLens } from './modules/git/author-lens.ts';
 import type { AuthorState } from './modules/git/author-rows.ts';
 import { watchAuthorLens } from './modules/git/author-setting.ts';
@@ -9,8 +10,8 @@ import { installGitGutter } from './modules/git/git-gutter.ts';
 import { watchCodeLenses } from './modules/language/code-lenses/setting.ts';
 import { showDiagnostics } from './modules/language/diagnostics/provider.ts';
 import { registerEditingProviders } from './modules/language/editing.ts';
-import { fromLspRange, toLspContentChange } from './modules/language/lsp/lsp-convert.ts';
-import { installOpener } from './modules/language/navigation/navigation.ts';
+import { fromLspRange } from './modules/language/lsp/positions.ts';
+import { installOpener } from './modules/language/navigation/opener.ts';
 import { outlineCutNote } from './modules/language/outline/outline-note.ts';
 import { registerReadingProviders } from './modules/language/reading.ts';
 import type { EditorContext } from './platform/monaco/editor-context.ts';
@@ -28,28 +29,6 @@ const BUSY_NOTE = 'phpantom-busy';
 const BUSY_TEXT =
   'Orca is limiting how often PHPantom can answer right now. Try again in a moment.';
 const BUSY_NOTE_MS = 6000;
-
-function modelSource(ctx: EditorContext): DocumentSource {
-  const { model, language } = ctx;
-  return {
-    getLength: () => model.getValueLength(),
-    // The model's own text, not the BOM-keeping one Orca saves: Monaco's change positions are against it.
-    getText: () => model.getValue(),
-    getVersion: () => model.getVersionId(),
-    language,
-    onChanges: (listener) =>
-      model.onDidChangeContent((event) => {
-        listener(
-          event.changes.map((change) => ({
-            ...toLspContentChange(change),
-            rangeLength: change.rangeLength,
-          })),
-          // A line-ending switch rewrites every line: send it whole, as setValue.
-          event.isFlush || event.isEolChange
-        );
-      }),
-  };
-}
 
 function showStatus(status: AttachStatus): void {
   switch (status.state) {

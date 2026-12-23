@@ -6,7 +6,7 @@ import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import { BlameRefusedError } from '../bridge/blame-refused.ts';
 import type { LspBridge } from '../bridge/bridge.ts';
-import { outlineSymbols, type LspSymbol } from '../language/lsp/lsp-convert.ts';
+import { outlineSymbols, type LspSymbol } from '../language/lsp/symbols.ts';
 import {
   authorRows,
   rowLabel,

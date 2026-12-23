@@ -6,7 +6,7 @@ import {
   rowTooltip,
   TIP_MAX_AUTHORS,
 } from '../../../../editor/src/modules/git/author-rows.ts';
-import type { LspSymbol } from '../../../../editor/src/modules/language/lsp/lsp-convert.ts';
+import type { LspSymbol } from '../../../../editor/src/modules/language/lsp/symbols.ts';
 
 const range = (start: number, end: number) => ({
   start: { line: start, character: 0 },

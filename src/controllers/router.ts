@@ -9,6 +9,7 @@ import type { PluginRequests } from 'orca';
 
 import { ORCA_NUMBER_BYTES, ORCA_SLOT_BYTES } from '../constants/orca-measure.ts';
 import { MAX_OUTLINE_DEPTH } from '../constants/outline.ts';
+import { PEEK_MAX_FILES } from '../constants/peek.ts';
 import { BYTES_PER_KIB } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { resolveBinary, type Resolution } from '../services/binary/resolve.ts';
@@ -160,7 +161,6 @@ function cutLensPlaces(lens: unknown): { result: unknown; truncated: number } | 
   return { result: withPlaces(kept), truncated: places.length - kept.length };
 }
 
-const PEEK_MAX_FILES = 25;
 // Files attached before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
 const REMEMBERED_FILES = 50;
 const PEEK_MAX_KIB = 600;

@@ -2,6 +2,9 @@
 // Monaco's editing features answered by PHPantom through the bridge: going to definitions and references, code lenses, formatting, rename and code actions.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 
+import type { Disposable } from 'orca';
+
+import type { LspPosition } from '../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import { languageOfName } from '../../../../src/utils/language.ts';
 import { isFileUri } from '../../../../src/utils/uri.ts';
@@ -9,28 +12,19 @@ import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../platform/page/notes.ts';
 import type { AskOptions, LspBridge } from '../bridge/bridge.ts';
-import { registerCodeLenses } from './code-lenses/provider.ts';
-import { diagnosticsOf } from './diagnostics/provider.ts';
 import {
-  asksFor,
   diagnosticsTouching,
-  fromLspRange,
   isCodeAction,
   isCodeActionList,
-  isTextEditList,
-  isWorkspaceEdit,
-  normalizeLocations,
-  renameRange,
-  splitWorkspaceEdit,
   toCodeAction,
-  toLspPosition,
-  toLspRange,
-  toMonacoEdit,
   type LspCodeAction,
-  type LspPosition,
-  type MonacoRange,
   type MonacoWorkspaceEdit,
-} from './lsp/lsp-convert.ts';
+} from './code-actions/convert.ts';
+import { registerCodeLenses } from './code-lenses/provider.ts';
+import { diagnosticsOf } from './diagnostics/provider.ts';
+import { asksFor } from './lsp/not-asked.ts';
+import { cutNoteFor, mapLocations, NAVIGATION_NOTE, normalizeLocations } from './lsp/places.ts';
+import { fromLspRange, toLspPosition, toLspRange, type Place } from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -39,18 +33,12 @@ import {
   listOrUndefined,
   noop,
   withSignal,
-  type Disposable,
   type Model,
 } from './lsp/shared.ts';
-import {
-  afterPeek,
-  cutNoteFor,
-  mapLocations,
-  moreResultsNote,
-  NAVIGATION_NOTE,
-  PeekModels,
-  peekBatch,
-} from './navigation/navigation.ts';
+import { isTextEditList, toMonacoEdit } from './lsp/text-edits.ts';
+import { isWorkspaceEdit, splitWorkspaceEdit } from './lsp/workspace-edit.ts';
+import { afterPeek, moreResultsNote, peekBatch, PeekModels } from './navigation/peek.ts';
+import { renameRange } from './rename/convert.ts';
 
 // Why 60 s, twice Orca's default: PHPantom may run Pint to format, which can be slow on a cold start.
 const FORMAT_TIMEOUT_MS = 60_000;
@@ -135,10 +123,10 @@ function registerEditingProviders(
    * unless `keepUnread`: going to a definition goes through the opener and needs no preview.
    */
   const withPreviews = async (
-    locations: { uri: string; range: MonacoRange }[],
+    locations: Place[],
     token: monaco.CancellationToken,
     keepUnread: boolean
-  ): Promise<{ uri: string; range: MonacoRange }[]> => {
+  ): Promise<Place[]> => {
     const files = [...new Set(locations.map((location) => location.uri))].filter((uri) =>
       isFileUri(uri)
     );

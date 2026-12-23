@@ -74,7 +74,7 @@ test('lint allows the imports the layers are built from', () => {
   const good = {
     'attach.ts': ['./modules/language/outline/outline-note.ts', './platform/page/notes.ts'],
     'main.ts': ['./attach.ts', './editor.ts'],
-    'modules/git/author-lens.ts': ['../bridge/bridge.ts', '../language/lsp/lsp-convert.ts'],
+    'modules/git/author-lens.ts': ['../bridge/bridge.ts', '../language/lsp/symbols.ts'],
     'modules/language/outline/provider.ts': ['../lsp/shared.ts', '../../bridge/bridge.ts'],
     'modules/language/reading.ts': ['./lsp/shared.ts', '../../platform/monaco/monaco.ts'],
     'platform/monaco/editor.worker.ts': ['monaco-editor/editor/editor.worker'],
