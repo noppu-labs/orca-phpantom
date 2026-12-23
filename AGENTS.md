@@ -92,7 +92,7 @@ editor/
 │   │   │   ├── edits.ts            # smallestEdit between two texts
 │   │   │   └── vendor/diff3.mjs    # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
 │   │   ├── git/
-│   │   │   ├── author-rows.ts      # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
+│   │   │   ├── author-rows.ts      # authorRows, rowLabel, rowTooltip, AuthorState: the author rows from the outline and the blame, at most one per declaration line
 │   │   │   ├── author-lens.ts      # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
 │   │   │   ├── author-lens.css     # the author rows' lens colour and icon
 │   │   │   ├── git-gutter.ts       # installGitGutter: change marks in the margin from Monaco's diff against HEAD
@@ -115,7 +115,7 @@ editor/
 │   │   ├── monaco/
 │   │   │   ├── monaco.ts           # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
 │   │   │   ├── editor.worker.ts    # Monaco's editor worker entry
-│   │   │   ├── monaco-modules.d.ts # types for Monaco's HTML language definition and its command service id
+│   │   │   ├── monaco-modules.d.ts # types for the Monaco modules that ship none, and for `.css` imports
 │   │   │   ├── labels.ts           # Monaco's label service: lists the open document under its file's name, not its model's
 │   │   │   ├── theme.ts            # dark and light themes with the semantic token rules
 │   │   │   ├── notes.ts            # short notes over the editor
@@ -142,6 +142,7 @@ tests/
 ├── scripts/                   # tests for the pure parts of scripts/
 ├── ship-set.test.ts           # what Orca's plugin indexer would refuse, install limits, matching versions, listing image limits
 ├── syntaxes.test.ts           # only Blade claims files, includes resolve, grammar limits, licences present
+├── toolkit-page.test.ts       # the toolkit page is a version 2 manifest and names this version's tarball
 └── release-workflow.test.ts   # structural checks on release.yml
 ```
 
@@ -154,9 +155,9 @@ Where new code goes:
 - `utils/` and `constants/` are pure and shared with the editor; keep them free of Node-only imports.
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
 - Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`.
-- `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme, languages and notes, `orca/` for Orca's frame API.
+- `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme, languages and notes, `orca/` for the bridge's host over Orca's frame API and the settings watches. `editor.ts` and `modules/document/sync.ts` still call Orca directly.
 - `editor/src/modules/` holds one folder per domain.
-- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. Not split out yet: `reading.ts`, `editing.ts`, and the per-feature parts of `lsp/lsp-convert.ts`.
+- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. Not split out yet: `reading.ts`, `editing.ts`, and the per-feature parts of `lsp/lsp-convert.ts`; `navigation/` and `outline/` hold only helpers until their providers come out of those files.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules

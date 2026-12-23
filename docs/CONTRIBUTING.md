@@ -75,9 +75,9 @@ src/                  # the worker Orca runs (manifest main: src/main.ts)
 │   ├── binary/       # finding, downloading, verifying and extracting phpantom_lsp
 │   ├── locate/       # finding which file on disk an editor holds, and its workspace
 │   ├── lsp/          # the PHPantom child process, JSON-RPC framing, the document mirror
-│   └── git-baseline.ts, git-blame.ts, git-executable.ts, git-head.ts, git-run.ts, outbox.ts, reveals.ts, status.ts
+│   └── git-baseline.ts, git-blame.ts, git-executable.ts, git-head.ts, git-run.ts, outbox.ts, outline-cut.ts, reveals.ts, status.ts
 ├── utils/            # json.ts, language.ts, size.ts, uri.ts: pure helpers the editor also imports
-└── constants/        # blame.ts, characters.ts, languages.ts, orca-measure.ts, units.ts: fixed values, no imports
+└── constants/        # blame.ts, characters.ts, languages.ts, orca-measure.ts, outline.ts, units.ts: fixed values, no imports
 editor/
 ├── pages/            # blade.html, php.html, twig.html: the manifest's editor entries
 ├── src/              # the editor that runs in each tab
@@ -90,7 +90,9 @@ tests/
 ├── editor/           # mirrors editor/src/
 ├── property/         # fast-check properties and their setup
 ├── helpers/, fixtures/
+├── scripts/          # tests for the pure parts of scripts/
 ├── ship-set.test.ts  # what Orca would refuse to install
+├── syntaxes.test.ts, toolkit-page.test.ts
 └── release-workflow.test.ts
 docs/smoke/, docs/spike/   # manual test runs and an early locator experiment
 ```

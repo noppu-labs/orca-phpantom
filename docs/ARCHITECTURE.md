@@ -2,7 +2,7 @@
 
 orca-phpantom is an Orca plugin that runs as a trusted worker. It opens no listening socket. Orca starts its worker and loads its editor page in each PHP, Blade or Twig tab, and the worker starts one `phpantom_lsp` child per Composer root and talks to it over stdio. This page covers the actors, what each of them does, and every interface the plugin exposes. [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) covers what can go wrong.
 
-The file-by-file layout is in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
+The file-by-file layout is in [AGENTS.md](../AGENTS.md#layout), and a shorter one in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
 
 ## Actors
 
