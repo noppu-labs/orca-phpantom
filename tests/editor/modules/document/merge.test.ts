@@ -24,6 +24,12 @@ test('keeps both sides when an agent rewrites the lines being edited', () => {
     conflicts: 1,
   });
 });
+test('keeps the length when each side replaces a different one of several equal lines', () => {
+  assert.deepEqual(mergeText('p\np\np\np\n', 'p\np\nOUT\np\n', 'MINE\np\np\np\n'), {
+    text: 'MINE\np\nOUT\np\n',
+    conflicts: 0,
+  });
+});
 test('treats the same change on both sides as no conflict', () => {
   assert.deepEqual(mergeText('a\n', 'b\n', 'b\n'), { text: 'b\n', conflicts: 0 });
 });

@@ -89,6 +89,7 @@ editor/
 │   │   │   ├── sync.ts             # bindDocument: Monaco <-> Orca document session; flushWhenHidden
 │   │   │   ├── model-view.ts       # applies Orca's outside writes to the Monaco model
 │   │   │   ├── merge.ts            # mergeText: three-way line merge for an outside write over local edits
+│   │   │   ├── align.ts            # alignToBase: which base line each line of an edited copy comes from, by edit distance
 │   │   │   ├── edits.ts            # smallestEdit between two texts
 │   │   │   └── vendor/diff3.mjs    # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
 │   │   ├── git/

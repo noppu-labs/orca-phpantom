@@ -1,3 +1,4 @@
+import { alignToBase, NEW_LINE } from './align.ts';
 import { diff3Merge } from './vendor/diff3.mjs';
 
 const lines = (text: string): string[] => (text === '' ? [] : text.split(/(?<=\n)/u));
@@ -48,8 +49,8 @@ function occurrences(items: string[]): Map<string, number> {
 
 /**
  * Lines that occur exactly once in all three texts and keep their order: the merge cannot cross
- * them, so each stretch between two of them is merged on its own. The LCS inside diff3 is
- * quadratic in the worst case, and a 1 MB file with a few edits far apart is that case.
+ * them, so each stretch between two of them is merged on its own. Aligning a stretch takes time and
+ * memory that grow with the square of its length, too much for a whole 1 MB file.
  */
 function anchors(mine: string[], base: string[], outside: string[]): [number, number, number][] {
   const inMine = occurrences(mine);
@@ -73,6 +74,35 @@ function anchors(mine: string[], base: string[], outside: string[]): [number, nu
     (position) => found[position]
   );
   return longestIncreasing(byMine.map((entry) => entry[2])).map((position) => byMine[position]);
+}
+
+/**
+ * Merges with diff3 over `alignToBase`'s alignment. diff3 would align the texts by their longest
+ * common subsequence, so it gets a token per line instead of the text: a line kept from the base is
+ * named by its place there, which occurs once, and only a new line by its text.
+ */
+function mergeAligned(
+  mine: string[],
+  base: string[],
+  outside: string[]
+): { ok?: string[]; conflict?: { a: string[]; b: string[] } }[] {
+  const textOf = new Map<string, string>();
+  const token = (name: string, line: string): string => {
+    textOf.set(name, line);
+    return name;
+  };
+  const kept = base.map((line, at) => token(`base ${at}`, line));
+  const tokens = (side: string[]): string[] =>
+    alignToBase(base, side).map((origin, at) =>
+      origin === NEW_LINE ? token(`new ${side[at]}`, side[at]) : kept[origin]
+    );
+  const texts = (names: string[]): string[] => names.map((name) => textOf.get(name) ?? '');
+  return diff3Merge(tokens(mine), kept, tokens(outside), { excludeFalseConflicts: true }).map(
+    ({ ok, conflict }) => ({
+      conflict: conflict && { a: texts(conflict.a), b: texts(conflict.b) },
+      ok: ok && texts(ok),
+    })
+  );
 }
 
 /**
@@ -111,14 +141,12 @@ function mergeText(
       text += mineChunk.join('');
       return;
     }
-    // Why: diff3's LCS grows roughly cubically on repeated lines and runs on the editor's thread, so a stretch with no anchors that is too big to diff within budget keeps both sides whole.
+    // Why: the alignment grows with the square of the stretch and runs on the editor's thread, so a stretch with no anchors that is too big to align within budget keeps both sides whole.
     if (Math.max(mineChunk.length, baseChunk.length, outsideChunk.length) > MAX_DIFF_LINES) {
       conflict(mineChunk, outsideChunk);
       return;
     }
-    for (const region of diff3Merge(mineChunk, baseChunk, outsideChunk, {
-      excludeFalseConflicts: true,
-    })) {
+    for (const region of mergeAligned(mineChunk, baseChunk, outsideChunk)) {
       if (region.ok) {
         text += region.ok.join('');
       } else if (region.conflict) {
