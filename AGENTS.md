@@ -102,36 +102,32 @@ editor/
 │   │   │   ├── git-gutter.ts       # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   │   │   └── git-gutter.css      # the margin marks' colours and shapes
 │   │   └── language/
-│   │       ├── reading.ts          # completion, hover, signature help, semantic tokens, inlay hints, outline
-│   │       ├── editing.ts          # definitions, references, formatting, rename, code actions
-│   │       ├── lsp/                # pure, except shared.ts: what several features read or send
+│   │       ├── register.ts         # registerLanguageFeatures: registers every feature, each on its own, and builds what several share
+│   │       ├── lsp/                # what several features read, send or are given; pure, except feature.ts and shared.ts
+│   │       │   ├── feature.ts      # FeatureContext: the model, the bridge, the capabilities and requests that end when Monaco cancels them
+│   │       │   ├── shared.ts       # cancellation, disposal, reading capabilities
 │   │       │   ├── positions.ts    # LSP <-> Monaco positions and ranges, the checks on them; Place
 │   │       │   ├── text-edits.ts   # toMonacoEdit: LSP text edits in Monaco's shape
 │   │       │   ├── workspace-edit.ts # splitWorkspaceEdit: the edits to the open document, and how many other files an edit reaches
 │   │       │   ├── markdown.ts     # hover and documentation text of any LSP shape as Markdown
 │   │       │   ├── symbols.ts      # outlineSymbols: the outline checked and copied, for the outline and the author rows
 │   │       │   ├── places.ts       # normalizeLocations, mapLocations, isPlace: the places an answer leads to, and the note for a cut list
-│   │       │   ├── not-asked.ts    # asksFor: what the editor leaves unasked in Blade and Twig
-│   │       │   └── shared.ts       # what the providers share: cancellation, disposal, reading capabilities
-│   │       ├── completion/convert.ts      # completion items, labels, kinds and trigger characters
-│   │       ├── hover/convert.ts           # the hover answer
-│   │       ├── signature-help/convert.ts  # the signature help answer
-│   │       ├── semantic-tokens/convert.ts # semantic tokens and their legend
-│   │       ├── inlay-hints/convert.ts     # inlay hints, and which languages have them
-│   │       ├── rename/convert.ts          # the range a prepareRename answer names
-│   │       ├── code-actions/convert.ts    # code actions, and the diagnostics a request sends back
-│   │       ├── diagnostics/
-│   │       │   ├── convert.ts      # a diagnostic as a marker
-│   │       │   └── provider.ts     # PHPantom's diagnostics as Monaco markers
-│   │       ├── code-lenses/
-│   │       │   ├── convert.ts      # lensTargets: the places a lens leads to
-│   │       │   ├── provider.ts     # code lenses: a lens that lists places as a link, any other as text
+│   │       │   └── not-asked.ts    # asksFor: what the editor leaves unasked in Blade and Twig
+│   │       ├── completion/         # suggestions, their labels, kinds and trigger characters, and the import a resolve brings
+│   │       ├── hover/
+│   │       ├── signature-help/
+│   │       ├── semantic-tokens/    # semantic colouring and its legend
+│   │       ├── inlay-hints/
+│   │       ├── formatting/         # a document or a range; provider.ts only
+│   │       ├── rename/             # within this file only
+│   │       ├── code-actions/       # quick fixes and refactorings
+│   │       ├── diagnostics/        # PHPantom's diagnostics as Monaco markers; shown from attach.ts, before attaching
+│   │       ├── code-lenses/        # a lens that lists places as a link, any other as text
 │   │       │   └── setting.ts      # watchCodeLenses: the codeLenses setting as the frame follows it
 │   │       ├── outline/
-│   │       │   ├── convert.ts      # toDocumentSymbols: the outline in Monaco's shape
-│   │       │   └── outline-note.ts # outlineCutNote: the note that says how many symbols the worker cut from an outline
-│   │       └── navigation/
-│   │           ├── peek.ts         # PeekModels: read-only models for the files a peek previews
+│   │       │   └── outline-note.ts # pageOutlineCutNotifier: the note that says how many symbols the worker cut from an outline
+│   │       └── navigation/         # definitions, declarations, types, implementations and references; no convert.ts
+│   │           ├── peek.ts         # peekPreviews: read-only models for the files a peek previews
 │   │           └── opener.ts       # installOpener: opens another file in an Orca tab
 │   ├── platform/
 │   │   ├── monaco/
@@ -162,7 +158,7 @@ tests/
 ├── worker/                    # mirrors src/ (tests/worker/services/lsp/server.test.ts tests src/services/lsp/server.ts)
 ├── editor/                    # mirrors editor/src/
 ├── property/                  # *.property.ts fast-check properties; setup.ts applies FC_NUM_RUNS
-├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle)
+├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-monaco.ts (a stand-in editor and bridge for the language providers), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle)
 ├── fixtures/fake-server.mjs   # a tiny language server for the server and router tests
 ├── scripts/                   # tests for the pure parts of scripts/
 ├── import-rules.test.ts       # lint refuses a planted import against the layers, in each layer, and allows the right ones
@@ -185,7 +181,7 @@ Where new code goes:
 - `editor/src/modules/` holds one folder per domain.
 - Imports point down: `editor.ts` and `attach.ts` compose the modules, and the modules use `platform/`. A module never imports a composition file. `platform/` never imports a module, except for the types of the port that `frame-host.ts` implements (`BridgeHost`). Another domain takes only `language/lsp/` from the language domain. State that two modules share is built in `attach.ts` and passed in.
 - Lint checks these import directions, and where `monaco-editor` is imported (`eslint/no-restricted-imports` in `.oxlintrc.json`). It matches the path as the import writes it. When two blocks there match a file, the later one replaces the earlier one's patterns, so add a pattern to the existing block, or repeat its patterns in the new one. `tests/import-rules.test.ts` plants a bad import in each layer and expects lint to refuse it.
-- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. Not split out yet: the providers in `reading.ts` and `editing.ts`.
+- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. A feature never imports another: state that two of them need is built in `register.ts` and passed in. A new feature is added to `register.ts` and to the rule in `.oxlintrc.json` that names every feature.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules
