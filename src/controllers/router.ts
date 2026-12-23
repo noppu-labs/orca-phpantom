@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { PluginRequests } from 'orca';
 
-import { MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
+import { MS_PER_MINUTE } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
@@ -13,6 +13,7 @@ import type { AttachedDocument } from '../services/documents/attached-document.t
 import { Attachments } from '../services/documents/attachments.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
 import { DocumentLanes } from '../services/documents/lanes.ts';
+import { Leases } from '../services/documents/leases.ts';
 import { DocumentRegistry } from '../services/documents/registry.ts';
 import { serverEvents } from '../services/documents/server-events.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
@@ -75,11 +76,7 @@ class Router {
   /** Where Git is, looked up once per restart. */
   private readonly gitLocator: GitLocator;
   private readonly idleMs: number;
-  private readonly leaseMs: number;
   private readonly now: () => number;
-  private readonly sweepMs: number;
-  private readonly sweepTimer: ReturnType<typeof setInterval>;
-  private lastSweepAt: number;
   private readonly posts: EditorPosts;
   private readonly reveals = new PendingReveals();
   private readonly locator: DocumentLocator;
@@ -89,7 +86,7 @@ class Router {
   private readonly attachments: Attachments;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
-  private disposed = false;
+  private readonly leases: Leases;
 
   public constructor(host: RouterHost, options: RouterOptions = {}) {
     this.host = host;
@@ -103,7 +100,6 @@ class Router {
       },
     });
     this.idleMs = options.idleMs ?? IDLE_MS;
-    this.leaseMs = options.leaseMs ?? LEASE_MS;
     this.now = options.now ?? Date.now;
     this.posts = new EditorPosts(
       new Outbox((event, payload, postOptions) => {
@@ -168,12 +164,17 @@ class Router {
       registry: this.registry,
       reveals: this.reveals,
     });
-    this.sweepMs = options.sweepMs ?? SWEEP_MS;
-    this.lastSweepAt = this.now();
-    this.sweepTimer = setInterval(() => {
-      void this.sweep();
-    }, this.sweepMs);
-    this.sweepTimer.unref?.();
+    this.leases = new Leases({
+      attachments: this.attachments,
+      lanes: this.lanes,
+      leaseMs: options.leaseMs ?? LEASE_MS,
+      log: (message) => {
+        host.log(message);
+      },
+      now: () => this.now(),
+      registry: this.registry,
+      sweepMs: options.sweepMs ?? SWEEP_MS,
+    });
   }
 
   public async open(
@@ -363,8 +364,7 @@ class Router {
   }
 
   public async dispose(): Promise<void> {
-    this.disposed = true;
-    clearInterval(this.sweepTimer);
+    this.leases.dispose();
     this.statusReporter.dispose();
     this.posts.dispose();
     this.registry.clear();
@@ -372,53 +372,8 @@ class Router {
     await this.serverPool.dispose();
   }
 
-  /** Releases documents whose editor went quiet, as `close` would. The timer calls it; resolves once they are released. */
   public async sweep(): Promise<void> {
-    if (this.disposed) {
-      return;
-    }
-    const now = this.now();
-    const gap = now - this.lastSweepAt;
-    this.lastSweepAt = now;
-    if (gap > 2 * this.sweepMs) {
-      // The computer slept or the worker was held up: editors could not ping meanwhile either, so silence says nothing yet.
-      // The next tick, on time, judges after they have had the chance.
-      this.host.log(
-        `Lease check ran ${Math.round((gap - this.sweepMs) / MS_PER_SECOND)} s late; releasing nothing this time`
-      );
-      return;
-    }
-    const expired = (doc: AttachedDocument | undefined): doc is AttachedDocument =>
-      doc !== undefined && this.now() - doc.lastSeen > this.leaseMs;
-    const releases: Promise<void>[] = [];
-    for (const doc of this.registry.all()) {
-      if (!expired(doc)) {
-        continue;
-      }
-      const { docId } = doc;
-      // Why in its lane and checked again there: an open in flight for this docId finishes first, and a document it attached anew has just been seen.
-      releases.push(
-        this.lanes
-          .run(
-            docId,
-            // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
-            async () => {
-              const current = this.registry.get(docId);
-              if (this.disposed || current !== doc || !expired(current)) {
-                return;
-              }
-              this.host.log(
-                `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.registry.all().length - 1} document(s) still open)`
-              );
-              this.attachments.expire(current);
-            }
-          )
-          .catch((error: unknown) => {
-            this.host.log(`releasing ${docId} failed: ${messageOf(error)}`);
-          })
-      );
-    }
-    await Promise.all(releases);
+    return this.leases.sweep();
   }
 }
 
