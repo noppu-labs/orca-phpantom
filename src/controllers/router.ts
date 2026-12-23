@@ -10,6 +10,7 @@ import { MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
+import { EditorPosts } from '../services/documents/editor-posts.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
@@ -31,7 +32,6 @@ import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
 import type { ServerState } from '../services/status.ts';
 import { messageOf } from '../utils/errors.ts';
-import { isRecord } from '../utils/json.ts';
 import { isFileUri, sameUri, uriKey } from '../utils/uri.ts';
 
 type RouterHost = WorkerHost;
@@ -149,7 +149,7 @@ class Router {
   private readonly sweepMs: number;
   private readonly sweepTimer: ReturnType<typeof setInterval>;
   private lastSweepAt: number;
-  private readonly outbox: Outbox;
+  private readonly posts: EditorPosts;
   private readonly reveals = new PendingReveals();
   /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
   private readonly remembered = new Set<string>();
@@ -176,9 +176,11 @@ class Router {
     this.leaseMs = options.leaseMs ?? LEASE_MS;
     this.now = options.now ?? Date.now;
     this.session = options.sessionId ?? randomUUID();
-    this.outbox = new Outbox((event, payload, postOptions) => {
-      host.post(event, payload, postOptions);
-    });
+    this.posts = new EditorPosts(
+      new Outbox((event, payload, postOptions) => {
+        host.post(event, payload, postOptions);
+      })
+    );
     this.statusReporter = new StatusReporter({
       log: (message) => {
         host.log(message);
@@ -348,10 +350,7 @@ class Router {
     this.reveals.add(path, input.range);
     for (const other of this.docs.values()) {
       if (other.docId !== doc.docId && sameUri(other.uri, input.uri)) {
-        this.outbox.send(other.panel, `reveal:${other.docId}`, 'phpantom.reveal', {
-          docId: other.docId,
-          range: input.range,
-        });
+        this.posts.reveal({ docId: other.docId, panel: other.panel }, input.range);
       }
     }
     try {
@@ -408,10 +407,7 @@ class Router {
     // oxlint-disable-next-line unicorn/no-useless-spread -- iterates a copy, as before, so the loop never depends on how a Map iterator behaves while forget() deletes from it
     for (const doc of [...this.docs.values()]) {
       this.forget(doc.docId);
-      this.outbox.send(doc.panel, `status:${doc.docId}`, 'phpantom.status', {
-        docId: doc.docId,
-        state: 'restarting',
-      });
+      this.posts.status({ docId: doc.docId, panel: doc.panel }, { state: 'restarting' });
     }
     this.docs.clear();
     this.pool.clear();
@@ -461,7 +457,7 @@ class Router {
     this.disposed = true;
     clearInterval(this.sweepTimer);
     this.statusReporter.dispose();
-    this.outbox.dispose();
+    this.posts.dispose();
     const entries = [...this.pool.values()];
     this.pool.clear();
     this.docs.clear();
@@ -559,11 +555,7 @@ class Router {
     entry.docs.add(input.docId);
     this.cancelIdle(entry);
     if (file.diagnostics) {
-      this.outbox.send(panel, `diag:${input.docId}`, 'phpantom.diagnostics', {
-        diagnostics: file.diagnostics,
-        docId: input.docId,
-        truncated: 0,
-      });
+      this.posts.diagnostics({ docId: input.docId, panel }, file.diagnostics);
     }
     const reveal = this.reveals.take(path);
     return {
@@ -702,7 +694,7 @@ class Router {
   /** Drops a document and anything still queued for it, so an old attachment never posts to it. */
   private forget(docId: string): void {
     this.docs.delete(docId);
-    this.outbox.drop(`diag:${docId}`);
+    this.posts.dropDiagnostics(docId);
   }
 
   /** Forwards an edit made against `file.text`; `after` is the text it gives. */
@@ -864,11 +856,7 @@ class Router {
           const doc = this.docs.get(docId);
           if (doc && doc.server === entry.server && sameUri(doc.uri, uri)) {
             doc.diagnostics = diagnostics.length;
-            this.outbox.send(doc.panel, `diag:${docId}`, 'phpantom.diagnostics', {
-              diagnostics,
-              docId,
-              truncated: 0,
-            });
+            this.posts.diagnostics({ docId, panel: doc.panel }, diagnostics);
           }
         }
       }),
@@ -882,11 +870,7 @@ class Router {
           const doc = this.docs.get(docId);
           if (doc) {
             this.forget(docId);
-            this.outbox.send(doc.panel, `status:${docId}`, 'phpantom.status', {
-              docId,
-              message,
-              state: 'error',
-            });
+            this.posts.status({ docId, panel: doc.panel }, { message, state: 'error' });
           }
         }
         entry.docs.clear();
@@ -910,12 +894,7 @@ class Router {
           }
         }
         for (const panel of panels) {
-          const key = `refresh:${panel}`;
-          const queued = this.outbox.queued(key);
-          const kinds = new Set<RefreshKind>(
-            isRecord(queued) && Array.isArray(queued.kinds) ? queued.kinds : []
-          ).add(kind);
-          this.outbox.send(panel, key, 'phpantom.refresh', { kinds: [...kinds] });
+          this.posts.refresh(panel, kind);
         }
       }),
     };

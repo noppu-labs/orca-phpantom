@@ -139,7 +139,7 @@ class Outbox {
       return payload;
     }
     if (event === 'phpantom.diagnostics') {
-      // Why throw: the router queues diagnostics only as a list, and flush skips a post whose fit throws.
+      // Why throw: diagnostics are posted only as a list, and flush skips a post whose fit throws.
       if (!isDiagnosticsPayload(payload)) throw new TypeError('diagnostics payload without a list');
       return this.fitDiagnostics(payload);
     }
