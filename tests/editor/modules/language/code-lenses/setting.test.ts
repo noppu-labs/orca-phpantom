@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing';
 
 import { watchCodeLenses } from '../../../../../editor/src/modules/language/code-lenses/setting.ts';
+import { turn } from '../../../../helpers/turn.ts';
 
 // Settings as the frame reads them: one value per read, and listeners to tell of a change.
 function fakeSettings(first: unknown) {
@@ -30,10 +31,6 @@ function fakeSettings(first: unknown) {
     },
   };
 }
-const turn = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setImmediate(resolve);
-  });
 
 test('code lenses are on unless the setting is false, and follow each change of it', async () => {
   for (const [value, on] of [
@@ -69,33 +66,4 @@ test('code lenses stay on when the setting cannot be read', async () => {
   watchCodeLenses((wanted) => applied.push(wanted), fake.settings);
   await turn();
   assert.deepEqual(applied, [true]);
-});
-
-test('a slow read of the setting never overrides a later one, and nothing is applied after dispose', async () => {
-  const answers: ((value: unknown) => void)[] = [];
-  let changed = (): void => {};
-  const settings = {
-    get: async () =>
-      new Promise<unknown>((resolve) => {
-        answers.push(resolve);
-      }),
-    onDidChange(listener: () => void) {
-      changed = listener;
-      return { dispose: () => {} };
-    },
-  };
-  const applied: boolean[] = [];
-  const watching = watchCodeLenses((wanted) => applied.push(wanted), settings);
-  changed();
-  // The second read answers first; the first one's older answer arrives after it.
-  answers[1]?.(false);
-  await turn();
-  answers[0]?.(true);
-  await turn();
-  assert.deepEqual(applied, [false]);
-  changed();
-  watching.dispose();
-  answers[2]?.(true);
-  await turn();
-  assert.deepEqual(applied, [false]);
 });

@@ -83,7 +83,7 @@ src/                  # the worker Orca runs (manifest main: src/main.ts)
 editor/
 ├── pages/            # blade.html, php.html, twig.html: the manifest's editor entries
 ├── src/              # the editor that runs in each tab
-│   ├── platform/     # Monaco's setup and Orca's frame API
+│   ├── platform/     # Monaco's setup, Orca's frame API and settings, the page's notes
 │   └── modules/      # the bridge to the worker, the document session, the Git gutter and author rows, the language features
 └── dist/             # build output, committed
 scripts/build-editor.ts
