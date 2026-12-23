@@ -113,6 +113,7 @@ test('one malformed item is left out and the rest stay, in order', () => {
     { label: 'a', textEdit: { insert: range, newText: 'x' } },
     { label: 'a', textEdit: { newText: 'x', replace: range } },
     { label: 'a', textEdit: { insert: range, newText: 'x', range: {}, replace: range } },
+    { label: 'a', textEdit: { insert: range, newText: 'x', range: 0, replace: range } },
   ]) {
     assert.deepEqual(
       parseCompletion([first, broken, last])?.items,
