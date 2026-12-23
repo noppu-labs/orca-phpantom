@@ -91,6 +91,33 @@ test('a feature that fails to register leaves the others working', (t) => {
   );
 });
 
+test('navigation, code lenses and the previews they share fail apart', (t) => {
+  const error = t.mock.method(console, 'error', () => {});
+  const names = (refused: string): string[] => {
+    const { ctx, registrations } = fakeContext('php', refused);
+    registerLanguageFeatures(ctx, fakeBridge().bridge, EVERYTHING, () => {});
+    return registrations.map(({ name }) => name);
+  };
+  assert.ok(names('registerCodeLensProvider').includes('registerReferenceProvider'));
+  assert.ok(names('registerDefinitionProvider').includes('registerCodeLensProvider'));
+  const { ctx, registrations } = fakeContext();
+  Object.assign(ctx.monaco.editor, {
+    onDidCreateEditor: () => {
+      throw new Error('refused');
+    },
+  });
+  registerLanguageFeatures(ctx, fakeBridge().bridge, EVERYTHING, () => {});
+  assert.equal(registrations.length, PROVIDERS.length);
+  assert.deepEqual(
+    error.mock.calls.map(({ arguments: [message] }) => message),
+    [
+      'PHPantom code lenses failed to register',
+      'PHPantom navigation failed to register',
+      'PHPantom peek previews failed to register',
+    ]
+  );
+});
+
 test('disposing takes every provider, the peek models and the new-editor listener away', async () => {
   const context = fakeContext();
   const uri = 'file:///w/B.php';
