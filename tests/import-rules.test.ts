@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,12 @@ interface Diagnostic {
 function refused(files: Record<string, string[]>): Set<string> {
   const folder = mkdtempSync(join(tmpdir(), 'import-rules-'));
   try {
-    copyFileSync(join(root, '.oxlintrc.json'), join(folder, '.oxlintrc.json'));
+    const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8')) as object;
+    // Why: type-aware lint starts a second program that oxlint finds only under npm, and these rules need no types.
+    writeFileSync(
+      join(folder, '.oxlintrc.json'),
+      JSON.stringify({ ...config, options: { typeAware: false } })
+    );
     for (const [file, imports] of Object.entries(files)) {
       const path = join(folder, 'editor/src', file);
       mkdirSync(dirname(path), { recursive: true });
