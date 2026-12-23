@@ -18,14 +18,8 @@ import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
 import { GitLocator } from '../services/git-locator.ts';
 import type { WorkerHost } from '../services/host.ts';
-import { locateFile } from '../services/locate/locate.ts';
-import {
-  composerRoot,
-  isLocal,
-  resolveFocused,
-  workspaceFor,
-  type WorkspaceRow,
-} from '../services/locate/workspaces.ts';
+import { DocumentLocator } from '../services/locate/document-locator.ts';
+import { workspaceFor, type WorkspaceRow } from '../services/locate/workspaces.ts';
 import { sendFull } from '../services/lsp/open-files.ts';
 import { ServerPool } from '../services/lsp/server-pool.ts';
 import { PhpantomServer, type ServerEvents } from '../services/lsp/server.ts';
@@ -55,8 +49,6 @@ interface RouterOptions {
 type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
 type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
 
-// Files attached before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
-const REMEMBERED_FILES = 50;
 const IDLE_MINUTES = 10;
 const IDLE_MS = IDLE_MINUTES * MS_PER_MINUTE;
 // Why a lease: an editor frame that remounts (Orca does on every tab show) or dies never sends its close.
@@ -68,21 +60,6 @@ const SWEEP_MS = 15_000;
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-}
-
-/** The branch and name an editor sent, which find its workspace when the id is not in the list; both or nothing. */
-function focusContext(
-  input: Input<'phpantom.open'>
-): { branch: string; displayName: string } | undefined {
-  return input.branch !== null && input.displayName !== null
-    ? { branch: input.branch, displayName: input.displayName }
-    : undefined;
-}
-
-/** The focused workspace first, then every other local one; an empty tier is left out. */
-function searchTiers(rows: WorkspaceRow[], focused: WorkspaceRow | null): string[][] {
-  const others = rows.filter((row) => row !== focused && isLocal(row)).map((row) => row.path);
-  return [focused ? [focused.path] : [], others].filter((tier) => tier.length > 0);
 }
 
 class Router {
@@ -103,8 +80,7 @@ class Router {
   private lastSweepAt: number;
   private readonly posts: EditorPosts;
   private readonly reveals = new PendingReveals();
-  /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
-  private readonly remembered = new Set<string>();
+  private readonly locator: DocumentLocator;
   private readonly registry: DocumentRegistry;
   private readonly serverPool: ServerPool;
   private readonly chunks = new Map<string, string[]>();
@@ -133,6 +109,11 @@ class Router {
       })
     );
     this.registry = new DocumentRegistry({ now: () => this.now(), posts: this.posts });
+    this.locator = new DocumentLocator({
+      listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
+      openPaths: () => this.registry.all().map((doc) => doc.path),
+      pendingPaths: () => this.reveals.paths(),
+    });
     this.session = this.registry.session;
     this.statusReporter = new StatusReporter({
       log: (message) => {
@@ -429,40 +410,11 @@ class Router {
       this.detach(known);
     }
 
-    let rows = await this.host.listWorkspaces();
-    if (input.workspaceId !== null && !rows.some((row) => row.id === input.workspaceId)) {
-      // Why ask again: a worktree made in the last few seconds is missing from the cached list, and without its row the file would attach to a sibling's copy (or a remote one to a local look-alike).
-      rows = await this.host.listWorkspaces({ fresh: true });
+    const located = await this.locator.locate(input, text);
+    if (!located.found) {
+      return located.status;
     }
-    const context = focusContext(input);
-    const focused = resolveFocused(rows, input.workspaceId, context);
-    if (focused && !isLocal(focused)) {
-      return { host: focused.hostId ?? 'unknown', state: 'remote' };
-    }
-    const tiers = searchTiers(rows, focused);
-    const remembered = new Set([...this.remembered, ...this.registry.all().map((doc) => doc.path)]);
-    const located = await locateFile({
-      candidates: this.reveals.paths(),
-      content: text,
-      known: [...remembered],
-      language: input.language,
-      tiers,
-    });
-    if (located.status === 'none') {
-      return { reason: 'no-file', state: 'single-file' };
-    }
-    if (located.status === 'ambiguous') {
-      return { reason: 'ambiguous', state: 'single-file' };
-    }
-    const { path } = located;
-    // Why a lookup: a file found through a pending reveal comes back without its workspace.
-    const workspace =
-      rows.find((row) => row.path === located.root && isLocal(row)) ?? workspaceFor(path, rows);
-    if (!workspace) {
-      return { reason: 'no-file', state: 'single-file' };
-    }
-    const root = composerRoot(path, workspace.path);
-    this.remember(path);
+    const { approximate, path, root, workspace } = located;
 
     const started = await this.serverPool.serverFor(root);
     if ('error' in started) {
@@ -496,20 +448,9 @@ class Router {
       session: this.session,
       state: 'ready',
       uri,
-      ...(located.approximate ? { approximate: true as const } : {}),
+      ...(approximate ? { approximate: true as const } : {}),
       ...(reveal ? { reveal } : {}),
     };
-  }
-
-  private remember(path: string): void {
-    this.remembered.delete(path);
-    this.remembered.add(path);
-    for (const oldest of this.remembered) {
-      if (this.remembered.size <= REMEMBERED_FILES) {
-        break;
-      }
-      this.remembered.delete(oldest);
-    }
   }
 
   /** Releases documents whose editor went quiet, as `close` would. The timer calls it; resolves once they are released. */
