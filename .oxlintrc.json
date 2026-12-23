@@ -156,6 +156,63 @@
       }
     },
     {
+      "files": ["editor/src/**"],
+      "excludeFiles": [
+        "editor/src/platform/monaco/monaco.ts",
+        "editor/src/platform/monaco/editor.worker.ts",
+        "editor/src/platform/monaco/monaco-modules.d.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^monaco-editor(/|$)",
+                "message": "Import Monaco from platform/monaco/monaco.ts. Only Monaco's own files in that folder import monaco-editor."
+              },
+              {
+                "regex": "^(\\.\\./)+(editor|attach|main)(\\.[jt]s)?$",
+                "message": "editor.ts, attach.ts and main.ts compose the modules; nothing below imports them. Pass in what this file needs."
+              },
+              {
+                "regex": "^\\.\\./(.*/)?modules/",
+                "message": "Do not go through modules/: platform/ takes only the types of a port it implements, and a module names its neighbour as ../<domain>/."
+              },
+              {
+                "group": ["../**/language/**", "!../**/language/lsp/**"],
+                "message": "From another domain, take only language/lsp/; inside language/, use the short path. Build shared state in attach.ts and pass it in."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "editor/src/platform/monaco/monaco.ts",
+        "editor/src/platform/monaco/editor.worker.ts",
+        "editor/src/platform/monaco/monaco-modules.d.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(editor|attach|main)(\\.[jt]s)?$",
+                "message": "editor.ts, attach.ts and main.ts compose the modules; nothing below imports them. Pass in what this file needs."
+              },
+              {
+                "regex": "^\\.\\./(.*/)?modules/",
+                "message": "Do not go through modules/: platform/ takes only the types of a port it implements, and a module names its neighbour as ../<domain>/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["editor/src/platform/monaco/monaco-modules.d.ts"],
       "rules": {
         "import/unambiguous": "off"

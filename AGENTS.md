@@ -146,6 +146,7 @@ tests/
 ├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts)
 ├── fixtures/fake-server.mjs   # a tiny language server for the server and router tests
 ├── scripts/                   # tests for the pure parts of scripts/
+├── import-rules.test.ts       # lint refuses a planted import against the layers, in each layer, and allows the right ones
 ├── ship-set.test.ts           # what Orca's plugin indexer would refuse, install limits, matching versions, listing image limits
 ├── syntaxes.test.ts           # only Blade claims files, includes resolve, grammar limits, licences present
 ├── toolkit-page.test.ts       # the toolkit page is a version 2 manifest and names this version's tarball
@@ -160,10 +161,11 @@ Where new code goes:
 - `controllers/` handle panel requests and commands and delegate to services. `services/` hold the logic and stay testable without Orca.
 - `utils/` and `constants/` are pure and shared with the editor; keep them free of Node-only imports.
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
-- Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`.
+- Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`, besides the types in `monaco-modules.d.ts`.
 - `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme and languages, `orca/` for the bridge's host over Orca's frame API and the reading of settings, `page/` for the notes. `editor.ts`, `attach.ts` and `modules/document/sync.ts` still call Orca directly.
 - `editor/src/modules/` holds one folder per domain.
-- Imports point down: `editor.ts` and `attach.ts` compose the modules, and the modules use `platform/`. A module never imports a composition file. `platform/` never imports a module, except for the types of the port that `frame-host.ts` implements (`BridgeHost`). State that two modules share is built in `attach.ts` and passed in.
+- Imports point down: `editor.ts` and `attach.ts` compose the modules, and the modules use `platform/`. A module never imports a composition file. `platform/` never imports a module, except for the types of the port that `frame-host.ts` implements (`BridgeHost`). Another domain takes only `language/lsp/` from the language domain. State that two modules share is built in `attach.ts` and passed in.
+- Lint checks these import directions, and where `monaco-editor` is imported (`eslint/no-restricted-imports` in `.oxlintrc.json`). It matches the path as the import writes it. When two blocks there match a file, the later one replaces the earlier one's patterns, so add a pattern to the existing block, or repeat its patterns in the new one. `tests/import-rules.test.ts` plants a bad import in each layer and expects lint to refuse it.
 - A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. Not split out yet: `reading.ts`, `editing.ts`, and the per-feature parts of `lsp/lsp-convert.ts`; `navigation/` and `outline/` hold only helpers until their providers come out of those files.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
