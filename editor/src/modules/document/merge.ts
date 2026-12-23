@@ -76,16 +76,16 @@ function anchors(mine: string[], base: string[], outside: string[]): [number, nu
   return longestIncreasing(byMine.map((entry) => entry[2])).map((position) => byMine[position]);
 }
 
+type Region =
+  | { kind: 'conflict'; mine: string[]; outside: string[] }
+  | { kind: 'merged'; lines: string[] };
+
 /**
  * Merges with diff3 over `alignToBase`'s alignment. diff3 would align the texts by their longest
  * common subsequence, so it gets a token per line instead of the text: a line kept from the base is
  * named by its place there, which occurs once, and only a new line by its text.
  */
-function mergeAligned(
-  mine: string[],
-  base: string[],
-  outside: string[]
-): { ok?: string[]; conflict?: { a: string[]; b: string[] } }[] {
+function mergeAligned(mine: string[], base: string[], outside: string[]): Region[] {
   const textOf = new Map<string, string>();
   const token = (name: string, line: string): string => {
     textOf.set(name, line);
@@ -96,13 +96,20 @@ function mergeAligned(
     alignToBase(base, side).map((origin, at) =>
       origin === NEW_LINE ? token(`new ${side[at]}`, side[at]) : kept[origin]
     );
-  const texts = (names: string[]): string[] => names.map((name) => textOf.get(name) ?? '');
-  return diff3Merge(tokens(mine), kept, tokens(outside), { excludeFalseConflicts: true }).map(
-    ({ ok, conflict }) => ({
-      conflict: conflict && { a: texts(conflict.a), b: texts(conflict.b) },
-      ok: ok && texts(ok),
-    })
-  );
+  const texts = (names: string[]): string[] =>
+    names.map((name) => {
+      const line = textOf.get(name);
+      if (line === undefined) throw new Error(`The merge lost the line it calls "${name}"`);
+      return line;
+    });
+  const merged = diff3Merge(tokens(mine), kept, tokens(outside), { excludeFalseConflicts: true });
+  return merged.map(({ ok, conflict }) => {
+    if (conflict) {
+      return { kind: 'conflict', mine: texts(conflict.a), outside: texts(conflict.b) };
+    }
+    if (ok) return { kind: 'merged', lines: texts(ok) };
+    throw new Error('diff3 gave a region with neither text nor a conflict');
+  });
 }
 
 /**
@@ -147,10 +154,10 @@ function mergeText(
       return;
     }
     for (const region of mergeAligned(mineChunk, baseChunk, outsideChunk)) {
-      if (region.ok) {
-        text += region.ok.join('');
-      } else if (region.conflict) {
-        conflict(region.conflict.a, region.conflict.b);
+      if (region.kind === 'merged') {
+        text += region.lines.join('');
+      } else {
+        conflict(region.mine, region.outside);
       }
     }
   };
