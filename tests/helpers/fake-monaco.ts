@@ -26,7 +26,7 @@ function tracker() {
   };
   const alive = (): string[] => {
     const names = [...live].map(({ name }) => name);
-    names.sort();
+    names.sort((left, right) => left.localeCompare(right));
     return names;
   };
   return { alive, track };
@@ -82,6 +82,7 @@ function fakeContext(language = 'php', refused = '') {
       onDidCreateEditor: () => track('onDidCreateEditor'),
       registerCommand: () => track('registerCommand'),
       registerEditorOpener: () => track('registerEditorOpener'),
+      setModelMarkers: () => {},
       EditorOption: { readOnly: 0 },
     },
   };
@@ -110,16 +111,16 @@ function fakeContext(language = 'php', refused = '') {
 /** A bridge that answers each method from a table. */
 function fakeBridge(answers: Record<string, unknown> = {}, truncated = 0) {
   const { alive, track } = tracker();
-  const asked: { method: string; params: any }[] = [];
+  const asked: { method: string; params: any; options: any }[] = [];
   const answer = (method: string): unknown => (method in answers ? answers[method] : null);
   const bridge = {
     status: { state: 'ready', uri: 'file:///w/A.php', session: 's', capabilities: {} },
-    ask: async (method: string, params: object) => {
-      asked.push({ method, params });
+    ask: async (method: string, params: object, _signal: unknown, options: object) => {
+      asked.push({ method, options, params });
       return answer(method);
     },
-    askDetailed: async (method: string, params: object) => {
-      asked.push({ method, params });
+    askDetailed: async (method: string, params: object, _signal: unknown, options: object) => {
+      asked.push({ method, options, params });
       return { result: answer(method), truncated };
     },
     peek: async () => null,

@@ -1,27 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { showDiagnostics } from '../../../../editor/src/modules/language/diagnostics/provider.ts';
 import { registerLanguageFeatures } from '../../../../editor/src/modules/language/register.ts';
 import { FALSY, fakeBridge, fakeContext, position, token } from '../../../helpers/fake-monaco.ts';
 
-const EDITING_KEYS = [
-  'definitionProvider',
+// Each registers its provider when it is truthy, except that semantic tokens also need a legend.
+const CAPABILITIES = [
+  'codeActionProvider',
+  'completionProvider',
   'declarationProvider',
-  'typeDefinitionProvider',
-  'implementationProvider',
-  'referencesProvider',
+  'definitionProvider',
   'documentFormattingProvider',
   'documentRangeFormattingProvider',
-  'renameProvider',
-  'codeActionProvider',
-];
-const READING_KEYS = [
-  'completionProvider',
-  'hoverProvider',
-  'signatureHelpProvider',
   'documentSymbolProvider',
-  'semanticTokensProvider',
+  'hoverProvider',
+  'implementationProvider',
   'inlayHintProvider',
+  'referencesProvider',
+  'renameProvider',
+  'semanticTokensProvider',
+  'signatureHelpProvider',
+  'typeDefinitionProvider',
 ];
 
 function registerAll(
@@ -36,6 +36,7 @@ function registerAll(
   return { ...context, asked };
 }
 
+const RANGE = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
 const EVERYTHING = {
   codeActionProvider: true,
   codeLensProvider: true,
@@ -92,9 +93,8 @@ test('a feature that fails to register leaves the others working', (t) => {
 
 test('disposing takes every provider, the peek models and the new-editor listener away', async () => {
   const context = fakeContext();
-  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
   const uri = 'file:///w/B.php';
-  const { alive, bridge } = fakeBridge({ 'textDocument/references': [{ range, uri }] });
+  const { alive, bridge } = fakeBridge({ 'textDocument/references': [{ range: RANGE, uri }] });
   Object.assign(bridge, { peek: async () => ({ files: [{ text: '<?php', uri }] }) });
   const features = registerLanguageFeatures(context.ctx, bridge, EVERYTHING, () => {});
   await context
@@ -110,16 +110,12 @@ test('disposing takes every provider, the peek models and the new-editor listene
 
 test('a capability that is falsy registers nothing; true or an object registers its provider', () => {
   for (const value of FALSY) {
-    const capabilities = Object.fromEntries(
-      [...EDITING_KEYS, ...READING_KEYS].map((key) => [key, value])
-    );
+    const capabilities = Object.fromEntries(CAPABILITIES.map((key) => [key, value]));
     assert.deepEqual(registerAll(capabilities).registrations, [], String(value));
   }
   assert.deepEqual(registerAll({}).registrations, []);
   for (const value of [true, {}]) {
-    const capabilities = Object.fromEntries(
-      [...EDITING_KEYS, ...READING_KEYS].map((key) => [key, value])
-    );
+    const capabilities = Object.fromEntries(CAPABILITIES.map((key) => [key, value]));
     const names = registerAll(capabilities).registrations.map((registration) => registration.name);
     names.sort();
     assert.deepEqual(
@@ -174,7 +170,7 @@ test('completion resolves, and semantic tokens register, only when the nested ca
 test('Twig registers only the providers PHPantom answers there, and adds the dot and the bar to completion', () => {
   const offered = ['$', '>'];
   const everything = {
-    ...Object.fromEntries([...EDITING_KEYS, ...READING_KEYS].map((key) => [key, true])),
+    ...Object.fromEntries(CAPABILITIES.map((key) => [key, true])),
     completionProvider: { triggerCharacters: offered },
     semanticTokensProvider: { legend: { tokenTypes: [], tokenModifiers: [] }, full: true },
   };
@@ -207,4 +203,129 @@ test('Twig registers only the providers PHPantom answers there, and adds the dot
     '.',
     '|',
   ]);
+});
+
+// Who asked decides what the bridge does while Orca holds calls back: a user's request waits, a passive one is dropped, and a background one is dropped and asked again later.
+test('each request says who asked, and formatting may take longer', async () => {
+  const { model, provider, asked } = registerAll(
+    {
+      ...EVERYTHING,
+      codeActionProvider: { resolveProvider: true },
+      codeLensProvider: { resolveProvider: true },
+      completionProvider: { resolveProvider: true },
+      renameProvider: { prepareProvider: true },
+    },
+    {
+      'textDocument/codeAction': [{ data: 1, title: 'a' }],
+      'textDocument/codeLens': [{ range: RANGE }],
+      'textDocument/completion': [{ label: 'a' }],
+      'completionItem/resolve': {},
+      'textDocument/semanticTokens/full': { data: [] },
+    }
+  );
+  const cursor = { endColumn: 1, endLineNumber: 1, startColumn: 1, startLineNumber: 1 };
+  const options = { insertSpaces: true, tabSize: 4 };
+  const completion = provider('registerCompletionItemProvider');
+  const { suggestions } = await completion.provideCompletionItems(
+    model,
+    position,
+    { triggerKind: 0 },
+    token
+  );
+  await completion.resolveCompletionItem(suggestions[0], token);
+  await provider('registerHoverProvider').provideHover(model, position, token);
+  await provider('registerSignatureHelpProvider').provideSignatureHelp(model, position, token, {
+    isRetrigger: false,
+    triggerKind: 1,
+  });
+  await provider('registerDocumentSemanticTokensProvider').provideDocumentSemanticTokens(
+    model,
+    null,
+    token
+  );
+  await provider('registerInlayHintsProvider').provideInlayHints(model, cursor, token);
+  await provider('registerDocumentSymbolProvider').provideDocumentSymbols(model, token);
+  const lenses = provider('registerCodeLensProvider');
+  const { lenses: shown } = await lenses.provideCodeLenses(model, token);
+  await lenses.resolveCodeLens(model, shown[0], token);
+  await provider('registerDefinitionProvider').provideDefinition(model, position, token);
+  await provider('registerDeclarationProvider').provideDeclaration(model, position, token);
+  await provider('registerTypeDefinitionProvider').provideTypeDefinition(model, position, token);
+  await provider('registerImplementationProvider').provideImplementation(model, position, token);
+  await provider('registerReferenceProvider').provideReferences(
+    model,
+    position,
+    { includeDeclaration: true },
+    token
+  );
+  await provider('registerDocumentFormattingEditProvider').provideDocumentFormattingEdits(
+    model,
+    options,
+    token
+  );
+  await provider('registerDocumentRangeFormattingEditProvider').provideDocumentRangeFormattingEdits(
+    model,
+    cursor,
+    options,
+    token
+  );
+  const rename = provider('registerRenameProvider');
+  await rename.resolveRenameLocation(model, position, token);
+  await rename.provideRenameEdits(model, position, 'x', token);
+  const codeActions = provider('registerCodeActionProvider');
+  const { actions } = await codeActions.provideCodeActions(model, cursor, { trigger: 1 }, token);
+  await codeActions.resolveCodeAction(actions[0], token);
+  await codeActions.provideCodeActions(model, cursor, { trigger: 2 }, token);
+  assert.deepEqual(
+    asked.map((request) => [request.method, request.options]),
+    [
+      ['textDocument/completion', { kind: 'passive' }],
+      ['completionItem/resolve', { kind: 'user', silent: true }],
+      ['textDocument/hover', { kind: 'passive' }],
+      ['textDocument/signatureHelp', { kind: 'passive' }],
+      ['textDocument/semanticTokens/full', { kind: 'background' }],
+      ['textDocument/inlayHint', { kind: 'background' }],
+      ['textDocument/documentSymbol', { kind: 'background' }],
+      ['textDocument/codeLens', { kind: 'background' }],
+      ['codeLens/resolve', { kind: 'background' }],
+      ['textDocument/definition', { kind: 'user' }],
+      ['textDocument/declaration', { kind: 'user' }],
+      ['textDocument/typeDefinition', { kind: 'user' }],
+      ['textDocument/implementation', { kind: 'user' }],
+      ['textDocument/references', { kind: 'user' }],
+      ['textDocument/formatting', { kind: 'user', timeoutMs: 60_000 }],
+      ['textDocument/rangeFormatting', { kind: 'user', timeoutMs: 60_000 }],
+      ['textDocument/prepareRename', { kind: 'user' }],
+      ['textDocument/rename', { kind: 'user' }],
+      ['textDocument/codeAction', { kind: 'user', silent: true }],
+      ['codeAction/resolve', { kind: 'user' }],
+      ['textDocument/codeAction', { kind: 'background' }],
+    ]
+  );
+});
+
+test('a code action request sends back the diagnostics PHPantom published for this editor', async () => {
+  const context = fakeContext();
+  const { asked, bridge } = fakeBridge();
+  let publish: (diagnostics: unknown[]) => void = () => {};
+  Object.assign(bridge, {
+    onDiagnostics: (listener: typeof publish) => {
+      publish = listener;
+      return { dispose: () => {} };
+    },
+    onStatus: () => ({ dispose: () => {} }),
+  });
+  showDiagnostics(context.ctx, bridge);
+  registerLanguageFeatures(context.ctx, bridge, EVERYTHING, () => {});
+  const diagnostic = { data: { id: 7 }, message: 'Unused import', range: RANGE };
+  publish([diagnostic]);
+  await context
+    .provider('registerCodeActionProvider')
+    .provideCodeActions(
+      context.model,
+      { endColumn: 1, endLineNumber: 1, startColumn: 1, startLineNumber: 1 },
+      { trigger: 1 },
+      token
+    );
+  assert.equal(asked[0]?.params.context.diagnostics[0], diagnostic);
 });

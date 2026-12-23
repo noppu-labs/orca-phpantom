@@ -51,3 +51,32 @@ test('a falsy prepareRename answer rejects; a falsy defaultBehavior is read as a
     null
   );
 });
+
+test('a rename carries the version it was asked for, so Monaco refuses it once the text moves', async () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } };
+  const { provider, model } = setup(
+    { renameProvider: true },
+    { 'textDocument/rename': { changes: { 'file:///w/A.php': [{ newText: 'x', range }] } } }
+  );
+  let version = 7;
+  Object.assign(model, { getVersionId: () => version });
+  const renaming = provider('registerRenameProvider').provideRenameEdits(
+    model,
+    position,
+    'x',
+    token
+  );
+  version = 8;
+  assert.deepEqual(await renaming, {
+    edits: [
+      {
+        resource: model.uri,
+        textEdit: {
+          range: { endColumn: 5, endLineNumber: 1, startColumn: 1, startLineNumber: 1 },
+          text: 'x',
+        },
+        versionId: 7,
+      },
+    ],
+  });
+});
