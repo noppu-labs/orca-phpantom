@@ -1,7 +1,7 @@
 // The worker's switchboard: editors send `phpantom.*` requests, the router finds the file each document is, runs one PHPantom per composer root, forwards LSP traffic, and posts diagnostics and status back to the editors.
 import { stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import type { PluginRequests } from 'orca';
 
@@ -9,7 +9,8 @@ import { MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
-import { AttachedDocument } from '../services/documents/attached-document.ts';
+import type { AttachedDocument } from '../services/documents/attached-document.ts';
+import { Attachments } from '../services/documents/attachments.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
 import { DocumentLanes } from '../services/documents/lanes.ts';
 import { DocumentRegistry } from '../services/documents/registry.ts';
@@ -84,8 +85,8 @@ class Router {
   private readonly locator: DocumentLocator;
   private readonly registry: DocumentRegistry;
   private readonly serverPool: ServerPool;
-  private readonly chunks = new Map<string, string[]>();
   private readonly lanes = new DocumentLanes();
+  private readonly attachments: Attachments;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private disposed = false;
@@ -159,6 +160,14 @@ class Router {
       },
       sink: serverEvents(this.registry, this.posts),
     });
+    this.attachments = new Attachments({
+      lanes: this.lanes,
+      locator: this.locator,
+      pool: this.serverPool,
+      posts: this.posts,
+      registry: this.registry,
+      reveals: this.reveals,
+    });
     this.sweepMs = options.sweepMs ?? SWEEP_MS;
     this.lastSweepAt = this.now();
     this.sweepTimer = setInterval(() => {
@@ -171,26 +180,7 @@ class Router {
     input: Input<'phpantom.open'>,
     caller: { panel: string }
   ): Promise<AttachStatus> {
-    if (input.index === 0) {
-      this.chunks.set(input.docId, []);
-    }
-    const parts = this.chunks.get(input.docId);
-    if (!parts || parts.length !== input.index) {
-      this.chunks.delete(input.docId);
-      return {
-        message: `chunk ${input.index} of ${input.docId} arrived out of order`,
-        state: 'error',
-      };
-    }
-    parts.push(input.chunk);
-    this.registry.seen(input.docId);
-    if (!input.last) {
-      return { state: 'pending' };
-    }
-    this.chunks.delete(input.docId);
-    const text = parts.join('');
-    // Why one lane per document: a re-attach can arrive while the first open is still locating or starting.
-    return this.lanes.run(input.docId, async () => this.attach(input, text, caller.panel));
+    return this.attachments.open(input, caller.panel);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise and a throw from the mirror a rejection, which main.ts and the tests await
@@ -230,16 +220,9 @@ class Router {
     return fitAnswer(input.method, result);
   }
 
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async close(input: Input<'phpantom.close'>): Promise<Output<'phpantom.close'>> {
-    this.chunks.delete(input.docId);
-    // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
-    return this.lanes.run(input.docId, async () => {
-      const doc = this.registry.get(input.docId);
-      if (doc) {
-        this.detach(doc);
-      }
-      return { ok: true };
-    });
+    return this.attachments.close(input.docId);
   }
 
   public async navigate(input: Input<'phpantom.navigate'>): Promise<Output<'phpantom.navigate'>> {
@@ -385,73 +368,8 @@ class Router {
     this.statusReporter.dispose();
     this.posts.dispose();
     this.registry.clear();
-    this.chunks.clear();
+    this.attachments.clear();
     await this.serverPool.dispose();
-  }
-
-  private async attach(
-    input: Input<'phpantom.open'>,
-    text: string,
-    panel: string
-  ): Promise<AttachStatus> {
-    const known = this.registry.get(input.docId);
-    if (input.resync === true && known?.server.alive === true) {
-      known.resync(text, panel);
-      known.lastSeen = this.now();
-      known.sendText();
-      return {
-        capabilities: known.server.capabilities,
-        session: this.session,
-        state: 'ready',
-        uri: known.uri,
-      };
-    }
-    if (known) {
-      // Re-attach (perhaps under another workspace): the old server must never post to this docId again.
-      this.detach(known);
-    }
-
-    const located = await this.locator.locate(input, text);
-    if (!located.found) {
-      return located.status;
-    }
-    const { approximate, path, root, workspace } = located;
-
-    const started = await this.serverPool.serverFor(root);
-    if ('error' in started) {
-      return { message: started.error, state: 'error' };
-    }
-    const { entry, server } = started;
-    const uri = pathToFileURL(path).href;
-    const file = entry.files.hold(server, uri, text, input.language);
-    file.holders.add(input.docId);
-    this.registry.add(
-      new AttachedDocument({
-        docId: input.docId,
-        entry,
-        file,
-        panel,
-        path,
-        root,
-        server,
-        text,
-        uri,
-        workspace,
-      })
-    );
-    this.serverPool.hold(entry, input.docId);
-    if (file.diagnostics) {
-      this.posts.diagnostics({ docId: input.docId, panel }, file.diagnostics);
-    }
-    const reveal = this.reveals.take(path);
-    return {
-      capabilities: server.capabilities,
-      session: this.session,
-      state: 'ready',
-      uri,
-      ...(approximate ? { approximate: true as const } : {}),
-      ...(reveal ? { reveal } : {}),
-    };
   }
 
   /** Releases documents whose editor went quiet, as `close` would. The timer calls it; resolves once they are released. */
@@ -492,8 +410,7 @@ class Router {
               this.host.log(
                 `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.registry.all().length - 1} document(s) still open)`
               );
-              this.chunks.delete(docId);
-              this.detach(current);
+              this.attachments.expire(current);
             }
           )
           .catch((error: unknown) => {
@@ -502,29 +419,6 @@ class Router {
       );
     }
     await Promise.all(releases);
-  }
-
-  private detach(doc: AttachedDocument): void {
-    const { entry, file } = doc;
-    file.holders.delete(doc.docId);
-    const remaining = [...file.holders]
-      .map((docId) => this.registry.get(docId))
-      .filter((other) => other !== undefined);
-    if (remaining.length > 0) {
-      // Why resend: PHPantom holds whatever the leaving document sent last.
-      // The one heard from most recently is the tab on screen; the others are frames Orca replaced that hold on until their lease ends.
-      // One waiting for its resync has a copy that is not its editor's text, and sends the whole text soon anyway.
-      const fresh = remaining.filter((other) => !other.needsResync);
-      fresh.sort((left, right) => right.lastSeen - left.lastSeen);
-      const [current] = fresh;
-      if (current !== undefined) {
-        sendFull(doc.server, file, current.mirror.text);
-      }
-    } else {
-      entry.files.release(doc.server, file);
-    }
-    this.registry.forget(doc.docId);
-    this.serverPool.release(entry, doc.docId);
   }
 }
 
