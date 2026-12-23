@@ -33,6 +33,7 @@ import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
 import { messageOf } from '../utils/errors.ts';
 import { isFileUri, sameUri } from '../utils/uri.ts';
+import { DocumentsController } from './documents.ts';
 
 type RouterHost = WorkerHost;
 
@@ -85,6 +86,7 @@ class Router {
   private readonly serverPool: ServerPool;
   private readonly lanes = new DocumentLanes();
   private readonly attachments: Attachments;
+  private readonly documents: DocumentsController;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private readonly leases: Leases;
@@ -177,6 +179,10 @@ class Router {
       registry: this.registry,
       sweepMs: options.sweepMs ?? SWEEP_MS,
     });
+    this.documents = new DocumentsController({
+      attachments: this.attachments,
+      registry: this.registry,
+    });
     this.lifecycle = new Lifecycle({
       attachments: this.attachments,
       binaryProvider: this.binaryProvider,
@@ -194,16 +200,12 @@ class Router {
     input: Input<'phpantom.open'>,
     caller: { panel: string }
   ): Promise<AttachStatus> {
-    return this.attachments.open(input, caller.panel);
+    return this.documents.open(input, caller);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise and a throw from the mirror a rejection, which main.ts and the tests await
   public async change(input: Input<'phpantom.change'>): Promise<Output<'phpantom.change'>> {
-    const doc = this.registry.attached(input.docId, input.session);
-    if (!doc) {
-      return { detached: true };
-    }
-    return doc.change(input);
+    return this.documents.change(input);
   }
 
   public async request(
@@ -236,7 +238,7 @@ class Router {
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async close(input: Input<'phpantom.close'>): Promise<Output<'phpantom.close'>> {
-    return this.attachments.close(input.docId);
+    return this.documents.close(input);
   }
 
   public async navigate(input: Input<'phpantom.navigate'>): Promise<Output<'phpantom.navigate'>> {
@@ -287,7 +289,7 @@ class Router {
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async ping(input: Input<'phpantom.ping'>): Promise<Output<'phpantom.ping'>> {
-    return this.registry.attached(input.docId, input.session) ? { ok: true } : { detached: true };
+    return this.documents.ping(input);
   }
 
   public async gitBaseline(
