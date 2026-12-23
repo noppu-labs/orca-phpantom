@@ -58,6 +58,13 @@ function harness(options: { leaseMs?: number; sweepMs?: number } = {}) {
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const listeners = new Map<string, Set<(payload: any) => void>>();
   const servers: PhpantomServer[] = [];
+  cleanups.push(async () => {
+    await Promise.all(
+      servers.map(async (server) => {
+        await server.stop().catch(() => undefined);
+      })
+    );
+  });
   /** Requests Orca would refuse: a panel message over 64 KiB or 10,000 objects by its own measure. */
   const oversized: string[] = [];
   /** The name of every request a frame sent, in order. */
