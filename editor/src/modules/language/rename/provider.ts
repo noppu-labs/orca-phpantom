@@ -9,7 +9,7 @@ import type { FeatureContext } from '../lsp/feature.ts';
 import { asksFor } from '../lsp/not-asked.ts';
 import { atCursor, fromLspRange } from '../lsp/positions.ts';
 import { canceled, capability, disposeAll } from '../lsp/shared.ts';
-import { EDIT_NOTE, isWorkspaceEdit, splitWorkspaceEdit } from '../lsp/workspace-edit.ts';
+import { EDIT_NOTE, parseWorkspaceEdit, splitWorkspaceEdit } from '../lsp/workspace-edit.ts';
 import { renameRange, renameReachesOtherFiles } from './convert.ts';
 
 function registerRename(feature: FeatureContext): Disposable {
@@ -28,7 +28,7 @@ function registerRename(feature: FeatureContext): Disposable {
         kind: 'user',
       });
       if (!isTruthy(result)) return null;
-      const split = splitWorkspaceEdit(isWorkspaceEdit(result) ? result : null, documentUri());
+      const split = splitWorkspaceEdit(parseWorkspaceEdit(result), documentUri());
       if (split.otherFiles > 0) {
         const reason = renameReachesOtherFiles(split.otherFiles);
         // Why a note too: standalone Monaco only logs a rename's reject reason to the console.

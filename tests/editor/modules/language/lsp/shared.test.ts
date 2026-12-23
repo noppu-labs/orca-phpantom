@@ -33,11 +33,11 @@ test('isRecord accepts an Error, as reading its code did', () => {
   assert.equal(isRecord(undefined), false);
 });
 
-test('listOrUndefined keeps a list, empty or not, and drops anything else', () => {
+test('listOrUndefined keeps a list of texts, empty or not, and drops anything else', () => {
   const list = ['.', '->'];
   assert.equal(listOrUndefined(list), list);
   assert.deepEqual(listOrUndefined([]), []);
-  for (const odd of [undefined, null, true, '.', {}]) {
+  for (const odd of [undefined, null, true, '.', {}, ['.', 7], [null]]) {
     assert.equal(listOrUndefined(odd), undefined);
   }
 });

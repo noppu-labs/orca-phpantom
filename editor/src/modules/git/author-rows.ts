@@ -99,10 +99,7 @@ function authorRows(symbols: readonly LspSymbol[], blame: Blame, mode: AuthorMod
     if (!ROW_KINDS.has(symbol.kind)) {
       continue;
     }
-    const range = symbol.range ?? symbol.location?.range;
-    if (!range) {
-      continue;
-    }
+    const range = symbol.range ?? symbol.location.range;
     const first = range.start.line + 1;
     const last = Math.min(range.end.line + 1, blame.lines.length);
     const line = (symbol.selectionRange ?? range).start.line + 1;

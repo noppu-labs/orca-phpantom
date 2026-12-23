@@ -7,7 +7,7 @@ import { isTruthy } from '../../../../../src/utils/json.ts';
 import type { monaco } from '../../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../../platform/page/notes.ts';
 import type { FeatureContext, WithPreviews } from '../lsp/feature.ts';
-import { cutNoteFor, mapLocations, NAVIGATION_NOTE, normalizeLocations } from '../lsp/places.ts';
+import { cutNoteFor, mapLocations, NAVIGATION_NOTE, parseLocations } from '../lsp/places.ts';
 import { atCursor } from '../lsp/positions.ts';
 import { disposeAll, type Model } from '../lsp/shared.ts';
 
@@ -28,7 +28,7 @@ function registerNavigation(feature: FeatureContext, withPreviews: WithPreviews)
     const answer = await askDetailed(method, { ...atCursor(position), ...extra }, token, {
       kind: 'user',
     });
-    const found = normalizeLocations(answer?.result);
+    const found = parseLocations(answer?.result);
     const locations = await withPreviews(
       mapLocations(found, documentUri(), modelUri),
       token,

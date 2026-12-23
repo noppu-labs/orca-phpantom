@@ -5,6 +5,7 @@ import type { Disposable } from 'orca';
 
 import { isRecord } from '../../../../../src/utils/json.ts';
 import type { monaco } from '../../../platform/monaco/monaco.ts';
+import { isListOf, isString } from './checks.ts';
 
 type Model = monaco.editor.ITextModel;
 
@@ -44,12 +45,11 @@ function capability(capabilities: Record<string, unknown>, ...path: string[]): u
   return value;
 }
 
-// Checks only that `value` is a list: its entries are taken as strings, as the server sends them.
-const isList = (value: unknown): value is string[] => Array.isArray(value);
+const isStringList = (value: unknown): value is string[] => isListOf(value, isString);
 
-/** `value` when it is a list (trigger characters, code action kinds), else undefined. */
+/** `value` when it is a list of texts (trigger characters, code action kinds), else undefined. */
 const listOrUndefined = (value: unknown): string[] | undefined =>
-  isList(value) ? value : undefined;
+  isStringList(value) ? value : undefined;
 
 /** The dispose of a result that holds nothing, and the release of semantic tokens nothing keeps. */
 function noop(): void {

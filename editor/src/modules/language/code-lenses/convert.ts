@@ -5,7 +5,7 @@ import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
 import { sameUri } from '../../../../../src/utils/uri.ts';
 import { asksFor } from '../lsp/not-asked.ts';
-import { isPlace, normalizeLocations } from '../lsp/places.ts';
+import { isPlace, parseLocations } from '../lsp/places.ts';
 import { fromLspRange, isPosition, isRange, type Place } from '../lsp/positions.ts';
 
 interface LspCommand {
@@ -50,9 +50,9 @@ function lensTargets(command: LspCommand, documentUri: string): LensTargets | nu
   if (!LENS_PLACE_COMMANDS.has(command.command)) return null;
   const [origin, position, places] = command.arguments ?? [];
   if (typeof origin !== 'string' || !isPosition(position) || !Array.isArray(places)) return null;
-  // Why checked in full, unlike the other answers: one malformed place would throw while the list is built and take every lens of the file with it.
+  // Why none at all rather than the ones that can be read: the lens's title counts them.
   if (!places.every((place) => isPlace(place))) return null;
-  const locations = normalizeLocations(places);
+  const locations = parseLocations(places);
   if (sameUri(origin, documentUri)) {
     return locations.length > 0
       ? { anchor: { column: position.character + 1, lineNumber: position.line + 1 }, locations }

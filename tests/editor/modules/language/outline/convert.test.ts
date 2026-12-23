@@ -8,7 +8,13 @@ import { toDocumentSymbols } from '../../../../../editor/src/modules/language/ou
 test('toDocumentSymbols converts a tree and a flat list', () => {
   const range = { start: { line: 0, character: 0 }, end: { line: 4, character: 1 } };
   const tree = toDocumentSymbols([
-    { name: 'A', kind: 5, range, selectionRange: range, children: [{ name: 'm', kind: 6, range }] },
+    {
+      name: 'A',
+      kind: 5,
+      range,
+      selectionRange: range,
+      children: [{ name: 'm', kind: 6, range, selectionRange: range }],
+    },
   ]) as { kind: number; children: { kind: number }[] }[];
   assert.equal(tree[0].kind, 4);
   assert.equal(tree[0].children[0].kind, 5);

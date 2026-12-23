@@ -1,15 +1,30 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Hover and documentation text of any LSP shape as Markdown.
 
+import { isRecord } from '../../../../../src/utils/json.ts';
+import { isListOf, isString, optional } from './checks.ts';
+
 type MarkedString = string | { language: string; value: string };
 
 interface Markup {
-  kind?: string;
+  kind?: string | null;
   value: string;
 }
 
+/** Every shape LSP gives hover and documentation text. */
+type LspText = MarkedString | MarkedString[] | Markup;
+
+const isMarkedString = (value: unknown): value is MarkedString =>
+  isString(value) || (isRecord(value) && isString(value.language) && isString(value.value));
+
+const isMarkup = (value: unknown): value is LspText => {
+  if (isMarkedString(value)) return true;
+  if (!isRecord(value)) return isListOf(value, isMarkedString);
+  return !('language' in value) && isString(value.value) && optional(value.kind, isString);
+};
+
 /** Hover and documentation text of any LSP shape as Markdown. */
-function toMarkdown(contents: MarkedString | MarkedString[] | Markup | undefined | null): string[] {
+function toMarkdown(contents: LspText | undefined | null): string[] {
   if (contents === undefined || contents === null) {
     return [];
   }
@@ -32,10 +47,10 @@ function escapeMarkdown(text: string): string {
 }
 
 /** Hover or documentation text of any LSP shape as one Markdown value, or undefined when there is none. */
-function markdownValue(contents: Parameters<typeof toMarkdown>[0]): { value: string } | undefined {
+function markdownValue(contents: LspText | undefined | null): { value: string } | undefined {
   const text = toMarkdown(contents).join('\n\n');
   return text ? { value: text } : undefined;
 }
 
-export { toMarkdown, markdownValue };
-export type { MarkedString, Markup };
+export { isMarkup, toMarkdown, markdownValue };
+export type { LspText, MarkedString, Markup };

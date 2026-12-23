@@ -2,44 +2,44 @@
 // The places an answer leads to, for navigation and for the code lenses that list places, and the note for a list that was cut.
 
 import type { LspRange } from '../../../../../src/protocol.ts';
-import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
+import { isRecord } from '../../../../../src/utils/json.ts';
 import { sameUri } from '../../../../../src/utils/uri.ts';
+import { isString, optional } from './checks.ts';
 import { fromLspRange, isRange, type Place } from './positions.ts';
 
 const NAVIGATION_NOTE = 'phpantom-navigation';
 
 type LspLocation =
   | { uri: string; range: LspRange }
-  | { targetUri: string; targetSelectionRange: LspRange; targetRange: LspRange };
+  | { targetUri: string; targetSelectionRange?: LspRange | null; targetRange: LspRange };
 
-const isLocation = (value: unknown): value is LspLocation => isRecord(value);
-
-/** Locations (or links) as plain {uri, range}, whichever shape the server used, or none. */
-function normalizeLocations(result: unknown): Place[] {
-  let list: unknown[] = [];
-  if (Array.isArray(result)) list = result;
-  else if (isTruthy(result)) list = [result];
-  return list.map((item) => {
-    // Why throw: anything else has no location to read, and reading one from it throws too.
-    if (!isLocation(item)) throw new TypeError('a location is not an object');
-    return 'targetUri' in item
-      ? { range: fromLspRange(item.targetSelectionRange ?? item.targetRange), uri: item.targetUri }
-      : { range: fromLspRange(item.range), uri: item.uri };
-  });
-}
-
-/** A location or a location link with every field `normalizeLocations` reads. */
-const isPlace = (value: unknown): boolean => {
+/** A location or a location link with every field `parseLocations` reads. */
+const isPlace = (value: unknown): value is LspLocation => {
   if (!isRecord(value)) return false;
   if ('targetUri' in value) {
     return (
-      typeof value.targetUri === 'string' &&
+      isString(value.targetUri) &&
       isRange(value.targetRange) &&
-      (value.targetSelectionRange === undefined || isRange(value.targetSelectionRange))
+      optional(value.targetSelectionRange, isRange)
     );
   }
-  return typeof value.uri === 'string' && isRange(value.range);
+  return isString(value.uri) && isRange(value.range);
 };
+
+/** The places of an answer, whichever shape the server used: one or a list, locations or links. One that is malformed is left out and the rest stay. */
+function parseLocations(answer: unknown): Place[] {
+  const list: unknown[] = Array.isArray(answer) ? answer : [answer];
+  return list
+    .filter((item) => isPlace(item))
+    .map((item) =>
+      'targetUri' in item
+        ? {
+            range: fromLspRange(item.targetSelectionRange ?? item.targetRange),
+            uri: item.targetUri,
+          }
+        : { range: fromLspRange(item.range), uri: item.uri }
+    );
+}
 
 /** Results in the open document point at the editor's model; the rest keep their `file:` URIs. */
 function mapLocations(locations: Place[], documentUri: string, modelUri: string): Place[] {
@@ -55,4 +55,4 @@ const cutResultsNote = (shown: number, cut: number): string =>
 const cutNoteFor = (shown: number, cut: number): string | null =>
   cut > 0 ? cutResultsNote(shown, cut) : null;
 
-export { NAVIGATION_NOTE, normalizeLocations, isPlace, mapLocations, cutResultsNote, cutNoteFor };
+export { NAVIGATION_NOTE, parseLocations, isPlace, mapLocations, cutResultsNote, cutNoteFor };
