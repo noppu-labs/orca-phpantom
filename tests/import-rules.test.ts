@@ -59,6 +59,7 @@ test('lint refuses an import against the layers, in each of them', () => {
     'modules/bridge/bridge.ts': ['monaco-editor', '../../editor.ts'],
     'modules/document/sync.ts': ['../../main.ts', '../language/register.ts'],
     'modules/git/author-lens.ts': ['../../attach.js', '../language/outline/outline-note.ts'],
+    'modules/language/code-lenses/parts/link.ts': ['../../navigation/peek.ts', '../../register.ts'],
     'modules/language/code-lenses/provider.ts': [
       '../navigation/peek.ts',
       '../register.ts',
@@ -98,7 +99,7 @@ test('lint allows the imports the layers are built from', () => {
   assert.deepEqual(refused(good), new Set());
 });
 
-// Why: the rule names each feature, because oxlint has no pattern for "any folder but lsp/". A feature added without its name there would be free to import the others.
+// Why: the rule names each feature, because oxlint has no pattern for "any folder but lsp/". A feature added without its name there could be imported by the others.
 test('lint knows every language feature', () => {
   const features = readdirSync(join(root, 'editor/src/modules/language'), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== 'lsp')

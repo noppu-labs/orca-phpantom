@@ -184,11 +184,11 @@
                 "message": "From another domain, take only language/lsp/; inside language/, use the short path. Build shared state in attach.ts and pass it in."
               },
               {
-                "regex": "^\\.\\./(code-actions|code-lenses|completion|diagnostics|formatting|hover|inlay-hints|navigation|outline|rename|semantic-tokens|signature-help)/",
+                "regex": "^(\\.\\./)+(code-actions|code-lenses|completion|diagnostics|formatting|hover|inlay-hints|navigation|outline|rename|semantic-tokens|signature-help)/",
                 "message": "One language feature never imports another: move what both need to lsp/, or build it in register.ts and pass it in."
               },
               {
-                "regex": "^\\.\\./register(\\.[jt]s)?$",
+                "regex": "^(\\.\\./)+register(\\.[jt]s)?$",
                 "message": "register.ts composes the language features; a feature never imports it. Pass in what this file needs."
               }
             ]
