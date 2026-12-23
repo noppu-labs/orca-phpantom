@@ -17,18 +17,17 @@ import {
   type LspCompletionItem,
 } from './completion/convert.ts';
 import { registerHover } from './hover/provider.ts';
-import { inlayHintsWanted, isInlayHintList, toInlayHint } from './inlay-hints/convert.ts';
+import { registerInlayHints } from './inlay-hints/provider.ts';
 import { featureContext } from './lsp/feature.ts';
 import { markdownValue } from './lsp/markdown.ts';
 import { asksFor } from './lsp/not-asked.ts';
-import { fromLspRange, atCursor, toLspRange } from './lsp/positions.ts';
+import { fromLspRange, atCursor } from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
   capability,
   disposeAll,
   listOrUndefined,
-  noop,
   withSignal,
   type Model,
 } from './lsp/shared.ts';
@@ -157,35 +156,9 @@ function registerReadingProviders(
   registered.push(
     registerHover(feature),
     registerSignatureHelp(feature),
-    registerSemanticTokens(feature)
+    registerSemanticTokens(feature),
+    registerInlayHints(feature)
   );
-
-  // --- inlay hints ---
-  if (inlayHintsWanted(language, capabilities)) {
-    const changed = new monaco.Emitter<void>();
-    registered.push(
-      changed,
-      bridge.onRefresh((kinds) => {
-        if (kinds.includes('inlayHints')) changed.fire();
-      }),
-      monaco.languages.registerInlayHintsProvider(language, {
-        displayName: SERVER_NAME,
-        onDidChangeInlayHints: changed.event,
-        async provideInlayHints(textModel, range, token) {
-          if (!ours(textModel)) return null;
-          const result = await ask(
-            'textDocument/inlayHint',
-            { range: toLspRange(range) },
-            token,
-            'background'
-          );
-          if (!isInlayHintList(result)) return null;
-          // oxlint-disable-next-line typescript/no-unsafe-enum-assignment -- LSP and Monaco number inlay hint kinds the same way (1 type, 2 parameter)
-          return { dispose: noop, hints: result.map((hint) => toInlayHint(hint)) };
-        },
-      })
-    );
-  }
 
   // --- the outline ---
   if (asksFor(language, 'documentSymbols') && isTruthy(capabilities.documentSymbolProvider)) {
