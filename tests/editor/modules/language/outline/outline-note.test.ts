@@ -1,6 +1,9 @@
 import { assert, test } from 'orca/testing';
 
-import { outlineCutNotifier, outlineCutText } from '../../editor/src/outline-note.ts';
+import {
+  outlineCutNotifier,
+  outlineCutText,
+} from '../../../../../editor/src/modules/language/outline/outline-note.ts';
 
 test('outlineCutText counts what was left out, and is null when nothing was', () => {
   assert.equal(outlineCutText(0), null);

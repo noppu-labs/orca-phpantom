@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { lensTargets } from '../../editor/src/lsp-convert.ts';
+import { lensTargets } from '../../editor/src/modules/language/lsp/lsp-convert.ts';
 import { fc } from './setup.ts';
 
 const DOCUMENT = 'file:///w/app/A.php';

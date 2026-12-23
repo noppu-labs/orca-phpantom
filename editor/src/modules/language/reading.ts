@@ -2,8 +2,10 @@
 // Monaco's reading features answered by PHPantom through the bridge: completion, hover, signature help, semantic colouring, inlay hints and the outline.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 
-import { isRecord, isTruthy } from '../../../src/utils/json.ts';
-import type { EditorContext } from '../editor.ts';
+import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
+import type { EditorContext } from '../../editor.ts';
+import type { monaco } from '../../platform/monaco/monaco.ts';
+import type { LspBridge, RequestKind } from '../bridge/bridge.ts';
 import {
   asksFor,
   completionDetails,
@@ -29,10 +31,7 @@ import {
   type LspCompletionItem,
   type LspPosition,
   type LspTextEdit,
-} from '../lsp-convert.ts';
-import type { LspBridge, RequestKind } from '../modules/bridge/bridge.ts';
-import { noteOutlineCut } from '../outline-note.ts';
-import type { monaco } from '../platform/monaco/monaco.ts';
+} from './lsp/lsp-convert.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -43,7 +42,8 @@ import {
   withSignal,
   type Disposable,
   type Model,
-} from './shared.ts';
+} from './lsp/shared.ts';
+import { noteOutlineCut } from './outline/outline-note.ts';
 
 const atCursor = (position: monaco.Position): { position: LspPosition } => ({
   position: toLspPosition(position),

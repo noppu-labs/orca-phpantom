@@ -1,6 +1,6 @@
 import { NOT_COMMITTED } from '../../../../src/constants/blame.ts';
 import type { GitBlame } from '../../../../src/protocol.ts';
-import type { LspSymbol } from '../../lsp-convert.ts';
+import type { LspSymbol } from '../language/lsp/lsp-convert.ts';
 
 type AuthorMode = 'lines' | 'recent';
 

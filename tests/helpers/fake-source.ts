@@ -1,5 +1,6 @@
-import type { DocumentSource, SourceChange } from '../../editor/src/modules/bridge/bridge.ts';
 // A DocumentSource over a plain string, reporting edits the way Monaco does, for bridge tests.
+
+import type { DocumentSource, SourceChange } from '../../editor/src/modules/bridge/bridge.ts';
 import type { Language, LspPosition } from '../../src/protocol.ts';
 
 type FakeSource = DocumentSource & {

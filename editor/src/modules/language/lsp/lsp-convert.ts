@@ -1,9 +1,9 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 
-import { MAX_OUTLINE_DEPTH } from '../../src/constants/outline.ts';
-import type { Language, LspContentChange } from '../../src/protocol.ts';
-import { isRecord, isTruthy } from '../../src/utils/json.ts';
-import { sameUri } from '../../src/utils/uri.ts';
+import { MAX_OUTLINE_DEPTH } from '../../../../../src/constants/outline.ts';
+import type { Language, LspContentChange } from '../../../../../src/protocol.ts';
+import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
+import { sameUri } from '../../../../../src/utils/uri.ts';
 
 // Conversions between the Language Server Protocol and Monaco. Pure data in, pure data out, so Node can test them: the Monaco-aware code only wraps these.
 // The guards check only what the code branches on; the fields are taken as LSP types them.

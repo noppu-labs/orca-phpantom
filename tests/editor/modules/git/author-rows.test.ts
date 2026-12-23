@@ -1,12 +1,12 @@
 import { assert, test } from 'orca/testing';
 
-import type { LspSymbol } from '../../../../editor/src/lsp-convert.ts';
 import {
   authorRows,
   rowLabel,
   rowTooltip,
   TIP_MAX_AUTHORS,
 } from '../../../../editor/src/modules/git/author-rows.ts';
+import type { LspSymbol } from '../../../../editor/src/modules/language/lsp/lsp-convert.ts';
 
 const range = (start: number, end: number) => ({
   start: { line: start, character: 0 },

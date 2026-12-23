@@ -2,10 +2,15 @@
 // Monaco's editing features answered by PHPantom through the bridge: going to definitions and references, code lenses, formatting, rename and code actions.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 
-import { isRecord, isTruthy } from '../../../src/utils/json.ts';
-import { languageOfName } from '../../../src/utils/language.ts';
-import { isFileUri } from '../../../src/utils/uri.ts';
-import type { EditorContext } from '../editor.ts';
+import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
+import { languageOfName } from '../../../../src/utils/language.ts';
+import { isFileUri } from '../../../../src/utils/uri.ts';
+import type { EditorContext } from '../../editor.ts';
+import type { monaco } from '../../platform/monaco/monaco.ts';
+import { clearNote, showNote } from '../../platform/monaco/notes.ts';
+import type { AskOptions, LspBridge } from '../bridge/bridge.ts';
+import { registerCodeLenses } from './code-lenses/provider.ts';
+import { diagnosticsOf } from './diagnostics/provider.ts';
 import {
   asksFor,
   diagnosticsTouching,
@@ -25,21 +30,7 @@ import {
   type LspPosition,
   type MonacoRange,
   type MonacoWorkspaceEdit,
-} from '../lsp-convert.ts';
-import type { AskOptions, LspBridge } from '../modules/bridge/bridge.ts';
-import {
-  afterPeek,
-  cutNoteFor,
-  mapLocations,
-  moreResultsNote,
-  NAVIGATION_NOTE,
-  PeekModels,
-  peekBatch,
-} from '../navigation.ts';
-import type { monaco } from '../platform/monaco/monaco.ts';
-import { clearNote, showNote } from '../platform/monaco/notes.ts';
-import { diagnosticsOf } from './diagnostics.ts';
-import { registerCodeLenses } from './lenses.ts';
+} from './lsp/lsp-convert.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -50,7 +41,16 @@ import {
   withSignal,
   type Disposable,
   type Model,
-} from './shared.ts';
+} from './lsp/shared.ts';
+import {
+  afterPeek,
+  cutNoteFor,
+  mapLocations,
+  moreResultsNote,
+  NAVIGATION_NOTE,
+  PeekModels,
+  peekBatch,
+} from './navigation/navigation.ts';
 
 // Why 60 s, twice Orca's default: PHPantom may run Pint to format, which can be slow on a cold start.
 const FORMAT_TIMEOUT_MS = 60_000;

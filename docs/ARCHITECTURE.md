@@ -2,7 +2,7 @@
 
 orca-phpantom is an Orca plugin that runs as a trusted worker. It opens no listening socket. Orca starts its worker and loads its editor page in each PHP, Blade or Twig tab, and the worker starts one `phpantom_lsp` child per Composer root and talks to it over stdio. This page covers the actors, what each of them does, and every interface the plugin exposes. [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) covers what can go wrong.
 
-The file-by-file layout is in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
+The file-by-file layout is in [AGENTS.md](../AGENTS.md#layout), and a shorter one in [CONTRIBUTING.md](CONTRIBUTING.md#layout).
 
 ## Actors
 
@@ -25,7 +25,7 @@ A custom editor never learns its file's path. The frame reads the document from 
 2. Finds the file (`src/services/locate/locate.ts`). It tries files the user is navigating to, then files attached before, then walks the focused workspace and then the other local ones breadth first, each for up to 3 seconds and 80,000 directories and matching files combined, looking for a file of the right type with exactly this text. Without an exact match, the file sharing most of its lines wins, if it is clearly ahead. No match or a tie answers `single-file`.
 3. Picks the nearest folder with a `composer.json` between the file and the workspace root (`src/services/locate/workspaces.ts`). A file under a project's `vendor/` belongs to that project.
 4. Starts PHPantom for that root if none runs, and sends `textDocument/didOpen`. Two tabs on one file share one open.
-5. Answers `ready` with PHPantom's capabilities, and the frame registers only the Monaco features PHPantom offers. It also skips, per language, the requests PHPantom leaves unanswered there (`asksFor` in `editor/src/lsp-convert.ts`): inlay hints and code lenses in Blade, and in Twig semantic tokens, inlay hints, code lenses, the outline, signature help, formatting and rename.
+5. Answers `ready` with PHPantom's capabilities, and the frame registers only the Monaco features PHPantom offers. It also skips, per language, the requests PHPantom leaves unanswered there (`asksFor` in `editor/src/modules/language/lsp/lsp-convert.ts`): inlay hints and code lenses in Blade, and in Twig semantic tokens, inlay hints, code lenses, the outline, signature help, formatting and rename.
 
 ### Typing
 
