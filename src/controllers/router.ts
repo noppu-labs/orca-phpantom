@@ -10,6 +10,7 @@ import { MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
+import { AttachedDocument } from '../services/documents/attached-document.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
@@ -24,8 +25,7 @@ import {
   workspaceFor,
   type WorkspaceRow,
 } from '../services/locate/workspaces.ts';
-import { DocumentMirror } from '../services/lsp/mirror.ts';
-import { OpenFiles, sendChange, sendFull, type SharedFile } from '../services/lsp/open-files.ts';
+import { OpenFiles, sendFull } from '../services/lsp/open-files.ts';
 import type { PoolEntry } from '../services/lsp/server-pool.ts';
 import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
@@ -55,25 +55,6 @@ interface RouterOptions {
 
 type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
 type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
-
-interface Doc {
-  docId: string;
-  panel: string;
-  uri: string;
-  path: string;
-  root: string;
-  workspace: WorkspaceRow;
-  entry: PoolEntry;
-  server: PhpantomServer;
-  file: SharedFile;
-  /** The editor's version, which restarts at 1 on a resync. */
-  version: number;
-  mirror: DocumentMirror;
-  needsResync: boolean;
-  diagnostics: number;
-  /** When its editor was last heard from; see `leaseMs`. */
-  lastSeen: number;
-}
 
 // Files attached before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
 const REMEMBERED_FILES = 50;
@@ -129,7 +110,7 @@ class Router {
   /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
   private readonly remembered = new Set<string>();
   private readonly pool = new Map<string, PoolEntry>();
-  private readonly docs = new Map<string, Doc>();
+  private readonly docs = new Map<string, AttachedDocument>();
   private readonly chunks = new Map<string, string[]>();
   private readonly lanes = new Map<string, Promise<void>>();
   private readonly binaryProvider: BinaryProvider;
@@ -227,28 +208,7 @@ class Router {
     if (!doc) {
       return { detached: true };
     }
-    if (doc.needsResync || input.version !== doc.version + 1) {
-      return { resync: true };
-    }
-    const before = doc.mirror.text;
-    doc.mirror.apply(input.changes);
-    if (doc.mirror.length !== input.length) {
-      doc.needsResync = true;
-      return { resync: true };
-    }
-    doc.version = input.version;
-    const { file } = doc;
-    const after = doc.mirror.text;
-    // Why no compare for a lone holder: nobody else moves PHPantom's copy, so it is this document's text.
-    // With several, `===` on the same string is a pointer check; lengths that differ fail at once.
-    if (file.holders.size === 1 || before === file.text) {
-      sendChange(doc.server, file, input.changes, after);
-    } else if (after !== file.text) {
-      // PHPantom holds another tab's text: this edit would land on the wrong text, so send the whole of it.
-      sendFull(doc.server, file, after);
-    }
-    // Otherwise the other tab already sent this same result.
-    return { ok: true };
+    return doc.change(input);
   }
 
   public async request(
@@ -353,7 +313,7 @@ class Router {
 
   public async gitBlame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
     // A copy that failed its length check is not the editor's text: detached keeps the rows and asks in full next time.
-    const current = (): Doc | null => {
+    const current = (): AttachedDocument | null => {
       const doc = this.attached(input.docId, input.session);
       return doc && !doc.needsResync ? doc : null;
     };
@@ -447,12 +407,9 @@ class Router {
   ): Promise<AttachStatus> {
     const known = this.docs.get(input.docId);
     if (input.resync === true && known?.server.alive === true) {
-      known.mirror = new DocumentMirror(text);
-      known.version = 1;
-      known.needsResync = false;
-      known.panel = panel;
+      known.resync(text, panel);
       known.lastSeen = this.now();
-      sendFull(known.server, known.file, text);
+      known.sendText();
       return {
         capabilities: known.server.capabilities,
         session: this.session,
@@ -511,22 +468,22 @@ class Router {
     const uri = pathToFileURL(path).href;
     const file = entry.files.hold(server, uri, text, input.language);
     file.holders.add(input.docId);
-    this.docs.set(input.docId, {
-      diagnostics: file.diagnostics?.length ?? 0,
-      docId: input.docId,
-      entry,
-      file,
-      lastSeen: this.now(),
-      mirror: new DocumentMirror(text),
-      needsResync: false,
-      panel,
-      path,
-      root,
-      server,
-      uri,
-      version: 1,
-      workspace,
-    });
+    this.docs.set(
+      input.docId,
+      new AttachedDocument({
+        docId: input.docId,
+        entry,
+        file,
+        lastSeen: this.now(),
+        panel,
+        path,
+        root,
+        server,
+        text,
+        uri,
+        workspace,
+      })
+    );
     entry.docs.add(input.docId);
     this.cancelIdle(entry);
     if (file.diagnostics) {
@@ -555,7 +512,7 @@ class Router {
   }
 
   /** The document when `session` is current and its server alive; finding it renews its lease. */
-  private attached(docId: string, session: string): Doc | null {
+  private attached(docId: string, session: string): AttachedDocument | null {
     const doc = this.docs.get(docId);
     if (session !== this.session || !doc || !doc.server.alive) {
       return null;
@@ -587,7 +544,7 @@ class Router {
       );
       return;
     }
-    const expired = (doc: Doc | undefined): doc is Doc =>
+    const expired = (doc: AttachedDocument | undefined): doc is AttachedDocument =>
       doc !== undefined && this.now() - doc.lastSeen > this.leaseMs;
     const releases: Promise<void>[] = [];
     for (const doc of this.docs.values()) {
@@ -616,7 +573,7 @@ class Router {
     await Promise.all(releases);
   }
 
-  private detach(doc: Doc): void {
+  private detach(doc: AttachedDocument): void {
     const { entry, file } = doc;
     file.holders.delete(doc.docId);
     const remaining = [...file.holders]
