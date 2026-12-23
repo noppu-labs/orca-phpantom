@@ -6,16 +6,12 @@ import { MS_PER_MINUTE } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
-import type { AttachedDocument } from '../services/documents/attached-document.ts';
 import { Attachments } from '../services/documents/attachments.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
 import { DocumentLanes } from '../services/documents/lanes.ts';
 import { Leases } from '../services/documents/leases.ts';
 import { DocumentRegistry } from '../services/documents/registry.ts';
 import { serverEvents } from '../services/documents/server-events.ts';
-import { fitsAnswer } from '../services/fit-answer.ts';
-import { gitBaseline } from '../services/git-baseline.ts';
-import { gitBlame } from '../services/git-blame.ts';
 import { GitLocator } from '../services/git-locator.ts';
 import type { WorkerHost } from '../services/host.ts';
 import { Lifecycle } from '../services/lifecycle.ts';
@@ -26,6 +22,7 @@ import { Outbox } from '../services/outbox.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
 import { DocumentsController } from './documents.ts';
+import { GitController } from './git.ts';
 import { LspRequestsController } from './lsp-requests.ts';
 import { NavigationController } from './navigation.ts';
 
@@ -77,6 +74,7 @@ class Router {
   private readonly documents: DocumentsController;
   private readonly requests: LspRequestsController;
   private readonly navigation: NavigationController;
+  private readonly git: GitController;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private readonly leases: Leases;
@@ -173,6 +171,7 @@ class Router {
       registry: this.registry,
     });
     this.requests = new LspRequestsController({ registry: this.registry });
+    this.git = new GitController({ gitLocator: this.gitLocator, registry: this.registry });
     this.navigation = new NavigationController({
       listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
       log: (message) => {
@@ -231,31 +230,16 @@ class Router {
     return this.documents.ping(input);
   }
 
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async gitBaseline(
     input: Input<'phpantom.gitBaseline'>
   ): Promise<Output<'phpantom.gitBaseline'>> {
-    const doc = this.registry.attached(input.docId, input.session);
-    if (!doc) return { detached: true };
-    const git = await this.gitLocator.path();
-    return git === null ? null : gitBaseline(git, doc.path, input.previous);
+    return this.git.gitBaseline(input);
   }
 
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async gitBlame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
-    // A copy that failed its length check is not the editor's text: detached keeps the rows and asks in full next time.
-    const current = (): AttachedDocument | null => {
-      const doc = this.registry.attached(input.docId, input.session);
-      return doc && !doc.needsResync ? doc : null;
-    };
-    if (!current()) return { detached: true };
-    const git = await this.gitLocator.path();
-    // The first lookup runs Git, so the document is checked again after it.
-    const doc = current();
-    if (!doc) return { detached: true };
-    if (git === null) return null;
-    const { mirror, path } = doc;
-    const answer = await gitBlame(git, path, mirror.text, mirror.revision, input.previous);
-    // Orca refuses an answer over its limit, and author names have no bound on length or number.
-    return answer === null || fitsAnswer(answer) ? answer : null;
+    return this.git.gitBlame(input);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
