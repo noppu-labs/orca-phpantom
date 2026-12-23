@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  atCursor,
   fromLspRange,
   toLspPosition,
   toLspRange,
@@ -11,6 +12,7 @@ import {
 
 test('positions and ranges convert between 0-based LSP and 1-based Monaco, and back', () => {
   assert.deepEqual(toLspPosition({ lineNumber: 3, column: 5 }), { line: 2, character: 4 });
+  assert.deepEqual(atCursor({ lineNumber: 3, column: 5 }), { position: { line: 2, character: 4 } });
   const range = { start: { line: 0, character: 0 }, end: { line: 2, character: 7 } };
   assert.deepEqual(fromLspRange(range), {
     startLineNumber: 1,

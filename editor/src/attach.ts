@@ -1,5 +1,7 @@
 // The Monaco side of the bridge: what the person sees (markers, reveals, notes, the language features) from what the worker says.
 
+import type { Disposable } from 'orca';
+
 import type { AttachStatus } from '../../src/protocol.ts';
 import { LspBridge } from './modules/bridge/bridge.ts';
 import { modelSource } from './modules/document/model-source.ts';
@@ -9,11 +11,9 @@ import { watchAuthorLens } from './modules/git/author-setting.ts';
 import { installGitGutter } from './modules/git/git-gutter.ts';
 import { watchCodeLenses } from './modules/language/code-lenses/setting.ts';
 import { showDiagnostics } from './modules/language/diagnostics/provider.ts';
-import { registerEditingProviders } from './modules/language/editing.ts';
 import { fromLspRange } from './modules/language/lsp/positions.ts';
-import { installOpener } from './modules/language/navigation/opener.ts';
-import { outlineCutNote } from './modules/language/outline/outline-note.ts';
-import { registerReadingProviders } from './modules/language/reading.ts';
+import { pageOutlineCutNotifier } from './modules/language/outline/outline-note.ts';
+import { registerLanguageFeatures } from './modules/language/register.ts';
 import type { EditorContext } from './platform/monaco/editor-context.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
 import { frameHost } from './platform/orca/frame-host.ts';
@@ -70,27 +70,19 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   const bridge = new LspBridge(frameHost(), modelSource(ctx), { docId });
   showDiagnostics(ctx, bridge);
   // One for the frame: the outline provider and the author rows both ask for the outline.
-  const noteOutlineCut = outlineCutNote();
+  const noteOutlineCut = pageOutlineCutNotifier();
   // Why off first: the setting is read after the editor exists, and a tab whose owner turned lenses off must not show them until then.
   editor.updateOptions({ codeLens: false });
   const lensSetting = watchCodeLenses((wanted) => {
     editor.updateOptions({ codeLens: wanted });
   }, orca.settings);
   // Registered anew on each attach: a new server can say it supports something else.
-  const providers: { dispose: () => void }[] = [];
+  let features: Disposable | null = null;
   const unregister = (): void => {
-    for (const registered of providers.splice(0)) registered.dispose();
+    features?.dispose();
+    features = null;
   };
-  // Each on its own: a failure in one set leaves the others working.
-  const register = (what: string, run: () => { dispose: () => void }): void => {
-    try {
-      providers.push(run());
-    } catch (error) {
-      // oxlint-disable-next-line eslint/no-console -- last resort for a provider that failed to register: Orca copies a frame's console errors into orca plugin logs
-      console.error(`PHPantom ${what} failed to register`, error);
-    }
-  };
-  // Held apart from the providers: a restart re-fires ready for the same file, and the marks and their baseline id should stay.
+  // Held apart from the language features: a restart re-fires ready for the same file, and the marks and their baseline id should stay.
   let gutter: { uri: string; dispose: () => void; refresh: () => Promise<void> } | null = null;
   const dropGutter = (): void => {
     gutter?.dispose();
@@ -141,13 +133,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
       }
     }
     showAuthors(status.uri);
-    register('language features', () =>
-      registerReadingProviders(ctx, bridge, status.capabilities, noteOutlineCut)
-    );
-    register('navigation and edits', () =>
-      registerEditingProviders(ctx, bridge, status.capabilities)
-    );
-    register('editor opener', () => installOpener(ctx, bridge));
+    features = registerLanguageFeatures(ctx, bridge, status.capabilities, noteOutlineCut);
   });
   // Only for something the person asked for: passive requests Orca holds back are dropped quietly.
   let busyTimer: ReturnType<typeof setTimeout> | undefined;

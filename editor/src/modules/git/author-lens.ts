@@ -6,7 +6,7 @@ import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import { BlameRefusedError } from '../bridge/blame-refused.ts';
 import type { LspBridge } from '../bridge/bridge.ts';
-import { outlineSymbols, type LspSymbol } from '../language/lsp/symbols.ts';
+import { outlineSymbols, type LspSymbol, type NoteOutlineCut } from '../language/lsp/symbols.ts';
 import {
   authorRows,
   rowLabel,
@@ -78,7 +78,7 @@ function indentColumns(text: string, tabSize: number): number {
 function installAuthorLens(
   { editor, model, monaco: api }: EditorContext,
   bridge: Pick<LspBridge, 'gitBlame' | 'askDetailed'>,
-  noteOutlineCut: (dropped: number) => void,
+  noteOutlineCut: NoteOutlineCut,
   page: Page = document
 ): {
   dispose: () => void;

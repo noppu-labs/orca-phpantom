@@ -17,6 +17,9 @@ interface LspSymbol {
   containerName?: string;
 }
 
+/** Told how many symbols the worker cut from each outline that arrives; 0 when it arrived whole. */
+type NoteOutlineCut = (dropped: number) => void;
+
 function copyOutlineSymbol(value: unknown): LspSymbol | null {
   if (!isRecord(value) || typeof value.name !== 'string') return null;
   const { kind } = value;
@@ -62,4 +65,4 @@ function outlineSymbols(value: unknown): LspSymbol[] | null {
 }
 
 export { outlineSymbols };
-export type { LspSymbol };
+export type { LspSymbol, NoteOutlineCut };

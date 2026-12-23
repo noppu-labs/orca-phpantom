@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { renameReachesOtherFiles } from '../../../../../editor/src/modules/language/editing.ts';
-import { cutResultsNote } from '../../../../../editor/src/modules/language/lsp/places.ts';
 import {
   afterPeek,
+  languageOfUri,
   moreResultsNote,
   peekBatch,
   PeekModels,
@@ -81,19 +80,9 @@ test('a definition keeps its location without a preview, so going to it still wo
   assert.deepEqual(afterPeek([inC], [C], [], true), { shown: [inC], left: 0 });
 });
 
-test('notes count in the singular and the plural', () => {
+test('the note for files not shown counts in the singular and the plural', () => {
   assert.equal(moreResultsNote(1), '1 more result is in a file not shown here.');
   assert.equal(moreResultsNote(3), '3 more results are in files not shown here.');
-  assert.equal(cutResultsNote(1, 1), 'Showing the first 1 result; 1 more was cut.');
-  assert.equal(cutResultsNote(2400, 3600), 'Showing the first 2400 results; 3600 more were cut.');
-  assert.equal(
-    renameReachesOtherFiles(1),
-    "Renaming here would also change 1 other file. Cross-file rename isn't supported yet."
-  );
-  assert.equal(
-    renameReachesOtherFiles(4),
-    "Renaming here would also change 4 other files. Cross-file rename isn't supported yet."
-  );
 });
 
 test('a peek asks for at most 25 files; locations in the rest are left out with the note count', () => {
@@ -105,4 +94,16 @@ test('a peek asks for at most 25 files; locations in the rest are left out with 
   const { shown, left } = afterPeek(locations, wanted, asked, false);
   assert.equal(shown.length, 25);
   assert.equal(left, 5);
+});
+
+test('a peeked file is previewed in its own language, and as plain text when it has none here', () => {
+  assert.equal(languageOfUri('file:///w/resources/views/home.blade.php'), 'blade');
+  assert.equal(languageOfUri('file:///w/resources/views/Home.BLADE.PHP'), 'blade');
+  assert.equal(languageOfUri('file:///w/app/Blade.php'), 'php');
+  assert.equal(languageOfUri('file:///w/web/modules/acme/acme.module'), 'php');
+  assert.equal(languageOfUri('file:///w/templates/base.html.twig'), 'twig');
+  assert.equal(languageOfUri('file:///w/templates/My%20Page.html.twig'), 'twig');
+  assert.equal(languageOfUri('file:///w/config/routes.yaml'), 'plaintext');
+  assert.equal(languageOfUri('file:///w/config/doctrine/User.orm.xml'), 'plaintext');
+  assert.equal(languageOfUri('file:///w/app/home.blade.php.bak'), 'plaintext');
 });

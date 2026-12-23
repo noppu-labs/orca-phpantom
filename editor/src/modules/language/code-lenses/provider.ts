@@ -5,13 +5,12 @@ import type { Disposable } from 'orca';
 
 import type { LspPosition } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
-import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { CommandRunner, monaco } from '../../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../../platform/page/notes.ts';
-import type { LspBridge } from '../../bridge/bridge.ts';
+import type { FeatureContext, WithPreviews } from '../lsp/feature.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../lsp/places.ts';
 import { fromLspRange, type Place } from '../lsp/positions.ts';
-import { capability, disposeAll, noop, withSignal } from '../lsp/shared.ts';
+import { capability, disposeAll, noop } from '../lsp/shared.ts';
 import {
   codeLensList,
   codeLensWanted,
@@ -27,13 +26,6 @@ const OPEN_LENS = 'phpantom.openLens';
 // Monaco's own command for a list of places: it goes to a single one and shows several in the peek.
 const GO_TO_LOCATIONS = 'editor.action.goToLocations';
 const LENS_NOTE = `${NAVIGATION_NOTE}-lens`;
-
-/** Gives the files of `locations` a model for the peek, and leaves out those it could not read. */
-type WithPreviews = (
-  locations: Place[],
-  token: monaco.CancellationToken,
-  keepUnread: boolean
-) => Promise<Place[]>;
 
 // What a click hands back is what this file put in the lens; the checks keep any other caller of the command out.
 const isAnchor = (value: unknown): value is Anchor =>
@@ -55,18 +47,11 @@ const untilCanceled = async (token: monaco.CancellationToken): Promise<null> =>
     });
   });
 
-function registerCodeLenses(
-  ctx: EditorContext,
-  bridge: LspBridge,
-  capabilities: Record<string, unknown>,
-  withPreviews: WithPreviews
-): Disposable {
+function registerCodeLenses(feature: FeatureContext, withPreviews: WithPreviews): Disposable {
+  const { ask, askDetailed, bridge, capabilities, ctx, documentUri, language, modelUri, ours } =
+    feature;
   const { monaco, model, editor } = ctx;
-  const language = model.getLanguageId();
   if (!codeLensWanted(language, capabilities)) return disposeAll([]);
-  const modelUri = model.uri.toString();
-  // Read on each answer, as the other providers do: a re-target to another worktree changes it.
-  const documentUri = (): string => (bridge.status?.state === 'ready' ? bridge.status.uri : '');
   // The server's own lens for each one shown: resolving it needs exactly what the server sent.
   const serverLenses = new WeakMap<object, LspCodeLens>();
   let shown: { version: number; lenses: monaco.languages.CodeLens[] } | undefined;
@@ -124,11 +109,9 @@ function registerCodeLenses(
   const provider: monaco.languages.CodeLensProvider = {
     onDidChange: changed.event,
     async provideCodeLenses(textModel, token) {
-      if (textModel !== model) return null;
+      if (!ours(textModel)) return null;
       const result = codeLensList(
-        await withSignal(token, async (signal) =>
-          bridge.ask('textDocument/codeLens', {}, signal, { kind: 'background' })
-        )
+        await ask('textDocument/codeLens', {}, token, { kind: 'background' })
       );
       if (!result) {
         // No answer is not "no lenses": Orca held the call back, or the text changed while it waited. An empty list would take every lens away and move each line of the file up until the next answer.
@@ -153,10 +136,10 @@ function registerCodeLenses(
       ? {
           async resolveCodeLens(textModel, lens, token) {
             const raw = serverLenses.get(lens);
-            if (textModel !== model || !raw || lens.command) return lens;
-            const answer = await withSignal(token, async (signal) =>
-              bridge.askDetailed('codeLens/resolve', raw, signal, { kind: 'background' })
-            );
+            if (!ours(textModel) || !raw || lens.command) return lens;
+            const answer = await askDetailed('codeLens/resolve', raw, token, {
+              kind: 'background',
+            });
             const resolved = answer?.result;
             if (!isCodeLens(resolved) || !resolved.command) return lens;
             // Why on the lens itself: Monaco resolves a lens that has no command again each time it comes into view.
@@ -190,4 +173,3 @@ function registerCodeLenses(
 }
 
 export { OPEN_LENS, registerCodeLenses };
-export type { WithPreviews };

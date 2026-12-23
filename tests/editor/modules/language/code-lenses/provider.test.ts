@@ -7,6 +7,7 @@ import {
   OPEN_LENS,
   registerCodeLenses,
 } from '../../../../../editor/src/modules/language/code-lenses/provider.ts';
+import { featureContext } from '../../../../../editor/src/modules/language/lsp/feature.ts';
 import type { EditorContext } from '../../../../../editor/src/platform/monaco/editor-context.ts';
 
 // A Monaco that keeps the lens provider and the command registered, a bridge that answers from a table, and a command runner that records what it ran.
@@ -122,9 +123,11 @@ function setup(options: Options = {}) {
     return locations;
   };
   const registered = registerCodeLenses(
-    ctx,
-    bridge,
-    options.capabilities ?? { codeLensProvider: { resolveProvider: true } },
+    featureContext(
+      ctx,
+      bridge,
+      options.capabilities ?? { codeLensProvider: { resolveProvider: true } }
+    ),
     withPreviews as never
   );
   return {
