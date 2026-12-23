@@ -23,7 +23,7 @@ import { registerRename } from './rename/provider.ts';
 import { registerSemanticTokens } from './semantic-tokens/provider.ts';
 import { registerSignatureHelp } from './signature-help/provider.ts';
 
-/** Stands in when the previews failed to register: going to a definition needs none. */
+/** Stands in when the previews failed to register: going to a place needs none, but a list then shows no text of other files. */
 // oxlint-disable-next-line typescript/require-await -- the type asks for a promise, and there is nothing to wait for
 const withoutPreviews: WithPreviews = async (places) => places;
 

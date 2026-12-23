@@ -123,8 +123,8 @@ const parseCompletionDetails = (value: unknown): LspCompletionDetails | null =>
   isCompletionDetails(value) ? value : null;
 
 /**
- * What a server fills in when asked to resolve a completion item: the documentation, a detail line and,
- * above all, the edits that go with picking it (the import that makes a symbol from another file usable).
+ * What a server fills in when asked to resolve a completion item: the documentation, a detail line and
+ * the edits that go with picking it (the import that makes a symbol from another file usable).
  * Only what the server gave is returned, so nothing already known is overwritten with nothing.
  */
 function completionDetails(resolved: LspCompletionDetails): {

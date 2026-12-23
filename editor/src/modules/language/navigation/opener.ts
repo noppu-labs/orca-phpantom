@@ -19,7 +19,7 @@ const NAVIGATE_NOTES = {
  * list) as an Orca tab instead; the tab gets its reveal when it attaches. The model's own URI is left
  * to Monaco, which moves the cursor in this editor.
  */
-function installOpener(ctx: EditorContext, bridge: LspBridge): Disposable {
+function installOpener(ctx: EditorContext, bridge: Pick<LspBridge, 'navigate'>): Disposable {
   const { monaco, model } = ctx;
   return monaco.editor.registerEditorOpener({
     async openCodeEditor(_source, resource, selectionOrPosition) {

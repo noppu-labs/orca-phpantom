@@ -113,6 +113,7 @@ test('an edit with one malformed part is no edit', () => {
     { documentChanges: [inA, null] },
     { documentChanges: [inA, { ...inA, edits: [{ range: origin }] }] },
     { documentChanges: [inA, { textDocument: {}, edits: [] }] },
+    { documentChanges: [inA, { textDocument: null, edits: [] }] },
     { documentChanges: [inA, { edits: [good] }] },
     { documentChanges: [inA, { kind: 'move' }] },
   ]) {

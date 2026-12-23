@@ -27,8 +27,7 @@ test('inlay hints are asked for the lines shown, and come back in Monaco’s pos
   assert.deepEqual(hints, [{ kind: 2, label: 'amount:', position: { column: 9, lineNumber: 12 } }]);
 });
 
-// Why null and not an empty list: no answer means not now, and an empty list would take the hints away.
-test('no answer is not "no hints"', async () => {
+test('no answer gives Monaco no hints', async () => {
   const { model, provider } = setup(null);
   assert.equal(
     await provider('registerInlayHintsProvider').provideInlayHints(model, lines, token),
