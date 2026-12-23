@@ -16,9 +16,10 @@ import {
   toCompletionLabel,
   type LspCompletionItem,
 } from './completion/convert.ts';
-import { isHover } from './hover/convert.ts';
+import { registerHover } from './hover/provider.ts';
 import { inlayHintsWanted, isInlayHintList, toInlayHint } from './inlay-hints/convert.ts';
-import { markdownValue, toMarkdown } from './lsp/markdown.ts';
+import { featureContext } from './lsp/feature.ts';
+import { markdownValue } from './lsp/markdown.ts';
 import { asksFor } from './lsp/not-asked.ts';
 import { fromLspRange, atCursor, toLspRange } from './lsp/positions.ts';
 import {
@@ -46,6 +47,7 @@ function registerReadingProviders(
   capabilities: Record<string, unknown>,
   noteOutlineCut: (dropped: number) => void
 ): Disposable {
+  const feature = featureContext(ctx, bridge, capabilities);
   const { monaco, model } = ctx;
   const language = model.getLanguageId();
   const registered: Disposable[] = [];
@@ -152,22 +154,7 @@ function registerReadingProviders(
     );
   }
 
-  // --- hover and signature help ---
-  if (isTruthy(capabilities.hoverProvider)) {
-    registered.push(
-      monaco.languages.registerHoverProvider(language, {
-        async provideHover(textModel, position, token) {
-          if (!ours(textModel)) return null;
-          const result = await ask('textDocument/hover', atCursor(position), token, 'passive');
-          const hover = isHover(result) ? result : undefined;
-          const contents = toMarkdown(hover?.contents).map((value) => ({ value }));
-          return contents.length > 0
-            ? { contents, ...(hover?.range ? { range: fromLspRange(hover.range) } : {}) }
-            : null;
-        },
-      })
-    );
-  }
+  registered.push(registerHover(feature));
   if (asksFor(language, 'signatureHelp') && isTruthy(capabilities.signatureHelpProvider)) {
     registered.push(
       monaco.languages.registerSignatureHelpProvider(language, {
