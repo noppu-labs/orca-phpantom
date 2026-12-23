@@ -25,6 +25,8 @@ import {
   type WorkspaceRow,
 } from '../services/locate/workspaces.ts';
 import { DocumentMirror } from '../services/lsp/mirror.ts';
+import { OpenFiles, sendChange, sendFull, type SharedFile } from '../services/lsp/open-files.ts';
+import type { PoolEntry } from '../services/lsp/server-pool.ts';
 import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
 import { readPeekFiles } from '../services/peek-files.ts';
@@ -32,7 +34,7 @@ import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
 import type { ServerState } from '../services/status.ts';
 import { messageOf } from '../utils/errors.ts';
-import { isFileUri, sameUri, uriKey } from '../utils/uri.ts';
+import { isFileUri, sameUri } from '../utils/uri.ts';
 
 type RouterHost = WorkerHost;
 
@@ -54,33 +56,6 @@ interface RouterOptions {
 type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
 type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
 
-interface Entry {
-  root: string;
-  server: PhpantomServer | null;
-  starting: Promise<PhpantomServer> | null;
-  state: ServerState;
-  docs: Set<string>;
-  /** Open files by `uriKey`: two documents of one file share a single didOpen. */
-  files: Map<string, SharedFile>;
-  /** When this root was restarted after a crash, for the 3-in-5-minutes budget. */
-  restarts: number[];
-  crashed: boolean;
-  idle: ReturnType<typeof setTimeout> | null;
-}
-
-/** One file as PHPantom knows it, and the documents attached to it. */
-interface SharedFile {
-  uri: string;
-  holders: Set<string>;
-  /** The text PHPantom holds now. Each holder's edits are computed against its own copy, so they are
-   *  forwarded only when that copy is this text. */
-  text: string;
-  /** What PHPantom is told; it only rises, so a resync never sends PHPantom an older version. */
-  version: number;
-  /** What PHPantom last published for it: a document joining with the same text gets nothing newer. */
-  diagnostics: unknown[] | null;
-}
-
 interface Doc {
   docId: string;
   panel: string;
@@ -88,7 +63,7 @@ interface Doc {
   path: string;
   root: string;
   workspace: WorkspaceRow;
-  entry: Entry;
+  entry: PoolEntry;
   server: PhpantomServer;
   file: SharedFile;
   /** The editor's version, which restarts at 1 on a resync. */
@@ -153,7 +128,7 @@ class Router {
   private readonly reveals = new PendingReveals();
   /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
   private readonly remembered = new Set<string>();
-  private readonly pool = new Map<string, Entry>();
+  private readonly pool = new Map<string, PoolEntry>();
   private readonly docs = new Map<string, Doc>();
   private readonly chunks = new Map<string, string[]>();
   private readonly lanes = new Map<string, Promise<void>>();
@@ -267,10 +242,10 @@ class Router {
     // Why no compare for a lone holder: nobody else moves PHPantom's copy, so it is this document's text.
     // With several, `===` on the same string is a pointer check; lengths that differ fail at once.
     if (file.holders.size === 1 || before === file.text) {
-      this.sendChange(doc.server, file, input.changes, after);
+      sendChange(doc.server, file, input.changes, after);
     } else if (after !== file.text) {
       // PHPantom holds another tab's text: this edit would land on the wrong text, so send the whole of it.
-      this.sendFull(doc.server, file, after);
+      sendFull(doc.server, file, after);
     }
     // Otherwise the other tab already sent this same result.
     return { ok: true };
@@ -290,7 +265,7 @@ class Router {
     }
     // Why: several documents can hold one file, and PHPantom holds whichever sent last.
     // Positions in the question, and edits in the answer, are this document's.
-    this.sendFull(doc.server, doc.file, doc.mirror.text);
+    sendFull(doc.server, doc.file, doc.mirror.text);
     const params = input.method.startsWith('textDocument/')
       ? { ...input.params, textDocument: { uri: doc.uri } }
       : input.params;
@@ -477,7 +452,7 @@ class Router {
       known.needsResync = false;
       known.panel = panel;
       known.lastSeen = this.now();
-      this.sendFull(known.server, known.file, text);
+      sendFull(known.server, known.file, text);
       return {
         capabilities: known.server.capabilities,
         session: this.session,
@@ -534,7 +509,7 @@ class Router {
     }
     const { entry, server } = started;
     const uri = pathToFileURL(path).href;
-    const file = this.holdFile(entry, server, uri, text, input.language);
+    const file = entry.files.hold(server, uri, text, input.language);
     file.holders.add(input.docId);
     this.docs.set(input.docId, {
       diagnostics: file.diagnostics?.length ?? 0,
@@ -566,29 +541,6 @@ class Router {
       ...(located.approximate ? { approximate: true as const } : {}),
       ...(reveal ? { reveal } : {}),
     };
-  }
-
-  /** The pool's copy of a file, opened in PHPantom unless another document holds it already. */
-  private holdFile(
-    entry: Entry,
-    server: PhpantomServer,
-    uri: string,
-    text: string,
-    language: Input<'phpantom.open'>['language']
-  ): SharedFile {
-    const key = uriKey(uri);
-    let file = entry.files.get(key);
-    if (file) {
-      // Another document already holds this file: PHPantom gets this one's text, not a second didOpen.
-      this.sendFull(server, file, text);
-    } else {
-      file = { diagnostics: null, holders: new Set(), text, uri, version: 1 };
-      entry.files.set(key, file);
-      server.notify('textDocument/didOpen', {
-        textDocument: { languageId: language, text, uri, version: 1 },
-      });
-    }
-    return file;
   }
 
   private remember(path: string): void {
@@ -678,11 +630,10 @@ class Router {
       fresh.sort((left, right) => right.lastSeen - left.lastSeen);
       const [current] = fresh;
       if (current !== undefined) {
-        this.sendFull(doc.server, file, current.mirror.text);
+        sendFull(doc.server, file, current.mirror.text);
       }
     } else {
-      entry.files.delete(uriKey(file.uri));
-      doc.server.notify('textDocument/didClose', { textDocument: { uri: file.uri } });
+      entry.files.release(doc.server, file);
     }
     this.forget(doc.docId);
     entry.docs.delete(doc.docId);
@@ -695,29 +646,6 @@ class Router {
   private forget(docId: string): void {
     this.docs.delete(docId);
     this.posts.dropDiagnostics(docId);
-  }
-
-  /** Forwards an edit made against `file.text`; `after` is the text it gives. */
-  private sendChange(
-    server: PhpantomServer,
-    file: SharedFile,
-    contentChanges: unknown[],
-    after: string
-  ): void {
-    file.text = after;
-    file.version += 1;
-    server.notify('textDocument/didChange', {
-      contentChanges,
-      textDocument: { uri: file.uri, version: file.version },
-    });
-  }
-
-  /** Sets PHPantom's copy to `text`, unless it already is. */
-  private sendFull(server: PhpantomServer, file: SharedFile, text: string): void {
-    if (text === file.text) {
-      return;
-    }
-    this.sendChange(server, file, [{ text }], text);
   }
 
   // oxlint-disable-next-line typescript/promise-function-async -- returns the lane promise itself, as LspBridge.inLane does, so lane timing stays as it was
@@ -739,7 +667,7 @@ class Router {
 
   private async serverFor(
     root: string
-  ): Promise<{ entry: Entry; server: PhpantomServer } | { error: string }> {
+  ): Promise<{ entry: PoolEntry; server: PhpantomServer } | { error: string }> {
     let entry = this.pool.get(root);
     if (entry?.server?.alive === true) {
       return { entry, server: entry.server };
@@ -764,7 +692,7 @@ class Router {
         entry = {
           crashed: false,
           docs: new Set(),
-          files: new Map(),
+          files: new OpenFiles(),
           idle: null,
           restarts: [],
           root,
@@ -788,7 +716,7 @@ class Router {
     }
   }
 
-  private async start(entry: Entry): Promise<PhpantomServer> {
+  private async start(entry: PoolEntry): Promise<PhpantomServer> {
     entry.state = { phase: 'starting' };
     this.statusReporter.update();
     const resolution = await this.binaryProvider.get();
@@ -833,7 +761,7 @@ class Router {
     return server;
   }
 
-  private eventsFor(entry: Entry, current: () => PhpantomServer | null): ServerEvents {
+  private eventsFor(entry: PoolEntry, current: () => PhpantomServer | null): ServerEvents {
     // Why a guard: these run inside the server's stdout handler, where a throw would end the worker.
     const guard =
       <Args extends unknown[]>(name: string, handler: (...args: Args) => void) =>
@@ -848,7 +776,7 @@ class Router {
       };
     return {
       diagnostics: guard('diagnostics', (uri: string, diagnostics: unknown[]) => {
-        const file = entry.files.get(uriKey(uri));
+        const file = entry.files.find(uri);
         if (file) {
           file.diagnostics = diagnostics;
         }
@@ -900,7 +828,7 @@ class Router {
     };
   }
 
-  private scheduleIdle(entry: Entry): void {
+  private scheduleIdle(entry: PoolEntry): void {
     if (entry.idle) {
       return;
     }
@@ -918,14 +846,14 @@ class Router {
     entry.idle.unref?.();
   }
 
-  private cancelIdle(entry: Entry): void {
+  private cancelIdle(entry: PoolEntry): void {
     if (entry.idle) {
       clearTimeout(entry.idle);
       entry.idle = null;
     }
   }
 
-  private async stopEntry(entry: Entry): Promise<void> {
+  private async stopEntry(entry: PoolEntry): Promise<void> {
     this.cancelIdle(entry);
     const { server } = entry;
     entry.server = null;
