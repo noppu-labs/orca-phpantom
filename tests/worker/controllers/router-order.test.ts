@@ -793,3 +793,73 @@ test('dispose stops every server', async () => {
   assert.equal(started[0].server.alive, false);
   assert.equal(started[1].server.alive, false);
 });
+
+test('every server is told to stop before any is waited for', async () => {
+  const gate = deferred();
+  const starts: string[] = [];
+  const ends: string[] = [];
+  const { worker, router, started } = await setup({
+    files: { 'a/A.php': '<?php // a\n', 'b/B.php': '<?php // b\n' },
+    server: (serverOptions) => {
+      const server = new RecordingServer(serverOptions);
+      const stop = server.stop.bind(server);
+      server.stop = async () => {
+        starts.push(serverOptions.root);
+        await gate.promise;
+        ends.push(serverOptions.root);
+        await stop();
+      };
+      return server;
+    },
+  });
+  await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // a\n',
+  });
+  await openWhole(worker, {
+    docId: 'd2',
+    language: 'php',
+    workspaceId: 'ws-b',
+    text: '<?php // b\n',
+    panel: 'panel-2',
+  });
+  assert.equal(started.length, 2);
+  const restarting = router.restartAll();
+  await until(() => starts.length === 2);
+  assert.deepEqual(ends, []);
+  gate.open();
+  await restarting;
+  assert.equal(ends.length, 2);
+});
+
+test('restart leaves half-sent opens alone', async () => {
+  const text = '<?php // ok\n';
+  const { worker, router } = await setup({ files: { 'a/A.php': text } });
+  assert.deepEqual(
+    await worker.request('phpantom.open', {
+      docId: 'd1',
+      language: 'php',
+      workspaceId: 'ws-a',
+      branch: null,
+      displayName: null,
+      index: 0,
+      chunk: text.slice(0, 5),
+      last: false,
+    }),
+    { state: 'pending' }
+  );
+  await router.restartAll();
+  const answer = await worker.request('phpantom.open', {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    branch: null,
+    displayName: null,
+    index: 1,
+    chunk: text.slice(5),
+    last: true,
+  });
+  assert.equal(answer.state, 'ready');
+});

@@ -21,6 +21,7 @@ import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
 import { GitLocator } from '../services/git-locator.ts';
 import type { WorkerHost } from '../services/host.ts';
+import { Lifecycle } from '../services/lifecycle.ts';
 import { DocumentLocator } from '../services/locate/document-locator.ts';
 import { workspaceFor, type WorkspaceRow } from '../services/locate/workspaces.ts';
 import { sendFull } from '../services/lsp/open-files.ts';
@@ -87,6 +88,7 @@ class Router {
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private readonly leases: Leases;
+  private readonly lifecycle: Lifecycle;
 
   public constructor(host: RouterHost, options: RouterOptions = {}) {
     this.host = host;
@@ -174,6 +176,17 @@ class Router {
       now: () => this.now(),
       registry: this.registry,
       sweepMs: options.sweepMs ?? SWEEP_MS,
+    });
+    this.lifecycle = new Lifecycle({
+      attachments: this.attachments,
+      binaryProvider: this.binaryProvider,
+      gitLocator: this.gitLocator,
+      leases: this.leases,
+      posts: this.posts,
+      registry: this.registry,
+      reveals: this.reveals,
+      serverPool: this.serverPool,
+      statusReporter: this.statusReporter,
     });
   }
 
@@ -313,21 +326,7 @@ class Router {
 
   /** Stops every server; open editors are told `restarting` and re-attach, which starts them again. */
   public async restartAll(): Promise<string> {
-    const entries = this.serverPool.entries();
-    // oxlint-disable-next-line unicorn/no-useless-spread -- iterates a copy, as before, so the loop never depends on how a Map iterator behaves while forget() deletes from it
-    for (const doc of this.registry.all()) {
-      this.registry.forget(doc.docId);
-      this.posts.status({ docId: doc.docId, panel: doc.panel }, { state: 'restarting' });
-    }
-    this.registry.clear();
-    this.serverPool.empty();
-    this.reveals.clear();
-    this.binaryProvider.forget();
-    // Why: someone who installed Git after seeing the log line expects a restart to look again.
-    this.gitLocator.forget();
-    await this.serverPool.stop(entries);
-    this.statusReporter.update();
-    const running = entries.filter((entry) => entry.state.phase !== 'error').length;
+    const running = await this.lifecycle.restart();
     return running === 0
       ? 'PHPantom: nothing was running; servers start again as PHP files open.'
       : `PHPantom: stopped ${running} server(s); open editors start them again.`;
@@ -364,12 +363,7 @@ class Router {
   }
 
   public async dispose(): Promise<void> {
-    this.leases.dispose();
-    this.statusReporter.dispose();
-    this.posts.dispose();
-    this.registry.clear();
-    this.attachments.clear();
-    await this.serverPool.dispose();
+    await this.lifecycle.dispose();
   }
 
   public async sweep(): Promise<void> {
