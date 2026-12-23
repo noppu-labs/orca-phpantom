@@ -1,11 +1,7 @@
 import { assert, test } from 'orca/testing';
 
 import { watchAuthorLens } from '../../../../editor/src/modules/git/author-setting.ts';
-
-const turn = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setImmediate(resolve);
-  });
+import { turn } from '../../../helpers/turn.ts';
 
 function keyedSettings(values: Record<string, unknown>) {
   const listeners = new Set<() => void>();

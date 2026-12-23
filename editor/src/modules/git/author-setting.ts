@@ -10,7 +10,8 @@ const SETTINGS_RETRY_MS = 10_000;
  * Tells `apply` whether the author lens is wanted and what it shows, now and after each settings
  * change. It is on unless `authorLens` is false, and shows the newest author only when
  * `authorLensMode` is `recent`. Each setting is read on its own, and a failed read keeps the last
- * value read: off until `authorLens` has been read once, which is tried again after `retryMs`.
+ * value read: off until `authorLens` has been read once. Each failed read of it is tried again
+ * after `retryMs`.
  */
 function watchAuthorLens(
   apply: (state: AuthorState) => void,

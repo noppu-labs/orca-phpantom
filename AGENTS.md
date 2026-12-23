@@ -143,7 +143,7 @@ tests/
 ├── worker/                    # mirrors src/ (tests/worker/services/lsp/server.test.ts tests src/services/lsp/server.ts)
 ├── editor/                    # mirrors editor/src/
 ├── property/                  # *.property.ts fast-check properties; setup.ts applies FC_NUM_RUNS
-├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts)
+├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle)
 ├── fixtures/fake-server.mjs   # a tiny language server for the server and router tests
 ├── scripts/                   # tests for the pure parts of scripts/
 ├── import-rules.test.ts       # lint refuses a planted import against the layers, in each layer, and allows the right ones
