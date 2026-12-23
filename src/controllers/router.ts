@@ -1,7 +1,6 @@
 // The worker's switchboard: editors send `phpantom.*` requests, the router finds the file each document is, runs one PHPantom per composer root, forwards LSP traffic, and posts diagnostics and status back to the editors.
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -9,11 +8,13 @@ import type { PluginRequests } from 'orca';
 
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
-import { resolveBinary, SOURCE_WORDS, type Resolution } from '../services/binary/resolve.ts';
+import { BinaryProvider } from '../services/binary/provider.ts';
+import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
 import { GitLocator } from '../services/git-locator.ts';
+import type { WorkerHost } from '../services/host.ts';
 import { locateFile } from '../services/locate/locate.ts';
 import {
   composerRoot,
@@ -28,21 +29,12 @@ import { Outbox } from '../services/outbox.ts';
 import { readPeekFiles } from '../services/peek-files.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
-import type { ServerState, StatusBarUpdate } from '../services/status.ts';
+import type { ServerState } from '../services/status.ts';
 import { messageOf } from '../utils/errors.ts';
 import { isRecord } from '../utils/json.ts';
 import { isFileUri, sameUri, uriKey } from '../utils/uri.ts';
 
-interface RouterHost {
-  /** May answer from a short cache; `fresh` asks Orca again. */
-  listWorkspaces: (options?: { fresh?: boolean }) => Promise<WorkspaceRow[]>;
-  /** `path` is relative to the workspace, with forward slashes: `editor.open` refuses absolute paths. */
-  openEditor: (workspaceId: string, path: string) => Promise<void>;
-  post: (event: string, payload: unknown, options: { panel: string }) => void;
-  status: (update: StatusBarUpdate) => void;
-  log: (message: string) => void;
-  settings: () => Promise<{ phpantomPath: string; allowDownload: boolean }>;
-}
+type RouterHost = WorkerHost;
 
 interface RouterOptions {
   resolve?: typeof resolveBinary;
@@ -117,8 +109,6 @@ const IDLE_MS = IDLE_MINUTES * MS_PER_MINUTE;
 const LEASE_MINUTES = 3;
 const LEASE_MS = LEASE_MINUTES * MS_PER_MINUTE;
 const SWEEP_MS = 15_000;
-// A failed lookup or download is kept this long, so tabs retrying (on show, after typing) do not download in a loop.
-const FAILED_BINARY_MS = 2 * MS_PER_MINUTE;
 const RESTART_WINDOW_MINUTES = 5;
 const RESTART_WINDOW_MS = RESTART_WINDOW_MINUTES * MS_PER_MINUTE;
 const MAX_RESTARTS = 3;
@@ -146,7 +136,6 @@ function searchTiers(rows: WorkspaceRow[], focused: WorkspaceRow | null): string
 class Router {
   public readonly session: string;
   private readonly host: RouterHost;
-  private readonly resolve: typeof resolveBinary;
   private readonly createServer: (
     executable: string,
     root: string,
@@ -168,18 +157,12 @@ class Router {
   private readonly docs = new Map<string, Doc>();
   private readonly chunks = new Map<string, string[]>();
   private readonly lanes = new Map<string, Promise<void>>();
-  private resolution: Promise<Resolution> | null = null;
-  /** When `resolution` failed; it is looked up again FAILED_BINARY_MS later. */
-  private failedAt: number | null = null;
-  private resolved: Resolution | null = null;
-  private downloading = false;
-  private resolveError: string | null = null;
+  private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private disposed = false;
 
   public constructor(host: RouterHost, options: RouterOptions = {}) {
     this.host = host;
-    this.resolve = options.resolve ?? resolveBinary;
     this.createServer =
       options.createServer ??
       ((executable, root, events) => new PhpantomServer({ events, executable, root }));
@@ -203,15 +186,29 @@ class Router {
       send: (update) => {
         host.status(update);
       },
-      snapshot: () => ({
-        downloading: this.downloading,
-        error: this.resolveError,
-        resolved:
-          this.resolved?.ok === true
-            ? { source: this.resolved.source, version: this.resolved.version }
-            : null,
-        servers: [...this.pool.values()].map((entry) => entry.state),
-      }),
+      snapshot: () => {
+        const binary = this.binaryProvider.snapshot();
+        return {
+          downloading: binary.downloading,
+          error: binary.error,
+          resolved:
+            binary.resolved === null
+              ? null
+              : { source: binary.resolved.source, version: binary.resolved.version },
+          servers: [...this.pool.values()].map((entry) => entry.state),
+        };
+      },
+    });
+    this.binaryProvider = new BinaryProvider({
+      log: (message) => {
+        host.log(message);
+      },
+      now: () => this.now(),
+      onChange: () => {
+        this.statusReporter.update();
+      },
+      resolve: options.resolve ?? resolveBinary,
+      settings: async () => host.settings(),
     });
     this.sweepMs = options.sweepMs ?? SWEEP_MS;
     this.lastSweepAt = this.now();
@@ -419,8 +416,7 @@ class Router {
     this.docs.clear();
     this.pool.clear();
     this.reveals.clear();
-    this.forgetBinary();
-    this.resolveError = null;
+    this.binaryProvider.forget();
     // Why: someone who installed Git after seeing the log line expects a restart to look again.
     this.gitLocator.forget();
     await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
@@ -433,26 +429,19 @@ class Router {
 
   /** Settings changed: find the binary again before the next server starts. */
   public forgetBinary(): void {
-    this.resolution = null;
-    this.failedAt = null;
-    this.resolved = null;
-    // Why clear the error: it described the old settings; the next open finds out about the new ones.
-    if (this.resolveError !== null && this.resolveError !== '') {
-      this.resolveError = null;
-      this.statusReporter.update();
-    }
+    this.binaryProvider.forget();
   }
 
   public describe(): string {
     const lines: string[] = [];
-    const { resolved } = this;
-    if (resolved?.ok === true) {
+    const { resolved, error } = this.binaryProvider.snapshot();
+    if (resolved !== null) {
       lines.push(
         `PHPantom ${resolved.version} (${SOURCE_WORDS[resolved.source]}): ${resolved.path}`
       );
     }
-    if (this.resolveError !== null && this.resolveError !== '') {
-      lines.push(`PHPantom error: ${this.resolveError}`);
+    if (error !== null) {
+      lines.push(`PHPantom error: ${error}`);
     }
     for (const entry of this.pool.values()) {
       const { phase, percent, message } = entry.state;
@@ -810,16 +799,14 @@ class Router {
   private async start(entry: Entry): Promise<PhpantomServer> {
     entry.state = { phase: 'starting' };
     this.statusReporter.update();
-    const resolution = await this.binary();
+    const resolution = await this.binaryProvider.get();
     if (!resolution.ok) {
-      this.resolveError = resolution.message;
       if (this.pool.get(entry.root) === entry) {
         this.pool.delete(entry.root);
       }
       this.statusReporter.update();
       throw new Error(resolution.message);
     }
-    this.resolveError = null;
     if (this.disposed || this.pool.get(entry.root) !== entry) {
       throw new Error('PHPantom was stopped');
     }
@@ -967,65 +954,6 @@ class Router {
       await server?.stop();
     } catch (error) {
       this.host.log(`PHPantom did not stop cleanly for ${entry.root}: ${messageOf(error)}`);
-    }
-  }
-
-  private async binary(): Promise<Resolution> {
-    if (
-      this.resolution &&
-      this.failedAt !== null &&
-      this.now() - this.failedAt >= FAILED_BINARY_MS
-    ) {
-      // Why look again at all: a download may work now, or the binary may have been installed meanwhile.
-      this.resolution = null;
-      this.failedAt = null;
-    }
-    if (!this.resolution) {
-      const pending = this.findBinary();
-      this.resolution = pending;
-      void pending.then((resolution) => {
-        if (this.resolution !== pending) {
-          return;
-        }
-        if (resolution.ok) {
-          this.resolved = resolution;
-          this.host.log(
-            `Using PHPantom ${resolution.version} (${SOURCE_WORDS[resolution.source]}): ${resolution.path}`
-          );
-        } else {
-          this.failedAt = this.now();
-          this.host.log(`PHPantom is not available: ${resolution.message}`);
-        }
-      });
-    }
-    return this.resolution;
-  }
-
-  private async findBinary(): Promise<Resolution> {
-    try {
-      const settings = await this.host.settings();
-      return await this.resolve({
-        allowDownload: settings.allowDownload,
-        arch: process.arch,
-        env: process.env,
-        home: homedir(),
-        log: (message) => {
-          this.host.log(message);
-        },
-        onDownload: () => {
-          this.downloading = true;
-          this.statusReporter.update();
-        },
-        platform: process.platform,
-        settingPath: settings.phpantomPath,
-      });
-    } catch (error) {
-      return { message: messageOf(error), ok: false };
-    } finally {
-      if (this.downloading) {
-        this.downloading = false;
-        this.statusReporter.update();
-      }
     }
   }
 }
