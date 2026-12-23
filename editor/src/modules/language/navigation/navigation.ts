@@ -3,7 +3,7 @@
 // The pure parts here take no Monaco, so Node can test them.
 
 import { sameUri } from '../../../../../src/utils/uri.ts';
-import type { EditorContext } from '../../../editor.ts';
+import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import { showNote } from '../../../platform/page/notes.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
 import { toLspRange, type MonacoRange } from '../lsp/lsp-convert.ts';

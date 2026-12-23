@@ -5,7 +5,7 @@
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import { languageOfName } from '../../../../src/utils/language.ts';
 import { isFileUri } from '../../../../src/utils/uri.ts';
-import type { EditorContext } from '../../editor.ts';
+import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../platform/page/notes.ts';
 import type { AskOptions, LspBridge } from '../bridge/bridge.ts';

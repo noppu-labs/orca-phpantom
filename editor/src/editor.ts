@@ -1,11 +1,11 @@
 // Adapted from actus7/orca-autocomplete editor/src/main.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Monaco in Orca's frame, bound to the open file through Orca's document session, in Orca's theme and font.
 
-import type { Language } from '../../src/protocol.ts';
 import { pageLanguage } from '../../src/utils/language.ts';
 import { modelView } from './modules/document/model-view.ts';
 import { bindDocument, flushWhenHidden } from './modules/document/sync.ts';
-import { commandRunner, monaco, nameModel, type CommandRunner } from './platform/monaco/monaco.ts';
+import type { EditorContext } from './platform/monaco/editor-context.ts';
+import { commandRunner, monaco, nameModel } from './platform/monaco/monaco.ts';
 import {
   defineThemes,
   styleContainer,
@@ -13,18 +13,6 @@ import {
   typographyOptions,
 } from './platform/monaco/theme.ts';
 import { showNote } from './platform/page/notes.ts';
-
-interface EditorContext {
-  monaco: typeof monaco;
-  editor: monaco.editor.IStandaloneCodeEditor;
-  model: monaco.editor.ITextModel;
-  docId: string;
-  language: Language;
-  /** Runs Monaco commands that take several arguments; see `commandRunner` in monaco.ts. */
-  commandRunner: (accessor: unknown) => CommandRunner;
-  /** Shows the model under the name of the file it holds, a `file:` URI; `null` forgets it. */
-  nameModel: (file: string | null) => void;
-}
 
 const CONFLICT_NOTE =
   'An outside change overlapped your unsaved edits. Both versions are in the file between <<<<<<< and >>>>>>> markers.';
@@ -133,4 +121,3 @@ async function startEditor(): Promise<EditorContext> {
 }
 
 export { startEditor };
-export type { EditorContext };

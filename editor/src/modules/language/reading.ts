@@ -3,7 +3,7 @@
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
-import type { EditorContext } from '../../editor.ts';
+import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import type { LspBridge, RequestKind } from '../bridge/bridge.ts';
 import {

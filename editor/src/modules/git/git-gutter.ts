@@ -1,4 +1,4 @@
-import type { EditorContext } from '../../editor.ts';
+import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { LineChange, lineDiff } from '../../platform/monaco/monaco.ts';
 import type { LspBridge } from '../bridge/bridge.ts';
 

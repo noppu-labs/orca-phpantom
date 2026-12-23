@@ -1,7 +1,6 @@
 // The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
 
 import type { AttachStatus } from '../../src/protocol.ts';
-import type { EditorContext } from './editor.ts';
 import { LspBridge, type DocumentSource } from './modules/bridge/bridge.ts';
 import { installAuthorLens } from './modules/git/author-lens.ts';
 import type { AuthorState } from './modules/git/author-rows.ts';
@@ -11,6 +10,7 @@ import { registerEditingProviders } from './modules/language/editing.ts';
 import { fromLspRange, toLspContentChange } from './modules/language/lsp/lsp-convert.ts';
 import { installOpener } from './modules/language/navigation/navigation.ts';
 import { registerReadingProviders } from './modules/language/reading.ts';
+import type { EditorContext } from './platform/monaco/editor-context.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
 import { frameHost, watchAuthorLens, watchCodeLenses } from './platform/orca/frame-host.ts';
 import { clearNote, showNote } from './platform/page/notes.ts';

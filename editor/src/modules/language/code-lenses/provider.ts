@@ -2,7 +2,7 @@
 // A lens that lists places becomes a link: one place is gone to, several open in the peek. Any other lens is shown as text.
 
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
-import type { EditorContext } from '../../../editor.ts';
+import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { CommandRunner, monaco } from '../../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../../platform/page/notes.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';

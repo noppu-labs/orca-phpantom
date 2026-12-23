@@ -2,7 +2,7 @@
 
 import type { GitBlame } from '../../../../src/protocol.ts';
 import { isRecord } from '../../../../src/utils/json.ts';
-import type { EditorContext } from '../../editor.ts';
+import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import { BlameRefusedError } from '../bridge/blame-refused.ts';
 import type { LspBridge } from '../bridge/bridge.ts';
