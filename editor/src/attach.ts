@@ -11,6 +11,7 @@ import { showDiagnostics } from './modules/language/diagnostics/provider.ts';
 import { registerEditingProviders } from './modules/language/editing.ts';
 import { fromLspRange, toLspContentChange } from './modules/language/lsp/lsp-convert.ts';
 import { installOpener } from './modules/language/navigation/navigation.ts';
+import { outlineCutNote } from './modules/language/outline/outline-note.ts';
 import { registerReadingProviders } from './modules/language/reading.ts';
 import type { EditorContext } from './platform/monaco/editor-context.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
@@ -89,6 +90,8 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   const { editor, docId } = ctx;
   const bridge = new LspBridge(frameHost(), modelSource(ctx), { docId });
   showDiagnostics(ctx, bridge);
+  // One for the frame: the outline provider and the author rows both ask for the outline.
+  const noteOutlineCut = outlineCutNote();
   // Why off first: the setting is read after the editor exists, and a tab whose owner turned lenses off must not show them until then.
   editor.updateOptions({ codeLens: false });
   const lensSetting = watchCodeLenses((wanted) => {
@@ -136,7 +139,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     }
     dropAuthors();
     try {
-      authors = { uri, ...installAuthorLens(ctx, bridge) };
+      authors = { uri, ...installAuthorLens(ctx, bridge, noteOutlineCut) };
       if (authorState) authors.setState(authorState);
     } catch (error) {
       // oxlint-disable-next-line eslint/no-console -- last resort for an author lens that failed to install: Orca copies a frame's console errors into orca plugin logs
@@ -159,7 +162,9 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
       }
     }
     showAuthors(status.uri);
-    register('language features', () => registerReadingProviders(ctx, bridge, status.capabilities));
+    register('language features', () =>
+      registerReadingProviders(ctx, bridge, status.capabilities, noteOutlineCut)
+    );
     register('navigation and edits', () =>
       registerEditingProviders(ctx, bridge, status.capabilities)
     );

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import type { LspBridge } from '../../../../editor/src/modules/bridge/bridge.ts';
 import { registerEditingProviders } from '../../../../editor/src/modules/language/editing.ts';
+import { outlineCutNote } from '../../../../editor/src/modules/language/outline/outline-note.ts';
 import { registerReadingProviders } from '../../../../editor/src/modules/language/reading.ts';
 import type { EditorContext } from '../../../../editor/src/platform/monaco/editor-context.ts';
 import { withNotes } from '../../../helpers/notes.ts';
@@ -137,7 +138,7 @@ function registerAll(
   const context = fakeContext(language);
   const { bridge, asked } = fakeBridge(answers, truncated);
   registerEditingProviders(context.ctx, bridge, capabilities);
-  registerReadingProviders(context.ctx, bridge, capabilities);
+  registerReadingProviders(context.ctx, bridge, capabilities, outlineCutNote());
   return { ...context, asked };
 }
 

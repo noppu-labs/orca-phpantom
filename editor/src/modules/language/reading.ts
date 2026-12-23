@@ -43,7 +43,6 @@ import {
   type Disposable,
   type Model,
 } from './lsp/shared.ts';
-import { noteOutlineCut } from './outline/outline-note.ts';
 
 const atCursor = (position: monaco.Position): { position: LspPosition } => ({
   position: toLspPosition(position),
@@ -54,7 +53,8 @@ const edits = (list: LspTextEdit[]): monaco.languages.TextEdit[] =>
 function registerReadingProviders(
   ctx: EditorContext,
   bridge: LspBridge,
-  capabilities: Record<string, unknown>
+  capabilities: Record<string, unknown>,
+  noteOutlineCut: (dropped: number) => void
 ): Disposable {
   const { monaco, model } = ctx;
   const language = model.getLanguageId();
