@@ -26,14 +26,13 @@ import {
   workspaceFor,
   type WorkspaceRow,
 } from '../services/locate/workspaces.ts';
-import { OpenFiles, sendFull } from '../services/lsp/open-files.ts';
-import type { PoolEntry, ServerEventSink } from '../services/lsp/server-pool.ts';
-import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
+import { sendFull } from '../services/lsp/open-files.ts';
+import { ServerPool } from '../services/lsp/server-pool.ts';
+import { PhpantomServer, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
 import { readPeekFiles } from '../services/peek-files.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
-import type { ServerState } from '../services/status.ts';
 import { messageOf } from '../utils/errors.ts';
 import { isFileUri, sameUri } from '../utils/uri.ts';
 
@@ -65,9 +64,6 @@ const IDLE_MS = IDLE_MINUTES * MS_PER_MINUTE;
 const LEASE_MINUTES = 3;
 const LEASE_MS = LEASE_MINUTES * MS_PER_MINUTE;
 const SWEEP_MS = 15_000;
-const RESTART_WINDOW_MINUTES = 5;
-const RESTART_WINDOW_MS = RESTART_WINDOW_MINUTES * MS_PER_MINUTE;
-const MAX_RESTARTS = 3;
 
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -109,9 +105,8 @@ class Router {
   private readonly reveals = new PendingReveals();
   /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
   private readonly remembered = new Set<string>();
-  private readonly pool = new Map<string, PoolEntry>();
   private readonly registry: DocumentRegistry;
-  private readonly sink: ServerEventSink;
+  private readonly serverPool: ServerPool;
   private readonly chunks = new Map<string, string[]>();
   private readonly lanes = new Map<string, Promise<void>>();
   private readonly binaryProvider: BinaryProvider;
@@ -138,7 +133,6 @@ class Router {
       })
     );
     this.registry = new DocumentRegistry({ now: () => this.now(), posts: this.posts });
-    this.sink = serverEvents(this.registry, this.posts);
     this.session = this.registry.session;
     this.statusReporter = new StatusReporter({
       log: (message) => {
@@ -156,7 +150,7 @@ class Router {
             binary.resolved === null
               ? null
               : { source: binary.resolved.source, version: binary.resolved.version },
-          servers: [...this.pool.values()].map((entry) => entry.state),
+          servers: this.serverPool.entries().map((entry) => entry.state),
         };
       },
     });
@@ -170,6 +164,18 @@ class Router {
       },
       resolve: options.resolve ?? resolveBinary,
       settings: async () => host.settings(),
+    });
+    this.serverPool = new ServerPool({
+      binary: async () => this.binaryProvider.get(),
+      createServer: this.createServer,
+      idleMs: this.idleMs,
+      log: (message) => {
+        host.log(message);
+      },
+      onChange: () => {
+        this.statusReporter.update();
+      },
+      sink: serverEvents(this.registry, this.posts),
     });
     this.sweepMs = options.sweepMs ?? SWEEP_MS;
     this.lastSweepAt = this.now();
@@ -341,19 +347,19 @@ class Router {
 
   /** Stops every server; open editors are told `restarting` and re-attach, which starts them again. */
   public async restartAll(): Promise<string> {
-    const entries = [...this.pool.values()];
+    const entries = this.serverPool.entries();
     // oxlint-disable-next-line unicorn/no-useless-spread -- iterates a copy, as before, so the loop never depends on how a Map iterator behaves while forget() deletes from it
     for (const doc of this.registry.all()) {
       this.registry.forget(doc.docId);
       this.posts.status({ docId: doc.docId, panel: doc.panel }, { state: 'restarting' });
     }
     this.registry.clear();
-    this.pool.clear();
+    this.serverPool.empty();
     this.reveals.clear();
     this.binaryProvider.forget();
     // Why: someone who installed Git after seeing the log line expects a restart to look again.
     this.gitLocator.forget();
-    await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
+    await this.serverPool.stop(entries);
     this.statusReporter.update();
     const running = entries.filter((entry) => entry.state.phase !== 'error').length;
     return running === 0
@@ -377,7 +383,7 @@ class Router {
     if (error !== null) {
       lines.push(`PHPantom error: ${error}`);
     }
-    for (const entry of this.pool.values()) {
+    for (const entry of this.serverPool.entries()) {
       const { phase, percent, message } = entry.state;
       const detail = `${phase}${percent === undefined ? '' : ` ${percent}%`}${message === undefined || message === '' ? '' : ` (${message})`}`;
       lines.push(`${entry.root}: ${detail}, ${entry.docs.size} open document(s)`);
@@ -396,11 +402,9 @@ class Router {
     clearInterval(this.sweepTimer);
     this.statusReporter.dispose();
     this.posts.dispose();
-    const entries = [...this.pool.values()];
-    this.pool.clear();
     this.registry.clear();
     this.chunks.clear();
-    await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
+    await this.serverPool.dispose();
   }
 
   private async attach(
@@ -460,7 +464,7 @@ class Router {
     const root = composerRoot(path, workspace.path);
     this.remember(path);
 
-    const started = await this.serverFor(root);
+    const started = await this.serverPool.serverFor(root);
     if ('error' in started) {
       return { message: started.error, state: 'error' };
     }
@@ -482,8 +486,7 @@ class Router {
         workspace,
       })
     );
-    entry.docs.add(input.docId);
-    this.cancelIdle(entry);
+    this.serverPool.hold(entry, input.docId);
     if (file.diagnostics) {
       this.posts.diagnostics({ docId: input.docId, panel }, file.diagnostics);
     }
@@ -574,10 +577,7 @@ class Router {
       entry.files.release(doc.server, file);
     }
     this.registry.forget(doc.docId);
-    entry.docs.delete(doc.docId);
-    if (entry.docs.size === 0 && this.pool.get(entry.root) === entry) {
-      this.scheduleIdle(entry);
-    }
+    this.serverPool.release(entry, doc.docId);
   }
 
   // oxlint-disable-next-line typescript/promise-function-async -- returns the lane promise itself, as LspBridge.inLane does, so lane timing stays as it was
@@ -595,180 +595,6 @@ class Router {
       }
     });
     return run;
-  }
-
-  private async serverFor(
-    root: string
-  ): Promise<{ entry: PoolEntry; server: PhpantomServer } | { error: string }> {
-    let entry = this.pool.get(root);
-    if (entry?.server?.alive === true) {
-      return { entry, server: entry.server };
-    }
-    let starting: Promise<PhpantomServer>;
-    // Why everything up to `starting` is synchronous: two opens of one root must share one child.
-    if (entry !== undefined && entry.starting !== null) {
-      ({ starting } = entry);
-    } else {
-      if (entry?.crashed === true) {
-        const now = Date.now();
-        entry.restarts = entry.restarts.filter((at) => at > now - RESTART_WINDOW_MS);
-        if (entry.restarts.length >= MAX_RESTARTS) {
-          return {
-            error:
-              `PHPantom stopped ${MAX_RESTARTS + 1} times in 5 minutes for ${root}; run "PHPantom: Restart language servers" to try again. ${entry.state.message ?? ''}`.trim(),
-          };
-        }
-        entry.restarts.push(now);
-      }
-      if (!entry) {
-        entry = {
-          crashed: false,
-          docs: new Set(),
-          files: new OpenFiles(),
-          idle: null,
-          restarts: [],
-          root,
-          server: null,
-          starting: null,
-          state: { phase: 'starting' },
-        };
-        this.pool.set(root, entry);
-      }
-      const target = entry;
-      target.crashed = false;
-      starting = this.start(target).finally(() => {
-        target.starting = null;
-      });
-      target.starting = starting;
-    }
-    try {
-      return { entry, server: await starting };
-    } catch (error) {
-      return { error: messageOf(error) };
-    }
-  }
-
-  private async start(entry: PoolEntry): Promise<PhpantomServer> {
-    entry.state = { phase: 'starting' };
-    this.statusReporter.update();
-    const resolution = await this.binaryProvider.get();
-    if (!resolution.ok) {
-      if (this.pool.get(entry.root) === entry) {
-        this.pool.delete(entry.root);
-      }
-      this.statusReporter.update();
-      throw new Error(resolution.message);
-    }
-    if (this.disposed || this.pool.get(entry.root) !== entry) {
-      throw new Error('PHPantom was stopped');
-    }
-    let current: PhpantomServer | null = null;
-    const server = this.createServer(
-      resolution.path,
-      entry.root,
-      this.eventsFor(entry, () => current)
-    );
-    current = server;
-    entry.server = server;
-    entry.files.clear();
-    this.host.log(`Starting PHPantom ${resolution.version} for ${entry.root}`);
-    try {
-      await server.start();
-    } catch (error) {
-      if (entry.server === server) {
-        entry.server = null;
-        entry.crashed = true;
-        entry.state = { message: `PHPantom could not start: ${messageOf(error)}`, phase: 'error' };
-      }
-      this.host.log(`PHPantom could not start for ${entry.root}: ${messageOf(error)}`);
-      this.statusReporter.update();
-      throw error;
-    }
-    if (this.disposed || this.pool.get(entry.root) !== entry || entry.server !== server) {
-      await server.stop().catch(() => {});
-      throw new Error('PHPantom was stopped');
-    }
-    this.host.log(`PHPantom ${resolution.version} started for ${entry.root}`);
-    this.statusReporter.update();
-    return server;
-  }
-
-  private eventsFor(entry: PoolEntry, current: () => PhpantomServer | null): ServerEvents {
-    // Why a guard: these run inside the server's stdout handler, where a throw would end the worker.
-    const guard =
-      <Args extends unknown[]>(name: string, handler: (...args: Args) => void) =>
-      (...args: Args): void => {
-        try {
-          if (name === 'log' || (current() !== null && current() === entry.server)) {
-            handler(...args);
-          }
-        } catch (error) {
-          this.host.log(`PHPantom ${name} handler failed: ${messageOf(error)}`);
-        }
-      };
-    return {
-      diagnostics: guard('diagnostics', (uri: string, diagnostics: unknown[]) => {
-        this.sink.diagnostics(entry, uri, diagnostics);
-      }),
-      exit: guard('exit', (reason: string) => {
-        const message = `PHPantom stopped: ${reason}`;
-        entry.server = null;
-        entry.crashed = true;
-        entry.state = { message, phase: 'error' };
-        this.cancelIdle(entry);
-        this.sink.exited(entry, message);
-        entry.docs.clear();
-        entry.files.clear();
-        this.host.log(`${message} (${entry.root})`);
-        this.statusReporter.update();
-      }),
-      log: guard('log', (message: string) => {
-        this.host.log(`PHPantom (${entry.root}): ${message}`);
-      }),
-      progress: guard('progress', (state: ServerState) => {
-        entry.state = state;
-        this.statusReporter.update();
-      }),
-      refresh: guard('refresh', (kind: RefreshKind) => {
-        this.sink.refresh(entry, kind);
-      }),
-    };
-  }
-
-  private scheduleIdle(entry: PoolEntry): void {
-    if (entry.idle) {
-      return;
-    }
-    entry.idle = setTimeout(() => {
-      entry.idle = null;
-      if (entry.docs.size > 0 || this.pool.get(entry.root) !== entry || entry.starting !== null) {
-        return;
-      }
-      this.pool.delete(entry.root);
-      this.host.log(`Stopping the idle PHPantom for ${entry.root}`);
-      void this.stopEntry(entry).then(() => {
-        this.statusReporter.update();
-      });
-    }, this.idleMs);
-    entry.idle.unref?.();
-  }
-
-  private cancelIdle(entry: PoolEntry): void {
-    if (entry.idle) {
-      clearTimeout(entry.idle);
-      entry.idle = null;
-    }
-  }
-
-  private async stopEntry(entry: PoolEntry): Promise<void> {
-    this.cancelIdle(entry);
-    const { server } = entry;
-    entry.server = null;
-    try {
-      await server?.stop();
-    } catch (error) {
-      this.host.log(`PHPantom did not stop cleanly for ${entry.root}: ${messageOf(error)}`);
-    }
   }
 }
 
