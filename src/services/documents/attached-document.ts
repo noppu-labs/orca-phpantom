@@ -22,7 +22,7 @@ interface AttachedDocumentInit {
   server: PhpantomServer;
   file: SharedFile;
   text: string;
-  lastSeen: number;
+  lastSeen?: number;
 }
 
 class AttachedDocument {
@@ -58,7 +58,7 @@ class AttachedDocument {
     this.mirror = new DocumentMirror(init.text);
     this.needsResync = false;
     this.diagnostics = init.file.diagnostics?.length ?? 0;
-    this.lastSeen = init.lastSeen;
+    this.lastSeen = init.lastSeen ?? 0;
   }
 
   public change(input: ChangeInput): { ok: true } | { resync: true } {

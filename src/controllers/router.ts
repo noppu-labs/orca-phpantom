@@ -1,5 +1,4 @@
 // The worker's switchboard: editors send `phpantom.*` requests, the router finds the file each document is, runs one PHPantom per composer root, forwards LSP traffic, and posts diagnostics and status back to the editors.
-import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,6 +11,7 @@ import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
 import { AttachedDocument } from '../services/documents/attached-document.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
+import { DocumentRegistry } from '../services/documents/registry.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
@@ -48,7 +48,6 @@ interface RouterOptions {
   leaseMs?: number;
   /** How often to look for such documents. */
   sweepMs?: number;
-  sessionId?: string;
   /** The clock for leases and the binary-failure cache; tests drive it. */
   now?: () => number;
 }
@@ -110,7 +109,7 @@ class Router {
   /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
   private readonly remembered = new Set<string>();
   private readonly pool = new Map<string, PoolEntry>();
-  private readonly docs = new Map<string, AttachedDocument>();
+  private readonly registry: DocumentRegistry;
   private readonly chunks = new Map<string, string[]>();
   private readonly lanes = new Map<string, Promise<void>>();
   private readonly binaryProvider: BinaryProvider;
@@ -131,12 +130,13 @@ class Router {
     this.idleMs = options.idleMs ?? IDLE_MS;
     this.leaseMs = options.leaseMs ?? LEASE_MS;
     this.now = options.now ?? Date.now;
-    this.session = options.sessionId ?? randomUUID();
     this.posts = new EditorPosts(
       new Outbox((event, payload, postOptions) => {
         host.post(event, payload, postOptions);
       })
     );
+    this.registry = new DocumentRegistry({ now: () => this.now(), posts: this.posts });
+    this.session = this.registry.session;
     this.statusReporter = new StatusReporter({
       log: (message) => {
         host.log(message);
@@ -192,7 +192,7 @@ class Router {
       };
     }
     parts.push(input.chunk);
-    this.seen(input.docId);
+    this.registry.seen(input.docId);
     if (!input.last) {
       return { state: 'pending' };
     }
@@ -204,7 +204,7 @@ class Router {
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise and a throw from the mirror a rejection, which main.ts and the tests await
   public async change(input: Input<'phpantom.change'>): Promise<Output<'phpantom.change'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) {
       return { detached: true };
     }
@@ -215,7 +215,7 @@ class Router {
     input: Input<'phpantom.request'>,
     signal: AbortSignal
   ): Promise<Output<'phpantom.request'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) {
       return { detached: true };
     }
@@ -243,7 +243,7 @@ class Router {
     this.chunks.delete(input.docId);
     // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
     return this.inLane(input.docId, async () => {
-      const doc = this.docs.get(input.docId);
+      const doc = this.registry.get(input.docId);
       if (doc) {
         this.detach(doc);
       }
@@ -252,7 +252,7 @@ class Router {
   }
 
   public async navigate(input: Input<'phpantom.navigate'>): Promise<Output<'phpantom.navigate'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) {
       return { opened: false, reason: 'failed' };
     }
@@ -283,7 +283,7 @@ class Router {
       return { opened: false, reason: 'failed' };
     }
     this.reveals.add(path, input.range);
-    for (const other of this.docs.values()) {
+    for (const other of this.registry.all()) {
       if (other.docId !== doc.docId && sameUri(other.uri, input.uri)) {
         this.posts.reveal({ docId: other.docId, panel: other.panel }, input.range);
       }
@@ -299,13 +299,13 @@ class Router {
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async ping(input: Input<'phpantom.ping'>): Promise<Output<'phpantom.ping'>> {
-    return this.attached(input.docId, input.session) ? { ok: true } : { detached: true };
+    return this.registry.attached(input.docId, input.session) ? { ok: true } : { detached: true };
   }
 
   public async gitBaseline(
     input: Input<'phpantom.gitBaseline'>
   ): Promise<Output<'phpantom.gitBaseline'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) return { detached: true };
     const git = await this.gitLocator.path();
     return git === null ? null : gitBaseline(git, doc.path, input.previous);
@@ -314,7 +314,7 @@ class Router {
   public async gitBlame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
     // A copy that failed its length check is not the editor's text: detached keeps the rows and asks in full next time.
     const current = (): AttachedDocument | null => {
-      const doc = this.attached(input.docId, input.session);
+      const doc = this.registry.attached(input.docId, input.session);
       return doc && !doc.needsResync ? doc : null;
     };
     if (!current()) return { detached: true };
@@ -330,7 +330,7 @@ class Router {
   }
 
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {
-    if (!this.attached(input.docId, input.session)) {
+    if (!this.registry.attached(input.docId, input.session)) {
       return { files: [], omitted: input.uris.length };
     }
     return readPeekFiles(input.uris);
@@ -340,11 +340,11 @@ class Router {
   public async restartAll(): Promise<string> {
     const entries = [...this.pool.values()];
     // oxlint-disable-next-line unicorn/no-useless-spread -- iterates a copy, as before, so the loop never depends on how a Map iterator behaves while forget() deletes from it
-    for (const doc of [...this.docs.values()]) {
-      this.forget(doc.docId);
+    for (const doc of this.registry.all()) {
+      this.registry.forget(doc.docId);
       this.posts.status({ docId: doc.docId, panel: doc.panel }, { state: 'restarting' });
     }
-    this.docs.clear();
+    this.registry.clear();
     this.pool.clear();
     this.reveals.clear();
     this.binaryProvider.forget();
@@ -379,7 +379,7 @@ class Router {
       const detail = `${phase}${percent === undefined ? '' : ` ${percent}%`}${message === undefined || message === '' ? '' : ` (${message})`}`;
       lines.push(`${entry.root}: ${detail}, ${entry.docs.size} open document(s)`);
       for (const docId of entry.docs) {
-        const doc = this.docs.get(docId);
+        const doc = this.registry.get(docId);
         if (doc) {
           lines.push(`  ${doc.path}: ${doc.diagnostics} diagnostic(s)`);
         }
@@ -395,7 +395,7 @@ class Router {
     this.posts.dispose();
     const entries = [...this.pool.values()];
     this.pool.clear();
-    this.docs.clear();
+    this.registry.clear();
     this.chunks.clear();
     await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
   }
@@ -405,7 +405,7 @@ class Router {
     text: string,
     panel: string
   ): Promise<AttachStatus> {
-    const known = this.docs.get(input.docId);
+    const known = this.registry.get(input.docId);
     if (input.resync === true && known?.server.alive === true) {
       known.resync(text, panel);
       known.lastSeen = this.now();
@@ -433,10 +433,7 @@ class Router {
       return { host: focused.hostId ?? 'unknown', state: 'remote' };
     }
     const tiers = searchTiers(rows, focused);
-    const remembered = new Set([
-      ...this.remembered,
-      ...[...this.docs.values()].map((doc) => doc.path),
-    ]);
+    const remembered = new Set([...this.remembered, ...this.registry.all().map((doc) => doc.path)]);
     const located = await locateFile({
       candidates: this.reveals.paths(),
       content: text,
@@ -468,13 +465,11 @@ class Router {
     const uri = pathToFileURL(path).href;
     const file = entry.files.hold(server, uri, text, input.language);
     file.holders.add(input.docId);
-    this.docs.set(
-      input.docId,
+    this.registry.add(
       new AttachedDocument({
         docId: input.docId,
         entry,
         file,
-        lastSeen: this.now(),
         panel,
         path,
         root,
@@ -511,23 +506,6 @@ class Router {
     }
   }
 
-  /** The document when `session` is current and its server alive; finding it renews its lease. */
-  private attached(docId: string, session: string): AttachedDocument | null {
-    const doc = this.docs.get(docId);
-    if (session !== this.session || !doc || !doc.server.alive) {
-      return null;
-    }
-    doc.lastSeen = this.now();
-    return doc;
-  }
-
-  private seen(docId: string): void {
-    const doc = this.docs.get(docId);
-    if (doc) {
-      doc.lastSeen = this.now();
-    }
-  }
-
   /** Releases documents whose editor went quiet, as `close` would. The timer calls it; resolves once they are released. */
   public async sweep(): Promise<void> {
     if (this.disposed) {
@@ -547,7 +525,7 @@ class Router {
     const expired = (doc: AttachedDocument | undefined): doc is AttachedDocument =>
       doc !== undefined && this.now() - doc.lastSeen > this.leaseMs;
     const releases: Promise<void>[] = [];
-    for (const doc of this.docs.values()) {
+    for (const doc of this.registry.all()) {
       if (!expired(doc)) {
         continue;
       }
@@ -556,12 +534,12 @@ class Router {
       releases.push(
         // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
         this.inLane(docId, async () => {
-          const current = this.docs.get(docId);
+          const current = this.registry.get(docId);
           if (this.disposed || current !== doc || !expired(current)) {
             return;
           }
           this.host.log(
-            `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.docs.size - 1} document(s) still open)`
+            `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.registry.all().length - 1} document(s) still open)`
           );
           this.chunks.delete(docId);
           this.detach(current);
@@ -577,7 +555,7 @@ class Router {
     const { entry, file } = doc;
     file.holders.delete(doc.docId);
     const remaining = [...file.holders]
-      .map((docId) => this.docs.get(docId))
+      .map((docId) => this.registry.get(docId))
       .filter((other) => other !== undefined);
     if (remaining.length > 0) {
       // Why resend: PHPantom holds whatever the leaving document sent last.
@@ -592,17 +570,11 @@ class Router {
     } else {
       entry.files.release(doc.server, file);
     }
-    this.forget(doc.docId);
+    this.registry.forget(doc.docId);
     entry.docs.delete(doc.docId);
     if (entry.docs.size === 0 && this.pool.get(entry.root) === entry) {
       this.scheduleIdle(entry);
     }
-  }
-
-  /** Drops a document and anything still queued for it, so an old attachment never posts to it. */
-  private forget(docId: string): void {
-    this.docs.delete(docId);
-    this.posts.dropDiagnostics(docId);
   }
 
   // oxlint-disable-next-line typescript/promise-function-async -- returns the lane promise itself, as LspBridge.inLane does, so lane timing stays as it was
@@ -738,7 +710,7 @@ class Router {
           file.diagnostics = diagnostics;
         }
         for (const docId of entry.docs) {
-          const doc = this.docs.get(docId);
+          const doc = this.registry.get(docId);
           if (doc && doc.server === entry.server && sameUri(doc.uri, uri)) {
             doc.diagnostics = diagnostics.length;
             this.posts.diagnostics({ docId, panel: doc.panel }, diagnostics);
@@ -752,9 +724,9 @@ class Router {
         entry.state = { message, phase: 'error' };
         this.cancelIdle(entry);
         for (const docId of entry.docs) {
-          const doc = this.docs.get(docId);
+          const doc = this.registry.get(docId);
           if (doc) {
-            this.forget(docId);
+            this.registry.forget(docId);
             this.posts.status({ docId, panel: doc.panel }, { message, state: 'error' });
           }
         }
@@ -773,7 +745,7 @@ class Router {
       refresh: guard('refresh', (kind: RefreshKind) => {
         const panels = new Set<string>();
         for (const docId of entry.docs) {
-          const doc = this.docs.get(docId);
+          const doc = this.registry.get(docId);
           if (doc) {
             panels.add(doc.panel);
           }
