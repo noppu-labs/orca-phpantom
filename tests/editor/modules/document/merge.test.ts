@@ -30,6 +30,25 @@ test('keeps the length when each side replaces a different one of several equal 
     conflicts: 0,
   });
 });
+test('keeps an added line in its method when the file gains a method that ends the same way', () => {
+  const [head, end] = ['class A\n{\n    function a()\n    {\n        return;\n', '    }\n'];
+  const added = '\n    function b()\n    {\n        return;\n    }\n';
+  assert.deepEqual(
+    mergeText(`${head}${end}}\n`, `${head}${end}${added}}\n`, `${head}        log();\n${end}}\n`),
+    { text: `${head}        log();\n${end}${added}}\n`, conflicts: 0 }
+  );
+});
+test('merges an edited last line with a function added below it', () => {
+  const added = '\nfunction b() {\n    y();\n}\n';
+  assert.deepEqual(
+    mergeText(
+      'function a() {\n    x();\n}\n',
+      `function a() {\n    x();\n}\n${added}`,
+      'function a() {\n    w();\n}\n'
+    ),
+    { text: `function a() {\n    w();\n}\n${added}`, conflicts: 0 }
+  );
+});
 test('treats the same change on both sides as no conflict', () => {
   assert.deepEqual(mergeText('a\n', 'b\n', 'b\n'), { text: 'b\n', conflicts: 0 });
 });

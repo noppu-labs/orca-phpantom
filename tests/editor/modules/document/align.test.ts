@@ -17,6 +17,10 @@ test('sees a replaced line among equal lines where it is', () => {
 test('keeps the most lines when two readings take as many edits', () => {
   assert.deepEqual(align('ab', 'bX'), [1, NEW_LINE]);
 });
+test('puts added lines after the equal lines they repeat', () => {
+  assert.deepEqual(align('r}', 'r}fr}'), [0, 1, NEW_LINE, NEW_LINE, NEW_LINE]);
+  assert.deepEqual(align('r}fr}', 'r}'), [0, 1]);
+});
 test('takes an empty text on either side', () => {
   assert.deepEqual(align('', 'ab'), [NEW_LINE, NEW_LINE]);
   assert.deepEqual(align('ab', ''), []);

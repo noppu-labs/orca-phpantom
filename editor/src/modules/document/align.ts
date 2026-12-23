@@ -1,13 +1,15 @@
 // Which line of a base text each line of an edited copy comes from.
 
-/** The place in the copy of a line the base does not have. */
+/** Given instead of a base index to a line of the copy that the base does not have. */
 const NEW_LINE = -1;
 
 /**
  * For each line of `side`, the index of the line of `base` it is, or `NEW_LINE`. It takes the fewest
  * added, removed and replaced lines, and among those keeps the most lines. A replaced line counts
  * once. A longest common subsequence sees an addition and a removal instead, and among equal lines
- * it can put the two far apart. Time and memory grow with the product of the two lengths.
+ * it can put the two far apart. Among readings that are still equal it puts added and removed lines
+ * last, so a method added below one that ends the same way is new from its first line to its end.
+ * Time and memory grow with the product of the two lengths.
  */
 function alignToBase(base: readonly string[], side: readonly string[]): number[] {
   // An edit outweighs every line that could be kept, so kept lines only settle ties.
@@ -36,14 +38,15 @@ function alignToBase(base: readonly string[], side: readonly string[]): number[]
   let [fromBase, fromSide] = [base.length, side.length];
   while (fromBase > 0 && fromSide > 0) {
     const at = fromBase * width + fromSide;
-    if (costs[at] === step(fromBase, fromSide)) {
-      fromBase -= 1;
+    // Added and removed lines are tried before a match: this walks from the end, so they land last.
+    if (costs[at] === costs[at - 1] + edit) {
       fromSide -= 1;
-      if (base[fromBase] === side[fromSide]) origins[fromSide] = fromBase;
     } else if (costs[at] === costs[at - width] + edit) {
       fromBase -= 1;
     } else {
+      fromBase -= 1;
       fromSide -= 1;
+      if (base[fromBase] === side[fromSide]) origins[fromSide] = fromBase;
     }
   }
   return origins;

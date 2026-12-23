@@ -20,7 +20,7 @@ const apply = (base: string[], edits: Map<number, string>, kind: Kind): string =
 // Few distinct lines, as braces and blank lines are in code, so most of them repeat.
 const repeated = fc.array(fc.constantFrom('}\n', '\n', 'a\n'), { maxLength: 24, minLength: 4 });
 
-// Which side edits each second line, if either: edits on neighbouring lines are a conflict, not a merge.
+// Which side edits each second line, if either: edits on neighbouring lines can be a conflict, so none are made.
 const sides = fc.array(fc.constantFrom('mine', 'outside', 'neither'), {
   maxLength: 12,
   minLength: 12,
@@ -52,7 +52,57 @@ test('mergeText keeps each edit once, and nothing else, among repeated lines', (
   );
 });
 
-test('mergeText does not depend on which side is which, conflicts aside', () => {
+// Methods that hold and end with the same few lines, as they do in code; only their names differ.
+const body = fc.array(fc.constantFrom('  return;\n', '  }\n', '  save();\n'), {
+  maxLength: 5,
+  minLength: 1,
+});
+const method = (name: string, lines: string[]): string[] => [`f ${name}\n`, '{\n', ...lines, '}\n'];
+const change = fc.constantFrom('add above', 'add below', 'delete', 'edit', 'insert', 'remove');
+
+test('mergeText never moves a change into another method', () => {
+  fc.assert(
+    fc.property(
+      fc.array(body, { maxLength: 5, minLength: 2 }),
+      fc.nat(),
+      fc.nat(),
+      change,
+      change,
+      body,
+      fc.nat(),
+      (bodies, one, other, mineChange, outsideChange, added, place) => {
+        const mineAt = one % bodies.length;
+        const outsideAt = (mineAt + 1 + (other % (bodies.length - 1))) % bodies.length;
+        const changed = (lines: string[], owner: string, what: string): string[] => {
+          const at = 2 + (place % (lines.length - 3));
+          if (what === 'add above') return [...method(owner, added), '\n', ...lines];
+          if (what === 'add below') return [...lines, '\n', ...method(owner, added)];
+          if (what === 'delete') return [];
+          if (what === 'remove') return lines.filter((_, index) => index !== at);
+          return lines.flatMap((line, index) =>
+            index === at
+              ? edited(line, `  ${owner}\n`, what === 'edit' ? 'replace' : 'insert')
+              : [line]
+          );
+        };
+        const build = (mine: boolean, outside: boolean): string =>
+          bodies
+            .map((lines, at) => {
+              const whole = method(`${at}`, lines);
+              const byMine = mine && at === mineAt;
+              const byOutside = outside && at === outsideAt;
+              if (byMine) return changed(whole, 'mine', mineChange).join('');
+              return (byOutside ? changed(whole, 'outside', outsideChange) : whole).join('');
+            })
+            .join('\n');
+        const merged = mergeText(build(false, false), build(false, true), build(true, false));
+        if (merged.conflicts === 0) assert.equal(merged.text, build(true, true));
+      }
+    )
+  );
+});
+
+test('mergeText gives both sides the same say among repeated lines', () => {
   const text = repeated.map((lines) => lines.join(''));
   fc.assert(
     fc.property(text, text, text, (base, one, other) => {
