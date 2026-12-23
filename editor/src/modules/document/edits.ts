@@ -1,7 +1,7 @@
 // Adapted from actus7/orca-autocomplete editor/src/edits.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Pure text helpers for the editor; no Monaco here so Node can test them.
 
-import { HIGH_SURROGATE_MAX, HIGH_SURROGATE_MIN } from '../../src/constants/characters.ts';
+import { HIGH_SURROGATE_MAX, HIGH_SURROGATE_MIN } from '../../../../src/constants/characters.ts';
 
 interface Splice {
   start: number;

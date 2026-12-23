@@ -164,7 +164,7 @@
   ],
   "ignorePatterns": [
     "editor/dist/**",
-    "editor/src/vendor/**",
+    "editor/src/modules/document/vendor/**",
     ".orca/**",
     "docs/superpowers/**",
     ".superpowers/**"

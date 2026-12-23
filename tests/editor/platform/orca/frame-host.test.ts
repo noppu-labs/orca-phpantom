@@ -1,11 +1,11 @@
 import { assert, mockEditorHost, test } from 'orca/testing';
 
+import { bindDocument, type TextView } from '../../../../editor/src/modules/document/sync.ts';
 import {
   frameHost,
   watchAuthorLens,
   watchCodeLenses,
 } from '../../../../editor/src/platform/orca/frame-host.ts';
-import { bindDocument, type TextView } from '../../../../editor/src/sync.ts';
 
 function view(): TextView & { type: (text: string) => void } {
   let value = '';

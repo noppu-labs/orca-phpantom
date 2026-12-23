@@ -3,7 +3,8 @@
 
 import type { Language } from '../../src/protocol.ts';
 import { pageLanguage } from '../../src/utils/language.ts';
-import { modelView } from './model-view.ts';
+import { modelView } from './modules/document/model-view.ts';
+import { bindDocument, flushWhenHidden } from './modules/document/sync.ts';
 import { commandRunner, monaco, nameModel, type CommandRunner } from './platform/monaco/monaco.ts';
 import { showNote } from './platform/monaco/notes.ts';
 import {
@@ -12,7 +13,6 @@ import {
   THEME_NAME,
   typographyOptions,
 } from './platform/monaco/theme.ts';
-import { bindDocument, flushWhenHidden } from './sync.ts';
 
 interface EditorContext {
   monaco: typeof monaco;

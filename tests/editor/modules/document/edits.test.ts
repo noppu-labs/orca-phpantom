@@ -2,7 +2,7 @@
 
 import { assert, test } from 'orca/testing';
 
-import { smallestEdit } from '../../editor/src/edits.ts';
+import { smallestEdit } from '../../../../editor/src/modules/document/edits.ts';
 
 const apply = (before: string, edit: { start: number; end: number; text: string }): string =>
   before.slice(0, edit.start) + edit.text + before.slice(edit.end);

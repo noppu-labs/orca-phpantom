@@ -1,8 +1,12 @@
 import { assert, mockEditorHost, test } from 'orca/testing';
 
-import { smallestEdit } from '../../editor/src/edits.ts';
-import { modelView, type Eol, type ModelPort } from '../../editor/src/model-view.ts';
-import { bindDocument } from '../../editor/src/sync.ts';
+import { smallestEdit } from '../../../../editor/src/modules/document/edits.ts';
+import {
+  modelView,
+  type Eol,
+  type ModelPort,
+} from '../../../../editor/src/modules/document/model-view.ts';
+import { bindDocument } from '../../../../editor/src/modules/document/sync.ts';
 
 // A stand-in for Monaco's text model with the rules that matter here, copied from monaco-editor 0.57.0:
 // - setValue strips a UTF-8 BOM and picks the EOL most lines use, then rewrites every line ending to it
