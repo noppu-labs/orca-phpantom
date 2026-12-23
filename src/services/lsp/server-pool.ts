@@ -1,6 +1,6 @@
 import type { ServerState } from '../status.ts';
 import type { OpenFiles } from './open-files.ts';
-import type { PhpantomServer } from './server.ts';
+import type { PhpantomServer, RefreshKind } from './server.ts';
 
 interface PoolEntry {
   root: string;
@@ -15,4 +15,10 @@ interface PoolEntry {
   idle: ReturnType<typeof setTimeout> | null;
 }
 
-export type { PoolEntry };
+interface ServerEventSink {
+  diagnostics: (entry: PoolEntry, uri: string, list: unknown[]) => void;
+  exited: (entry: PoolEntry, message: string) => void;
+  refresh: (entry: PoolEntry, kind: RefreshKind) => void;
+}
+
+export type { PoolEntry, ServerEventSink };

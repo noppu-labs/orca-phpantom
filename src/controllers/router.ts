@@ -12,6 +12,7 @@ import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
 import { AttachedDocument } from '../services/documents/attached-document.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
 import { DocumentRegistry } from '../services/documents/registry.ts';
+import { serverEvents } from '../services/documents/server-events.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
@@ -26,7 +27,7 @@ import {
   type WorkspaceRow,
 } from '../services/locate/workspaces.ts';
 import { OpenFiles, sendFull } from '../services/lsp/open-files.ts';
-import type { PoolEntry } from '../services/lsp/server-pool.ts';
+import type { PoolEntry, ServerEventSink } from '../services/lsp/server-pool.ts';
 import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
 import { readPeekFiles } from '../services/peek-files.ts';
@@ -110,6 +111,7 @@ class Router {
   private readonly remembered = new Set<string>();
   private readonly pool = new Map<string, PoolEntry>();
   private readonly registry: DocumentRegistry;
+  private readonly sink: ServerEventSink;
   private readonly chunks = new Map<string, string[]>();
   private readonly lanes = new Map<string, Promise<void>>();
   private readonly binaryProvider: BinaryProvider;
@@ -136,6 +138,7 @@ class Router {
       })
     );
     this.registry = new DocumentRegistry({ now: () => this.now(), posts: this.posts });
+    this.sink = serverEvents(this.registry, this.posts);
     this.session = this.registry.session;
     this.statusReporter = new StatusReporter({
       log: (message) => {
@@ -705,17 +708,7 @@ class Router {
       };
     return {
       diagnostics: guard('diagnostics', (uri: string, diagnostics: unknown[]) => {
-        const file = entry.files.find(uri);
-        if (file) {
-          file.diagnostics = diagnostics;
-        }
-        for (const docId of entry.docs) {
-          const doc = this.registry.get(docId);
-          if (doc && doc.server === entry.server && sameUri(doc.uri, uri)) {
-            doc.diagnostics = diagnostics.length;
-            this.posts.diagnostics({ docId, panel: doc.panel }, diagnostics);
-          }
-        }
+        this.sink.diagnostics(entry, uri, diagnostics);
       }),
       exit: guard('exit', (reason: string) => {
         const message = `PHPantom stopped: ${reason}`;
@@ -723,13 +716,7 @@ class Router {
         entry.crashed = true;
         entry.state = { message, phase: 'error' };
         this.cancelIdle(entry);
-        for (const docId of entry.docs) {
-          const doc = this.registry.get(docId);
-          if (doc) {
-            this.registry.forget(docId);
-            this.posts.status({ docId, panel: doc.panel }, { message, state: 'error' });
-          }
-        }
+        this.sink.exited(entry, message);
         entry.docs.clear();
         entry.files.clear();
         this.host.log(`${message} (${entry.root})`);
@@ -743,16 +730,7 @@ class Router {
         this.statusReporter.update();
       }),
       refresh: guard('refresh', (kind: RefreshKind) => {
-        const panels = new Set<string>();
-        for (const docId of entry.docs) {
-          const doc = this.registry.get(docId);
-          if (doc) {
-            panels.add(doc.panel);
-          }
-        }
-        for (const panel of panels) {
-          this.posts.refresh(panel, kind);
-        }
+        this.sink.refresh(entry, kind);
       }),
     };
   }
