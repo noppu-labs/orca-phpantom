@@ -68,7 +68,7 @@ test('a file read again shows its new text in the model it has', () => {
 });
 
 test('two URIs with one key share a peek model', () => {
-  const { made, peek } = recorder(undefined, (uri) => uri.replace('%3A', ':'));
+  const { made, peek } = recorder(undefined, (uri) => uri.replaceAll('%3A', ':'));
   peek.ensure([{ text: '', uri: 'file:///c:/w/B.php' }]);
   assert.equal(peek.has('file:///c%3A/w/B.php'), true);
   peek.ensure([{ text: '', uri: 'file:///c%3A/w/B.php' }]);
