@@ -7,31 +7,18 @@ import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import type { LspBridge, RequestKind } from '../bridge/bridge.ts';
 import {
-  asksFor,
   completionDetails,
   completionItems,
   completionKindName,
   completionTriggers,
-  fromLspRange,
-  inlayHintsWanted,
-  isHover,
-  isInlayHintList,
-  isSemanticTokensLegend,
-  isSignatureHelp,
-  markdownValue,
-  outlineSymbols,
   toCompletionLabel,
-  toDocumentSymbols,
-  toInlayHint,
-  toLspPosition,
-  toLspRange,
-  toMarkdown,
-  toMonacoEdit,
-  toSemanticTokens,
   type LspCompletionItem,
-  type LspPosition,
-  type LspTextEdit,
-} from './lsp/lsp-convert.ts';
+} from './completion/convert.ts';
+import { isHover } from './hover/convert.ts';
+import { inlayHintsWanted, isInlayHintList, toInlayHint } from './inlay-hints/convert.ts';
+import { markdownValue, toMarkdown } from './lsp/markdown.ts';
+import { asksFor } from './lsp/not-asked.ts';
+import { fromLspRange, toLspPosition, toLspRange, type LspPosition } from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -43,6 +30,11 @@ import {
   type Disposable,
   type Model,
 } from './lsp/shared.ts';
+import { outlineSymbols } from './lsp/symbols.ts';
+import { toMonacoEdit, type LspTextEdit } from './lsp/text-edits.ts';
+import { toDocumentSymbols } from './outline/convert.ts';
+import { isSemanticTokensLegend, toSemanticTokens } from './semantic-tokens/convert.ts';
+import { isSignatureHelp } from './signature-help/convert.ts';
 
 const atCursor = (position: monaco.Position): { position: LspPosition } => ({
   position: toLspPosition(position),

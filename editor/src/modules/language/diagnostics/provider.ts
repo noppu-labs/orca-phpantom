@@ -3,8 +3,8 @@
 
 import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
-import { isDiagnosticList, toMarker, type LspDiagnostic } from '../lsp/lsp-convert.ts';
 import { disposeAll, type Disposable, type Model } from '../lsp/shared.ts';
+import { isDiagnosticList, toMarker, type LspDiagnostic } from './convert.ts';
 
 const MARKER_OWNER = 'phpantom';
 

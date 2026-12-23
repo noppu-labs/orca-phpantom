@@ -9,28 +9,25 @@ import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../platform/page/notes.ts';
 import type { AskOptions, LspBridge } from '../bridge/bridge.ts';
-import { registerCodeLenses } from './code-lenses/provider.ts';
-import { diagnosticsOf } from './diagnostics/provider.ts';
 import {
-  asksFor,
   diagnosticsTouching,
-  fromLspRange,
   isCodeAction,
   isCodeActionList,
-  isTextEditList,
-  isWorkspaceEdit,
-  normalizeLocations,
-  renameRange,
-  splitWorkspaceEdit,
   toCodeAction,
+  type LspCodeAction,
+  type MonacoWorkspaceEdit,
+} from './code-actions/convert.ts';
+import { registerCodeLenses } from './code-lenses/provider.ts';
+import { diagnosticsOf } from './diagnostics/provider.ts';
+import { asksFor } from './lsp/not-asked.ts';
+import { cutNoteFor, mapLocations, NAVIGATION_NOTE, normalizeLocations } from './lsp/places.ts';
+import {
+  fromLspRange,
   toLspPosition,
   toLspRange,
-  toMonacoEdit,
-  type LspCodeAction,
   type LspPosition,
   type MonacoRange,
-  type MonacoWorkspaceEdit,
-} from './lsp/lsp-convert.ts';
+} from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -42,15 +39,10 @@ import {
   type Disposable,
   type Model,
 } from './lsp/shared.ts';
-import {
-  afterPeek,
-  cutNoteFor,
-  mapLocations,
-  moreResultsNote,
-  NAVIGATION_NOTE,
-  PeekModels,
-  peekBatch,
-} from './navigation/navigation.ts';
+import { isTextEditList, toMonacoEdit } from './lsp/text-edits.ts';
+import { isWorkspaceEdit, splitWorkspaceEdit } from './lsp/workspace-edit.ts';
+import { afterPeek, moreResultsNote, peekBatch, PeekModels } from './navigation/peek.ts';
+import { renameRange } from './rename/convert.ts';
 
 // Why 60 s, twice Orca's default: PHPantom may run Pint to format, which can be slow on a cold start.
 const FORMAT_TIMEOUT_MS = 60_000;

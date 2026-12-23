@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { authorRows } from '../../editor/src/modules/git/author-rows.ts';
-import type { LspSymbol } from '../../editor/src/modules/language/lsp/lsp-convert.ts';
+import type { LspSymbol } from '../../editor/src/modules/language/lsp/symbols.ts';
 import { fc } from './setup.ts';
 
 const AUTHORS = ['Ada', 'Grace', 'Linus', 'Zed'];

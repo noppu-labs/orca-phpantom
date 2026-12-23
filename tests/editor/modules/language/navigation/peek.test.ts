@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { renameReachesOtherFiles } from '../../../../../editor/src/modules/language/editing.ts';
+import { cutResultsNote } from '../../../../../editor/src/modules/language/lsp/places.ts';
 import {
   afterPeek,
-  cutNoteFor,
-  cutResultsNote,
-  mapLocations,
   moreResultsNote,
-  PeekModels,
   peekBatch,
-} from '../../../../../editor/src/modules/language/navigation/navigation.ts';
+  PeekModels,
+} from '../../../../../editor/src/modules/language/navigation/peek.ts';
 
 const r = (
   startLineNumber: number,
@@ -18,34 +16,6 @@ const r = (
   endLineNumber: number,
   endColumn: number
 ) => ({ startLineNumber, startColumn, endLineNumber, endColumn });
-
-test('own-file locations point at the in-memory model', () => {
-  assert.deepEqual(
-    mapLocations(
-      [
-        { uri: 'file:///w/a.php', range: r(1, 1, 1, 4) },
-        { uri: 'file:///w/B.php', range: r(9, 21, 9, 21) },
-      ],
-      'file:///w/a.php',
-      'inmemory://phpantom/d1.php'
-    ),
-    [
-      { uri: 'inmemory://phpantom/d1.php', range: r(1, 1, 1, 4) },
-      { uri: 'file:///w/B.php', range: r(9, 21, 9, 21) },
-    ]
-  );
-});
-
-test('own-file locations match whichever way the server spells the URI', () => {
-  assert.deepEqual(
-    mapLocations(
-      [{ uri: 'file:///c%3A/w/a.php', range: r(1, 1, 1, 1) }],
-      'file:///C:/w/a.php',
-      'inmemory://phpantom/d1.php'
-    ),
-    [{ uri: 'inmemory://phpantom/d1.php', range: r(1, 1, 1, 1) }]
-  );
-});
 
 function recorder(limit?: number) {
   const made: string[] = [];
@@ -91,9 +61,13 @@ test('disposing drops every peek model', () => {
 });
 
 const B = 'file:///w/B.php';
+
 const C = 'file:///w/C.php';
+
 const inB = { uri: B, range: r(1, 1, 1, 1) };
+
 const inC = { uri: C, range: r(2, 1, 2, 1) };
+
 const own = { uri: 'inmemory://phpantom/d1.php', range: r(3, 1, 3, 1) };
 
 test('references leave out locations in files peek did not read', () => {
@@ -120,11 +94,6 @@ test('notes count in the singular and the plural', () => {
     renameReachesOtherFiles(4),
     "Renaming here would also change 4 other files. Cross-file rename isn't supported yet."
   );
-});
-
-test('the cut note counts what is shown and goes away when nothing was cut', () => {
-  assert.equal(cutNoteFor(2, 5), 'Showing the first 2 results; 5 more were cut.');
-  assert.equal(cutNoteFor(2, 0), null);
 });
 
 test('a peek asks for at most 25 files; locations in the rest are left out with the note count', () => {

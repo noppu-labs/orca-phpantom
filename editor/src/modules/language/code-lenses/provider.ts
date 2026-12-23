@@ -6,19 +6,17 @@ import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { CommandRunner, monaco } from '../../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../../platform/page/notes.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
+import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../lsp/places.ts';
+import { fromLspRange, type LspPosition, type MonacoRange } from '../lsp/positions.ts';
+import { capability, disposeAll, noop, withSignal, type Disposable } from '../lsp/shared.ts';
 import {
   codeLensList,
   codeLensWanted,
-  fromLspRange,
   isCodeLens,
   lensTargets,
   type LspCodeLens,
   type LspCommand,
-  type LspPosition,
-  type MonacoRange,
-} from '../lsp/lsp-convert.ts';
-import { capability, disposeAll, noop, withSignal, type Disposable } from '../lsp/shared.ts';
-import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../navigation/navigation.ts';
+} from './convert.ts';
 
 /** The command a lens link runs here, with where the list opens from, the places, and how many places the worker cut. */
 const OPEN_LENS = 'phpantom.openLens';
