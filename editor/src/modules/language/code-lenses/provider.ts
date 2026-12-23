@@ -4,7 +4,7 @@
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
 import type { EditorContext } from '../../../editor.ts';
 import type { CommandRunner, monaco } from '../../../platform/monaco/monaco.ts';
-import { clearNote, showNote } from '../../../platform/monaco/notes.ts';
+import { clearNote, showNote } from '../../../platform/page/notes.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
 import {
   codeLensList,

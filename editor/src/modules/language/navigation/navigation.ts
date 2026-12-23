@@ -4,7 +4,7 @@
 
 import { sameUri } from '../../../../../src/utils/uri.ts';
 import type { EditorContext } from '../../../editor.ts';
-import { showNote } from '../../../platform/monaco/notes.ts';
+import { showNote } from '../../../platform/page/notes.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
 import { toLspRange, type MonacoRange } from '../lsp/lsp-convert.ts';
 

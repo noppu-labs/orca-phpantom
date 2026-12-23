@@ -12,8 +12,8 @@ import { fromLspRange, toLspContentChange } from './modules/language/lsp/lsp-con
 import { installOpener } from './modules/language/navigation/navigation.ts';
 import { registerReadingProviders } from './modules/language/reading.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
-import { clearNote, showNote } from './platform/monaco/notes.ts';
 import { frameHost, watchAuthorLens, watchCodeLenses } from './platform/orca/frame-host.ts';
+import { clearNote, showNote } from './platform/page/notes.ts';
 
 // oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the author rows' styles with the editor.
 import './modules/git/author-lens.css';

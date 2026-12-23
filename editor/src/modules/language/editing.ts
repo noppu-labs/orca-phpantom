@@ -7,7 +7,7 @@ import { languageOfName } from '../../../../src/utils/language.ts';
 import { isFileUri } from '../../../../src/utils/uri.ts';
 import type { EditorContext } from '../../editor.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
-import { clearNote, showNote } from '../../platform/monaco/notes.ts';
+import { clearNote, showNote } from '../../platform/page/notes.ts';
 import type { AskOptions, LspBridge } from '../bridge/bridge.ts';
 import { registerCodeLenses } from './code-lenses/provider.ts';
 import { diagnosticsOf } from './diagnostics/provider.ts';
