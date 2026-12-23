@@ -57,7 +57,7 @@ test('lint refuses an import against the layers, in each of them', () => {
   const bad = {
     'attach.ts': ['monaco-editor/editor'],
     'modules/bridge/bridge.ts': ['monaco-editor', '../../editor.ts'],
-    'modules/document/sync.ts': ['../../main.ts', '../language/reading.ts'],
+    'modules/document/sync.ts': ['../../main.ts', '../language/register.ts'],
     'modules/git/author-lens.ts': ['../../attach.js', '../language/outline/outline-note.ts'],
     'modules/language/lsp/shared.ts': ['monaco-editor/editor', '../../../attach.ts'],
     'modules/language/outline/provider.ts': ['monaco-editor/editor', '../../../editor.ts'],
@@ -76,7 +76,7 @@ test('lint allows the imports the layers are built from', () => {
     'main.ts': ['./attach.ts', './editor.ts'],
     'modules/git/author-lens.ts': ['../bridge/bridge.ts', '../language/lsp/symbols.ts'],
     'modules/language/outline/provider.ts': ['../lsp/shared.ts', '../../bridge/bridge.ts'],
-    'modules/language/reading.ts': ['./lsp/shared.ts', '../../platform/monaco/monaco.ts'],
+    'modules/language/register.ts': ['./lsp/shared.ts', '../../platform/monaco/monaco.ts'],
     'platform/monaco/editor.worker.ts': ['monaco-editor/editor/editor.worker'],
     'platform/monaco/monaco.ts': ['monaco-editor/editor', './labels.ts'],
   };

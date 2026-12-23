@@ -1,113 +1,12 @@
-// oxlint-disable-next-line eslint/max-classes-per-file -- the fake Monaco needs its own Range and Emitter classes, which the providers construct with new
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { LspBridge } from '../../../../editor/src/modules/bridge/bridge.ts';
-import { registerEditingProviders } from '../../../../editor/src/modules/language/editing.ts';
 import { outlineCutNote } from '../../../../editor/src/modules/language/outline/outline-note.ts';
-import { registerReadingProviders } from '../../../../editor/src/modules/language/reading.ts';
-import type { EditorContext } from '../../../../editor/src/platform/monaco/editor-context.ts';
+import { registerLanguageFeatures } from '../../../../editor/src/modules/language/register.ts';
+import { FALSY, fakeBridge, fakeContext, position, token } from '../../../helpers/fake-monaco.ts';
 import { withNotes } from '../../../helpers/notes.ts';
 
-// A Monaco that records each provider registered, and a bridge that answers each method from a table.
 // Pins which values of a capability or an answer each provider takes as "there", so the condition rewrite keeps it.
-
-const disposable = { dispose: () => {} };
-
-function fakeContext(language = 'php') {
-  const registrations: { name: string; provider: any }[] = [];
-  const languages = new Proxy(
-    {
-      CompletionItemKind: new Proxy({}, { get: (_target, key) => String(key) }),
-      CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
-      CompletionItemTag: { Deprecated: 1 },
-      CodeActionTriggerType: { Invoke: 1, Auto: 2 },
-    },
-    {
-      get(target, key) {
-        if (typeof key === 'string' && key.startsWith('register')) {
-          return (_language: string, provider: unknown) => {
-            registrations.push({ name: key, provider });
-            return disposable;
-          };
-        }
-        return Reflect.get(target, key);
-      },
-    }
-  );
-  class Range {
-    public constructor(
-      public startLineNumber: number,
-      public startColumn: number,
-      public endLineNumber: number,
-      public endColumn: number
-    ) {}
-  }
-  class Emitter {
-    public event = () => disposable;
-    public fire() {
-      // The providers under test never listen to their own events.
-    }
-    public dispose() {
-      // Nothing to release.
-    }
-  }
-  const monaco = {
-    languages,
-    Range,
-    Emitter,
-    Uri: { parse: (value: string) => ({ toString: () => value }) },
-    editor: {
-      getModel: () => null,
-      createModel: () => disposable,
-      onDidCreateEditor: () => disposable,
-      EditorOption: { readOnly: 0 },
-    },
-  };
-  const model = {
-    getLanguageId: () => language,
-    uri: { toString: () => 'inmemory://model/1' },
-    getVersionId: () => 1,
-    getValueInRange: () => 'name',
-    getWordUntilPosition: () => ({ startColumn: 1, endColumn: 1 }),
-  };
-  const ctx = {
-    monaco,
-    model,
-    editor: { getOption: () => false },
-    docId: 'd1',
-    language,
-  } as unknown as EditorContext;
-  const provider = (name: string): any => {
-    const found = registrations.find((registration) => registration.name === name);
-    assert.ok(found, `${name} was not registered`);
-    return found.provider;
-  };
-  return { ctx, model, registrations, provider };
-}
-
-function fakeBridge(answers: Record<string, unknown> = {}, truncated = 0) {
-  const asked: { method: string; params: any }[] = [];
-  const answer = (method: string): unknown => (method in answers ? answers[method] : null);
-  const bridge = {
-    status: { state: 'ready', uri: 'file:///w/A.php', session: 's', capabilities: {} },
-    ask: async (method: string, params: object) => {
-      asked.push({ method, params });
-      return answer(method);
-    },
-    askDetailed: async (method: string, params: object) => {
-      asked.push({ method, params });
-      return { result: answer(method), truncated };
-    },
-    peek: async () => null,
-    onRefresh: () => disposable,
-  };
-  return { bridge: bridge as unknown as LspBridge, asked, answers };
-}
-
-const token = { isCancellationRequested: false, onCancellationRequested: () => disposable };
-const position = { lineNumber: 1, column: 1 };
-const FALSY = [undefined, false, null, 0, '', Number.NaN];
 
 const EDITING_KEYS = [
   'definitionProvider',
@@ -137,8 +36,7 @@ function registerAll(
 ) {
   const context = fakeContext(language);
   const { bridge, asked } = fakeBridge(answers, truncated);
-  registerEditingProviders(context.ctx, bridge, capabilities);
-  registerReadingProviders(context.ctx, bridge, capabilities, outlineCutNote());
+  registerLanguageFeatures(context.ctx, bridge, capabilities, outlineCutNote());
   return { ...context, asked };
 }
 
