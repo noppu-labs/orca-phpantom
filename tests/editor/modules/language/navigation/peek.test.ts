@@ -20,21 +20,24 @@ const r = (
   endColumn: number
 ) => ({ startLineNumber, startColumn, endLineNumber, endColumn });
 
-function recorder(limit?: number) {
+const asWritten = (uri: string): string => uri;
+
+function recorder(limit?: number, keyOf = asWritten) {
   const made: string[] = [];
   const disposed: string[] = [];
   const shown: string[] = [];
-  const peek = new PeekModels((uri) => {
+  const create = (uri: string) => {
     made.push(uri);
     return {
       dispose: () => {
         disposed.push(uri);
       },
-      show: (text) => {
+      show: (text: string) => {
         shown.push(text);
       },
     };
-  }, limit);
+  };
+  const peek = new PeekModels(create, keyOf, limit);
   return { made, disposed, peek, shown };
 }
 
@@ -64,10 +67,20 @@ test('a file read again shows its new text in the model it has', () => {
   assert.deepEqual([made, shown], [['file:///w/a.php'], ['new']]);
 });
 
-test('a peek model is found whichever way its URI is spelled', () => {
-  const { peek } = recorder();
-  peek.ensure([{ text: '', uri: 'file:///C:/w/a(copy)/B.php' }]);
-  assert.equal(peek.has('file:///c%3A/w/a%28copy%29/B.php'), true);
+test('two URIs with one key share a peek model', () => {
+  const { made, peek } = recorder(undefined, (uri) => uri.replace('%3A', ':'));
+  peek.ensure([{ text: '', uri: 'file:///c:/w/B.php' }]);
+  assert.equal(peek.has('file:///c%3A/w/B.php'), true);
+  peek.ensure([{ text: '', uri: 'file:///c%3A/w/B.php' }]);
+  assert.equal(made.length, 1);
+});
+
+// Why: nothing would dispose it, and the previews of the next attach would not know it for one of theirs.
+test('no peek model is made after disposing', () => {
+  const { made, peek } = recorder();
+  peek.dispose();
+  peek.ensure([file('a')]);
+  assert.deepEqual(made, []);
 });
 
 test('disposing drops every peek model', () => {
@@ -132,7 +145,7 @@ test('a peeked file is previewed in its own language, and as plain text when it 
 function previews() {
   const context = fakeContext();
   const { bridge } = fakeBridge();
-  const models = new Map<string, { text: string }>();
+  const models = new Map<string, { sets: number; text: string }>();
   let onCreated: (editor: unknown) => void = () => {};
   const { monaco } = context.ctx;
   const spelled = (uri: string): string =>
@@ -140,10 +153,14 @@ function previews() {
   Object.assign(monaco, { Uri: { parse: (uri: string) => ({ toString: () => spelled(uri) }) } });
   Object.assign(monaco.editor, {
     createModel: (text: string, _language: string, uri: { toString: () => string }) => {
+      assert.ok(!models.has(uri.toString()), 'Monaco throws on a second model for one URI');
       const model = {
         dispose: () => models.delete(uri.toString()),
-        getValue: () => model.text,
+        // As Monaco does: a byte order mark is not part of the text.
+        getValue: () => model.text.replace(/^\u{FEFF}/u, ''),
+        sets: 0,
         setValue: (value: string) => {
+          model.sets += 1;
           model.text = value;
         },
         text,
@@ -158,8 +175,16 @@ function previews() {
     },
   });
   const disk = { text: 'old' };
+  const asked: string[] = [];
+  const read = (uris: string[]): unknown => ({
+    files: uris.map((uri) => ({ text: disk.text, uri })),
+  });
+  const worker = { answer: read };
   Object.assign(bridge, {
-    peek: async (uris: string[]) => ({ files: uris.map((uri) => ({ text: disk.text, uri })) }),
+    peek: async (uris: string[]) => {
+      asked.push(...uris);
+      return worker.answer(uris);
+    },
   });
   const { withPreviews } = peekPreviews(featureContext(context.ctx, bridge, {}));
   /** Whether an editor that shows `uri` is read-only. */
@@ -179,6 +204,8 @@ function previews() {
     return given.readOnly;
   };
   return {
+    asked,
+    ctx: context.ctx,
     disk,
     peek: async (uris: string[]) =>
       withPreviews(
@@ -187,7 +214,10 @@ function previews() {
         false
       ),
     readOnly,
+    read,
+    sets: (uri: string) => models.get(spelled(uri))?.sets,
     text: (uri: string) => models.get(spelled(uri))?.text,
+    worker,
   };
 }
 
@@ -229,4 +259,59 @@ test('every place a peek lists has its preview, the second time too', async () =
     }
   });
   assert.deepEqual(notes, ['15 more results are in files not shown here.']);
+});
+
+// `uriKey` takes these for one file. Monaco does not, and shows a place only when its own URI has a model.
+test('two spellings Monaco tells apart each have a preview', async () => {
+  const { peek, readOnly, text } = previews();
+  const spellings = ['file:///C:/w/app/B.php', 'file:///C:/w/App/B.php'];
+  await peek(spellings);
+  for (const uri of spellings) {
+    assert.equal(text(uri), 'old', uri);
+    assert.equal(readOnly(uri), true, uri);
+  }
+});
+
+// Why: setting it again would clear the highlights of a list that is open on it.
+test('a preview whose file did not change is left alone', async () => {
+  const { disk, peek, sets } = previews();
+  disk.text = '\u{FEFF}<?php';
+  await peek([B]);
+  await peek([B]);
+  assert.equal(sets(B), 0);
+});
+
+test('a file Monaco has a model for already is not asked for, and is no preview', async () => {
+  const { asked, ctx, peek, readOnly, text } = previews();
+  ctx.monaco.editor.createModel('typed', 'php', ctx.monaco.Uri.parse(C));
+  const shown = await peek([B, C]);
+  assert.deepEqual(asked, [B]);
+  assert.deepEqual(
+    shown.map(({ uri }) => uri),
+    [B, C]
+  );
+  assert.equal(readOnly(C), false);
+  assert.equal(text(C), 'typed');
+});
+
+test('a model made while the files were read keeps its text', async () => {
+  const { ctx, peek, read, text, worker } = previews();
+  worker.answer = (uris) => {
+    ctx.monaco.editor.createModel('typed', 'php', ctx.monaco.Uri.parse(B));
+    return read(uris);
+  };
+  await peek([B]);
+  assert.equal(text(B), 'typed');
+});
+
+test('no answer keeps every place, so going to one still works', async () => {
+  const { peek, worker } = previews();
+  worker.answer = () => null;
+  assert.equal((await peek([B, C])).length, 2);
+});
+
+test('an editor inside a read-only one is read-only whatever it shows', () => {
+  const { ctx, readOnly } = previews();
+  Object.assign(ctx.editor, { getOption: () => true });
+  assert.equal(readOnly(C), true);
 });
