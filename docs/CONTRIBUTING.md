@@ -48,6 +48,8 @@ CI fails when `editor/dist` or `syntaxes/tm-grammars` differs from a fresh build
 
 Fix a lint finding rather than silence it. When a rule can't apply to one line, use `// oxlint-disable-next-line <plugin>/<rule> -- <reason>`. Turning a rule off, everywhere or for `tests/**`, is a change to `.oxlintrc.json`.
 
+The `codeql` workflow (`.github/workflows/codeql.yml`) also scans the sources and the workflows themselves with CodeQL on every pull request, every push to `main` and once a week. It skips `editor/dist`, which is built from `editor/src`. Findings show up on the pull request and under the repository's Security tab.
+
 ## Property tests and fuzzing
 
 Frame parsing, archive extraction, text chunking, merging, Orca's size measure and URI keys have [fast-check](https://fast-check.dev) properties in `tests/property/*.property.ts`. Each file imports fast-check from `tests/property/setup.ts`, which also holds the shared text generator. `npm test` does not run them; they run under `node --test`.
