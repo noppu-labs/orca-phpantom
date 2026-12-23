@@ -35,7 +35,7 @@ import {
 import { outlineSymbols } from './lsp/symbols.ts';
 import { toMonacoEdit, type LspTextEdit } from './lsp/text-edits.ts';
 import { toDocumentSymbols } from './outline/convert.ts';
-import { isSemanticTokensLegend, toSemanticTokens } from './semantic-tokens/convert.ts';
+import { registerSemanticTokens } from './semantic-tokens/provider.ts';
 import { registerSignatureHelp } from './signature-help/provider.ts';
 
 const edits = (list: LspTextEdit[]): monaco.languages.TextEdit[] =>
@@ -154,38 +154,11 @@ function registerReadingProviders(
     );
   }
 
-  registered.push(registerHover(feature), registerSignatureHelp(feature));
-
-  // --- semantic colouring ---
-  const legend = capability(capabilities, 'semanticTokensProvider', 'legend');
-  if (
-    asksFor(language, 'semanticTokens') &&
-    isSemanticTokensLegend(legend) &&
-    isTruthy(capability(capabilities, 'semanticTokensProvider', 'full'))
-  ) {
-    const changed = new monaco.Emitter<void>();
-    registered.push(
-      changed,
-      bridge.onRefresh((kinds) => {
-        if (kinds.includes('semanticTokens')) changed.fire();
-      }),
-      monaco.languages.registerDocumentSemanticTokensProvider(language, {
-        getLegend: () => legend,
-        onDidChange: changed.event,
-        async provideDocumentSemanticTokens(textModel, _lastResultId, token) {
-          if (!ours(textModel)) return null;
-          const tokens = toSemanticTokens(
-            await ask('textDocument/semanticTokens/full', {}, token, 'background')
-          );
-          // Why throw: Monaco wipes the colouring on an empty answer but keeps it on an error, and a message with "busy" in it is not reported.
-          // No answer means not now, not "no tokens".
-          if (!tokens) throw new Error('PHPantom is busy');
-          return tokens;
-        },
-        releaseDocumentSemanticTokens: noop,
-      })
-    );
-  }
+  registered.push(
+    registerHover(feature),
+    registerSignatureHelp(feature),
+    registerSemanticTokens(feature)
+  );
 
   // --- inlay hints ---
   if (inlayHintsWanted(language, capabilities)) {
