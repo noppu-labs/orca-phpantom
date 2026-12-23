@@ -1,14 +1,13 @@
 // The worker's switchboard: editors send `phpantom.*` requests, the router finds the file each document is, runs one PHPantom per composer root, forwards LSP traffic, and posts diagnostics and status back to the editors.
 import { randomUUID } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import type { PluginRequests } from 'orca';
 
-import { PEEK_MAX_FILES } from '../constants/peek.ts';
-import { BYTES_PER_KIB, MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
+import { MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { resolveBinary, SOURCE_WORDS, type Resolution } from '../services/binary/resolve.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
@@ -26,6 +25,7 @@ import {
 import { DocumentMirror } from '../services/lsp/mirror.ts';
 import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
+import { readPeekFiles } from '../services/peek-files.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import {
   aggregate,
@@ -114,8 +114,6 @@ interface Doc {
 
 // Files attached before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
 const REMEMBERED_FILES = 50;
-const PEEK_MAX_KIB = 600;
-const PEEK_MAX_BYTES = PEEK_MAX_KIB * BYTES_PER_KIB;
 const IDLE_MINUTES = 10;
 const IDLE_MS = IDLE_MINUTES * MS_PER_MINUTE;
 // Why a lease: an editor frame that remounts (Orca does on every tab show) or dies never sends its close.
@@ -129,8 +127,6 @@ const STATUS_INTERVAL_MS = 1000;
 const RESTART_WINDOW_MINUTES = 5;
 const RESTART_WINDOW_MS = RESTART_WINDOW_MINUTES * MS_PER_MINUTE;
 const MAX_RESTARTS = 3;
-
-const bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? '', 'utf8');
 
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -410,40 +406,7 @@ class Router {
     if (!this.attached(input.docId, input.session)) {
       return { files: [], omitted: input.uris.length };
     }
-    const files: { uri: string; text: string }[] = [];
-    let total = 0;
-    for (const uri of input.uris) {
-      if (files.length >= PEEK_MAX_FILES) {
-        break;
-      }
-      if (!isFileUri(uri)) {
-        continue;
-      }
-      const path = fileURLToPath(uri);
-      let text: string;
-      try {
-        // Why stat first: the URIs come from the frame and from PHPantom's answers; a FIFO or a device would never finish reading, and a huge file is refused unread.
-        const info = await stat(path);
-        if (!info.isFile()) {
-          continue;
-        }
-        // Why go on: a smaller file after this one may still fit.
-        if (total + info.size > PEEK_MAX_BYTES) {
-          continue;
-        }
-        text = await readFile(path, 'utf8');
-      } catch {
-        continue;
-      }
-      // Why the JSON size too: quotes and line breaks grow when the answer is encoded.
-      const size = bytes(text);
-      if (total + size > PEEK_MAX_BYTES) {
-        continue;
-      }
-      total += size;
-      files.push({ text, uri });
-    }
-    return { files, omitted: input.uris.length - files.length };
+    return readPeekFiles(input.uris);
   }
 
   /** Stops every server; open editors are told `restarting` and re-attach, which starts them again. */
