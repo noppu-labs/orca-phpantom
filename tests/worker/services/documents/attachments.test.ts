@@ -171,7 +171,7 @@ test('a document joining an open file gets the diagnostics PHPantom already publ
   assert.deepEqual(post.payload.diagnostics, diagnosticsFor(posts, 'd1')[0].payload.diagnostics);
 });
 
-test('a resync open of a document the router does not know attaches it in full', async () => {
+test('a resync open of a document the worker does not know attaches it in full', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
   const status = await openWhole(worker, {
     docId: 'unknown',

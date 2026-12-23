@@ -53,7 +53,7 @@ test('refreshes of several kinds go out as one post', async () => {
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  await sleep(250);
+  await until(() => posts.some((p) => p.event === 'phpantom.refresh'));
   const before = posts.filter((p) => p.event === 'phpantom.refresh').length;
   started[0].events.refresh('codeLens');
   started[0].events.refresh('semanticTokens');

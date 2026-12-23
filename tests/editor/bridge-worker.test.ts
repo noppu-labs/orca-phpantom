@@ -297,22 +297,22 @@ test('integration: three frames of one tab, two of them dead, keep PHPantom on t
   assert.deepEqual(world.oversized, []);
 });
 
-test('integration: gitBaseline reaches the router for an attached document', async () => {
+test('integration: gitBaseline reaches the worker for an attached document', async () => {
   const world = harness();
   const bridge = new LspBridge(world.frame('panel-1').host, source(SAVED), FAST);
   cleanups.push(() => bridge.dispose());
   assert.equal((await bridge.attach()).state, 'ready');
-  // Git is not found, so the router answers null: the request got there and back.
+  // Git is not found, so the worker answers null: the request got there and back.
   assert.equal(await bridge.gitBaseline(null), null);
   assert.equal(world.seen.filter((name) => name === 'phpantom.gitBaseline').length, 1);
 });
 
-test('integration: gitBlame reaches the router for an attached document', async () => {
+test('integration: gitBlame reaches the worker for an attached document', async () => {
   const world = harness();
   const bridge = new LspBridge(world.frame('panel-1').host, source(SAVED), FAST);
   cleanups.push(() => bridge.dispose());
   assert.equal((await bridge.attach()).state, 'ready');
-  // Git is not found, so the router answers null: the request got there and back.
+  // Git is not found, so the worker answers null: the request got there and back.
   assert.equal(await bridge.gitBlame(null), null);
   assert.equal(world.seen.filter((name) => name === 'phpantom.gitBlame').length, 1);
 });
@@ -326,7 +326,7 @@ test('integration: a full gitBlame answer carries the model version, not the wor
   doc.edit(0, 0, '// a\n');
   doc.edit(0, 0, '// b\n');
   doc.edit(0, 0, '// c\n');
-  // No Git here: the router's answer is stubbed, so the full-answer path is reached through the real router wiring.
+  // No Git here: the worker's answer is stubbed, so the full-answer path is reached through the real worker wiring.
   world.app.git.gitBlame = async (input) => {
     assert.equal(input.docId.length > 0, true);
     return { authors: ['Ada'], id: 'h:1', lines: [0], times: [1], version: 1 };

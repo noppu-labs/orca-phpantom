@@ -66,7 +66,7 @@ async function setup(
     server?: (options: PhpantomServerOptions) => RecordingServer;
   } = {}
 ) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-router-')));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-worker-')));
   mkdirSync(join(dir, 'a'));
   mkdirSync(join(dir, 'b'));
   const docs: Record<string, string> = {};
@@ -232,7 +232,7 @@ const diagnosticsFor = (posts: Post[], docId: string) =>
   posts.filter((p) => p.event === 'phpantom.diagnostics' && p.payload.docId === docId);
 const at = (line: number, character: number) => ({ line, character });
 
-/** What PHPantom holds now, asked of the server itself: a request through the router would first send the asker's text. */
+/** What PHPantom holds now, asked of the server itself: a request through the worker would first send the asker's text. */
 async function serverText(started: Started[]): Promise<string> {
   return (await started[0].server.request('fake/text', {})) as string;
 }

@@ -25,10 +25,14 @@ Node 24.3 or newer runs `scripts/build-editor.ts` directly. `@types/node` stays 
 ```
 orca-plugin.json               # manifest: main src/main.ts, the php, blade and twig editors, the Blade syntax and its helpers, settings, commands, status bar item, listing images
 src/
-├── main.ts                    # worker entry: builds the Router, registers the phpantom.* handlers, commands and the settings listener
+├── main.ts                    # worker entry: createWorker builds the services and controllers, registers the phpantom.* handlers, commands and the settings listener
 ├── protocol.ts                # the editor <-> worker requests and events (declare module 'orca'), types only
 ├── controllers/
-│   └── router.ts              # answers every phpantom.* request: attach, change, request, navigate, peek, ping, leases, restart, status
+│   ├── commands.ts            # CommandsController: status, restart
+│   ├── documents.ts           # DocumentsController: open, change, close, ping
+│   ├── git.ts                 # GitController: gitBaseline, gitBlame
+│   ├── lsp-requests.ts        # LspRequestsController: request
+│   └── navigation.ts          # NavigationController: navigate, peek
 ├── services/
 │   ├── binary/
 │   │   ├── release.ts         # PHPANTOM_VERSION, the six pinned assets and their SHA-256, the download URL
@@ -36,11 +40,23 @@ src/
 │   │   ├── find.ts            # findExecutable, wellKnownDirs, readVersion (runs --version), atLeast
 │   │   ├── download.ts        # downloadVerified: fetch and check the SHA-256
 │   │   ├── extract.ts         # extractSingleFile: one member from a tar.gz or zip, in memory
-│   │   └── colour.ts          # writes the global .phpantom.toml for full colouring after a download
+│   │   ├── colour.ts          # writes the global .phpantom.toml for full colouring after a download
+│   │   └── provider.ts        # BinaryProvider: the binary lookup, its failure cache and download state
+│   ├── documents/
+│   │   ├── attached-document.ts # AttachedDocument: a document's mirror, version, resync rules and text sends
+│   │   ├── attachments.ts     # Attachments: opening in chunks and lanes, close, detach and expire
+│   │   ├── editor-posts.ts    # EditorPosts: every post to an editor, sole owner of the outbox
+│   │   ├── lanes.ts           # DocumentLanes: one promise chain per document
+│   │   ├── leases.ts          # Leases: the sweep timer and releasing quiet documents
+│   │   ├── registry.ts        # DocumentRegistry: attached documents, the session and leases
+│   │   └── server-events.ts   # serverEvents: the document half of a server's events
 │   ├── locate/
+│   │   ├── document-locator.ts # DocumentLocator: finds the file and workspace, remembers paths
 │   │   ├── locate.ts          # locateFile: the file on disk whose text is the document's, exact or by shared lines
 │   │   └── workspaces.ts      # isLocal, resolveFocused, composerRoot, workspaceFor
 │   ├── lsp/
+│   │   ├── open-files.ts      # OpenFiles, SharedFile, sendChange, sendFull: PHPantom's open files
+│   │   ├── server-pool.ts     # ServerPool, PoolEntry, ServerEventSink: one server per composer root, idling, restarts
 │   │   ├── server.ts          # PhpantomServer: one child process, initialize, server requests and notifications, stop
 │   │   ├── jsonrpc.ts         # RpcConnection: Content-Length framing, requests, cancellation
 │   │   ├── capabilities.ts    # CLIENT_CAPABILITIES sent in initialize
@@ -49,16 +65,23 @@ src/
 │   │   ├── tree-watch.ts      # watchTree: one native recursive watch on macOS and Windows, a watch per followed folder elsewhere
 │   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
+│   ├── fit-answer.ts          # fitAnswer, fitsAnswer, cutLensPlaces: answers cut to Orca's limits
 │   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
 │   ├── git-blame.ts           # gitBlame: the live text blamed against HEAD, filter drivers and textconv kept from running
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
 │   ├── git-head.ts            # gitName and treeEntry: the name Git stores for a file, and what a tree holds at it
+│   ├── git-locator.ts         # GitLocator: the memoised Git lookup
 │   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
+│   ├── host.ts                # WorkerHost: the Orca methods the worker and services take
+│   ├── lifecycle.ts           # Lifecycle: restart and dispose in order
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── outline-cut.ts         # cutOutline: an outline too big or too deep for Orca cut to its leading symbols in the order PHPantom lists them, parents kept; countSymbols, outlineDepth
+│   ├── peek-files.ts          # readPeekFiles: reads regular files up to 600 KiB
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
+│   ├── status-reporter.ts     # StatusReporter: throttled status bar updates
 │   └── status.ts              # aggregate and renderStatus for the status bar item
 ├── utils/                     # pure, also imported by the editor bundle
+│   ├── errors.ts              # messageOf: an error's message, else its text
 │   ├── json.ts                # isRecord, isTruthy
 │   ├── language.ts            # languageOfName: a file's language by its name, for the locator and peek previews; pageLanguage
 │   ├── size.ts                # orcaSize: a value measured the way Orca measures it; fitsIn, leadingThatFit
@@ -70,7 +93,7 @@ src/
     ├── orca-measure.ts        # the bytes Orca counts per number, array and slot
     ├── outline.ts             # MAX_OUTLINE_DEPTH: the outline levels the worker sends and the editor reads
     ├── peek.ts                # PEEK_MAX_FILES: the files one peek reads
-    └── units.ts               # BYTES_PER_KIB
+    └── units.ts               # BYTES_PER_KIB, MS_PER_SECOND, MS_PER_MINUTE
 editor/
 ├── pages/
 │   ├── blade.html             # the blade editor entry: sets the language, loads dist/main.js
@@ -160,7 +183,7 @@ tests/
 ├── editor/                    # mirrors editor/src/
 ├── property/                  # *.property.ts fast-check properties; setup.ts applies FC_NUM_RUNS
 ├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-monaco.ts (a stand-in editor and bridge for the language providers), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle)
-├── fixtures/fake-server.mjs   # a tiny language server for the server and router tests
+├── fixtures/fake-server.mjs   # a tiny language server for the server and worker tests
 ├── scripts/                   # tests for the pure parts of scripts/
 ├── import-rules.test.ts       # lint refuses a planted import against the layers, in each layer, and allows the right ones
 ├── ship-set.test.ts           # what Orca's plugin indexer would refuse, install limits, matching versions, listing image limits
@@ -173,8 +196,8 @@ Other top-level files: `docs/` (`CONTRIBUTING.md`, `UPGRADE.md`, `ARCHITECTURE.m
 
 Where new code goes:
 
-- `src/main.ts` only wires the router to Orca. Logic belongs in `controllers/` or `services/`.
-- `controllers/` handle panel requests and commands and delegate to services. `services/` hold the logic and stay testable without Orca.
+- `src/main.ts` only wires the worker to Orca; `createWorker` is where the services meet. Logic belongs in `controllers/` or `services/`.
+- A request goes to the controller of its group in `controllers/`. `controllers/` hold no state and delegate to services. `services/` hold the logic and stay testable without Orca.
 - `utils/` and `constants/` are pure and shared with the editor; keep them free of Node-only imports.
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
 - Editor code that can run without Monaco stays free of it (`bridge.ts`, `split.ts`, every `convert.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`, besides the types in `monaco-modules.d.ts`.

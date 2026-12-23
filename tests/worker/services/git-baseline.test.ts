@@ -12,7 +12,7 @@ import { gitEnv } from '../../../src/services/git-run.ts';
 
 const GIT = await findGit(gitCandidates(process.env, process.platform, homedir()));
 
-// Every test below needs Git; without it they pass vacuously, as the router's own test covers its absence.
+// Every test below needs Git; without it they pass vacuously, as the worker's own test covers its absence.
 const gitBaseline = async (path: string, previous: string | null) =>
   baseline(GIT ?? 'git', path, previous);
 

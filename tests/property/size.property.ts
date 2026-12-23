@@ -21,7 +21,7 @@ test('leadingThatFit returns a prefix that fits', () => {
       fc.nat({ max: 4096 }),
       fc.nat({ max: 64 }),
       (items, spareBytes, spareObjects) => {
-        // The answer as router.ts measures a cut list: the list itself and the count beside it.
+        // The answer as fit-answer.ts measures a cut list: the list itself and the count beside it.
         const answer = (list: unknown[]) => ({ result: list, truncated: items.length });
         const envelope = orcaSize(answer([]));
         const limit = {
