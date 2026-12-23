@@ -16,7 +16,7 @@ import { DocumentLanes } from '../services/documents/lanes.ts';
 import { Leases } from '../services/documents/leases.ts';
 import { DocumentRegistry } from '../services/documents/registry.ts';
 import { serverEvents } from '../services/documents/server-events.ts';
-import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
+import { fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
 import { GitLocator } from '../services/git-locator.ts';
@@ -24,7 +24,6 @@ import type { WorkerHost } from '../services/host.ts';
 import { Lifecycle } from '../services/lifecycle.ts';
 import { DocumentLocator } from '../services/locate/document-locator.ts';
 import { workspaceFor, type WorkspaceRow } from '../services/locate/workspaces.ts';
-import { sendFull } from '../services/lsp/open-files.ts';
 import { ServerPool } from '../services/lsp/server-pool.ts';
 import { PhpantomServer, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
@@ -34,6 +33,7 @@ import { StatusReporter } from '../services/status-reporter.ts';
 import { messageOf } from '../utils/errors.ts';
 import { isFileUri, sameUri } from '../utils/uri.ts';
 import { DocumentsController } from './documents.ts';
+import { LspRequestsController } from './lsp-requests.ts';
 
 type RouterHost = WorkerHost;
 
@@ -87,6 +87,7 @@ class Router {
   private readonly lanes = new DocumentLanes();
   private readonly attachments: Attachments;
   private readonly documents: DocumentsController;
+  private readonly requests: LspRequestsController;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private readonly leases: Leases;
@@ -183,6 +184,7 @@ class Router {
       attachments: this.attachments,
       registry: this.registry,
     });
+    this.requests = new LspRequestsController({ registry: this.registry });
     this.lifecycle = new Lifecycle({
       attachments: this.attachments,
       binaryProvider: this.binaryProvider,
@@ -208,32 +210,12 @@ class Router {
     return this.documents.change(input);
   }
 
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async request(
     input: Input<'phpantom.request'>,
     signal: AbortSignal
   ): Promise<Output<'phpantom.request'>> {
-    const doc = this.registry.attached(input.docId, input.session);
-    if (!doc) {
-      return { detached: true };
-    }
-    if (doc.needsResync) {
-      // Its copy failed the length check: an answer now would be about text the editor does not have.
-      return { error: 'the document is being sent again' };
-    }
-    // Why: several documents can hold one file, and PHPantom holds whichever sent last.
-    // Positions in the question, and edits in the answer, are this document's.
-    sendFull(doc.server, doc.file, doc.mirror.text);
-    const params = input.method.startsWith('textDocument/')
-      ? { ...input.params, textDocument: { uri: doc.uri } }
-      : input.params;
-    let result: unknown;
-    try {
-      result = (await doc.server.request(input.method, params, signal)) ?? null;
-    } catch (error) {
-      // Why: a request that failed because its server died is a detach, not an answer from PHPantom.
-      return doc.server.alive ? { error: messageOf(error) } : { detached: true };
-    }
-    return fitAnswer(input.method, result);
+    return this.requests.request(input, signal);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
