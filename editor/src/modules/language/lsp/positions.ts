@@ -3,6 +3,7 @@
 
 import type { LspPosition, LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
+import { isWhole } from './checks.ts';
 
 interface MonacoRange {
   startLineNumber: number;
@@ -40,11 +41,9 @@ const toLspRange = (range: MonacoRange): LspRange => ({
   start: { character: range.startColumn - 1, line: range.startLineNumber - 1 },
 });
 
-// LSP positions are `uinteger`s; a negative, fractional or infinite one would send a walk over lines off for good.
-const isLine = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
-
+// Why whole: a negative, fractional or infinite position would send a walk over lines off for good.
 const isPosition = (value: unknown): value is LspPosition =>
-  isRecord(value) && isLine(value.line) && isLine(value.character);
+  isRecord(value) && isWhole(value.line) && isWhole(value.character);
 
 const copyRange = ({ start, end }: LspRange): LspRange => ({
   end: { character: end.character, line: end.line },

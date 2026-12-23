@@ -4,14 +4,15 @@
 import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
 import { sameUri } from '../../../../../src/utils/uri.ts';
+import { isListOf, isString, optional } from '../lsp/checks.ts';
 import { asksFor } from '../lsp/not-asked.ts';
-import { isPlace, normalizeLocations } from '../lsp/places.ts';
+import { isLspLocation, parseLocations } from '../lsp/places.ts';
 import { fromLspRange, isPosition, isRange, type Place } from '../lsp/positions.ts';
 
 interface LspCommand {
   title: string;
   command: string;
-  arguments?: unknown[];
+  arguments?: unknown[] | null;
 }
 
 interface LspCodeLens {
@@ -20,11 +21,21 @@ interface LspCodeLens {
   data?: unknown;
 }
 
-const isCodeLens = (value: unknown): value is LspCodeLens =>
-  isRecord(value) && isRange(value.range);
+// What the arguments hold is for the command to say: lensTargets reads those of the ones it knows.
+const isCommand = (value: unknown): value is LspCommand =>
+  isRecord(value) &&
+  isString(value.title) &&
+  isString(value.command) &&
+  optional(value.arguments, Array.isArray);
 
-/** The lenses of an answer that have a line to sit on; null when the answer is no list. */
-const codeLensList = (value: unknown): LspCodeLens[] | null =>
+const isCodeLens = (value: unknown): value is LspCodeLens =>
+  isRecord(value) && isRange(value.range) && optional(value.command, isCommand);
+
+/** A code lens as sent, or null when it has no line to sit on or its command cannot be read. */
+const parseCodeLens = (value: unknown): LspCodeLens | null => (isCodeLens(value) ? value : null);
+
+/** The lenses of an answer without the malformed ones, each the object the server sent: resolving one sends it back. Null when the answer is no list. */
+const parseCodeLenses = (value: unknown): LspCodeLens[] | null =>
   Array.isArray(value) ? value.filter((lens) => isCodeLens(lens)) : null;
 
 // What a server sends for a lens that lists places: a document, a position in it, and the places. The first is VS Code's old name for the second.
@@ -50,9 +61,9 @@ function lensTargets(command: LspCommand, documentUri: string): LensTargets | nu
   if (!LENS_PLACE_COMMANDS.has(command.command)) return null;
   const [origin, position, places] = command.arguments ?? [];
   if (typeof origin !== 'string' || !isPosition(position) || !Array.isArray(places)) return null;
-  // Why checked in full, unlike the other answers: one malformed place would throw while the list is built and take every lens of the file with it.
-  if (!places.every((place) => isPlace(place))) return null;
-  const locations = normalizeLocations(places);
+  // Why none at all rather than the ones that can be read: the lens's title counts them.
+  if (!isListOf(places, isLspLocation)) return null;
+  const locations = parseLocations(places);
   if (sameUri(origin, documentUri)) {
     return locations.length > 0
       ? { anchor: { column: position.character + 1, lineNumber: position.line + 1 }, locations }
@@ -74,5 +85,5 @@ function lensTargets(command: LspCommand, documentUri: string): LensTargets | nu
 const codeLensWanted = (language: string, capabilities: Record<string, unknown>): boolean =>
   Boolean(capabilities.codeLensProvider) && asksFor(language, 'codeLens');
 
-export { isCodeLens, codeLensList, lensTargets, codeLensWanted };
+export { parseCodeLens, parseCodeLenses, lensTargets, codeLensWanted };
 export type { Anchor, LspCommand, LspCodeLens };

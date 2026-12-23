@@ -6,7 +6,7 @@ import type { Disposable } from 'orca';
 import type { FeatureContext } from '../lsp/feature.ts';
 import { toLspRange } from '../lsp/positions.ts';
 import { disposeAll, noop, SERVER_NAME } from '../lsp/shared.ts';
-import { inlayHintsWanted, isInlayHintList, toInlayHint } from './convert.ts';
+import { inlayHintsWanted, parseInlayHints, toInlayHint } from './convert.ts';
 
 function registerInlayHints(feature: FeatureContext): Disposable {
   const { ask, bridge, capabilities, ctx, language, ours } = feature;
@@ -22,12 +22,14 @@ function registerInlayHints(feature: FeatureContext): Disposable {
       onDidChangeInlayHints: changed.event,
       async provideInlayHints(textModel, range, token) {
         if (!ours(textModel)) return null;
-        const result = await ask('textDocument/inlayHint', { range: toLspRange(range) }, token, {
-          kind: 'background',
-        });
-        if (!isInlayHintList(result)) return null;
+        const hints = parseInlayHints(
+          await ask('textDocument/inlayHint', { range: toLspRange(range) }, token, {
+            kind: 'background',
+          })
+        );
+        if (!hints) return null;
         // oxlint-disable-next-line typescript/no-unsafe-enum-assignment -- LSP and Monaco number inlay hint kinds the same way (1 type, 2 parameter)
-        return { dispose: noop, hints: result.map((hint) => toInlayHint(hint)) };
+        return { dispose: noop, hints: hints.map((hint) => toInlayHint(hint)) };
       },
     }),
   ]);

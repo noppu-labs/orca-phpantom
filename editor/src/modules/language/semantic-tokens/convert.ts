@@ -1,33 +1,49 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Semantic tokens as Monaco takes them, and the legend that names them.
-// The guards check only what the code branches on; the fields are taken as LSP types them.
 
-import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
+import { isRecord } from '../../../../../src/utils/json.ts';
+import { hasText, isListOf, isString, isWhole, optional } from '../lsp/checks.ts';
 
 interface LspSemanticTokens {
   data: number[];
-  resultId?: string;
+  resultId?: string | null;
 }
+
+/** LSP sends five numbers for each token. */
+const NUMBERS_PER_TOKEN = 5;
 
 const isSemanticTokens = (value: unknown): value is LspSemanticTokens =>
-  isRecord(value) && Array.isArray(value.data);
+  isRecord(value) &&
+  Array.isArray(value.data) &&
+  value.data.length % NUMBERS_PER_TOKEN === 0 &&
+  isListOf(value.data, isWhole) &&
+  optional(value.resultId, isString);
 
-/** A full semantic tokens answer as Monaco takes it; null when there is none. */
-function toSemanticTokens(result: unknown): { data: Uint32Array; resultId?: string } | null {
-  if (!isSemanticTokens(result)) {
-    return null;
-  }
-  return {
-    data: Uint32Array.from(result.data),
-    ...(isTruthy(result.resultId) ? { resultId: result.resultId } : {}),
-  };
-}
+/** Semantic tokens as sent, or null when the answer is none or any part of it is malformed. Each token counts from the one before, so one cannot be left out. */
+const parseSemanticTokens = (value: unknown): LspSemanticTokens | null =>
+  isSemanticTokens(value) ? value : null;
+
+/** Semantic tokens as Monaco takes them. */
+const toSemanticTokens = ({
+  data,
+  resultId,
+}: LspSemanticTokens): { data: Uint32Array; resultId?: string } => ({
+  data: Uint32Array.from(data),
+  ...(hasText(resultId) ? { resultId } : {}),
+});
 
 interface SemanticTokensLegend {
   tokenTypes: string[];
   tokenModifiers: string[];
 }
 
-const isSemanticTokensLegend = (value: unknown): value is SemanticTokensLegend => isRecord(value);
+const isLegend = (value: unknown): value is SemanticTokensLegend =>
+  isRecord(value) &&
+  isListOf(value.tokenTypes, isString) &&
+  isListOf(value.tokenModifiers, isString);
 
-export { toSemanticTokens, isSemanticTokensLegend };
+/** The names the tokens' numbers stand for, as sent, or null when they cannot be read. */
+const parseLegend = (value: unknown): SemanticTokensLegend | null =>
+  isLegend(value) ? value : null;
+
+export { parseLegend, parseSemanticTokens, toSemanticTokens };

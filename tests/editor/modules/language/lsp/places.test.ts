@@ -7,42 +7,52 @@ import {
   cutNoteFor,
   cutResultsNote,
   mapLocations,
-  normalizeLocations,
+  parseLocations,
 } from '../../../../../editor/src/modules/language/lsp/places.ts';
 
-test('normalizeLocations handles a single location, a list and links', () => {
+test('parseLocations handles a single location, a list and links', () => {
   const range = { start: { line: 0, character: 1 }, end: { line: 0, character: 4 } };
-  assert.equal(normalizeLocations({ uri: 'file:///a', range }).length, 1);
+  assert.equal(parseLocations({ uri: 'file:///a', range }).length, 1);
   assert.equal(
-    normalizeLocations([
+    parseLocations([
       { uri: 'file:///a', range },
       { uri: 'file:///b', range },
     ]).length,
     2
   );
   assert.deepEqual(
-    normalizeLocations([
-      { targetUri: 'file:///c', targetRange: range, targetSelectionRange: range },
-    ])[0].uri,
+    parseLocations([{ targetUri: 'file:///c', targetRange: range, targetSelectionRange: range }])[0]
+      .uri,
     'file:///c'
   );
-  assert.deepEqual(normalizeLocations(null), []);
+  assert.deepEqual(parseLocations(null), []);
 });
 
-test('normalizeLocations throws on a location that is not an object, as reading it did', () => {
-  assert.throws(() => normalizeLocations([null]), TypeError);
-  assert.throws(() => normalizeLocations('file:///a'), TypeError);
-  assert.throws(() => normalizeLocations([[]]), TypeError);
-  assert.deepEqual(normalizeLocations(undefined), []);
-  assert.deepEqual(normalizeLocations(0), []);
+test('one malformed place is left out and the rest stay, in order', () => {
+  const range = { start: { line: 0, character: 1 }, end: { line: 0, character: 4 } };
+  const answer = [
+    { uri: 'file:///a', range },
+    null,
+    [],
+    'file:///x',
+    { uri: 'file:///x' },
+    { uri: 7, range },
+    { uri: 'file:///x', range: { start: range.start } },
+    { targetUri: 'file:///x', targetSelectionRange: range },
+    { targetUri: 7, targetRange: range },
+    { targetUri: 'file:///x', targetRange: range, targetSelectionRange: 'here' },
+    { targetUri: 'file:///b', targetRange: range, targetSelectionRange: null },
+  ];
+  assert.deepEqual(
+    parseLocations(answer).map(({ uri }) => uri),
+    ['file:///a', 'file:///b']
+  );
 });
 
-test('normalizeLocations takes any falsy answer as no locations, and throws on a truthy non-object', () => {
-  for (const answer of [null, undefined, false, 0, '', Number.NaN]) {
-    assert.deepEqual(normalizeLocations(answer), [], String(answer));
+test('an answer that is no place leads nowhere', () => {
+  for (const answer of [null, undefined, false, 0, '', Number.NaN, 1, 'x', {}]) {
+    assert.deepEqual(parseLocations(answer), [], JSON.stringify(answer));
   }
-  assert.throws(() => normalizeLocations(1), /not an object/u);
-  assert.throws(() => normalizeLocations('x'), /not an object/u);
 });
 
 const r = (

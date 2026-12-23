@@ -13,8 +13,8 @@ import { canceled, capability, disposeAll, listOrUndefined, noop } from '../lsp/
 import { EDIT_NOTE } from '../lsp/workspace-edit.ts';
 import {
   diagnosticsTouching,
-  isCodeAction,
-  isCodeActionList,
+  parseCodeAction,
+  parseCodeActions,
   toCodeAction,
   type LspCodeAction,
   type MonacoWorkspaceEdit,
@@ -71,7 +71,7 @@ function registerCodeActions(
         );
         const actions: monaco.languages.CodeAction[] = [];
         if (model.getVersionId() !== versionId) return { actions, dispose: noop };
-        for (const raw of isCodeActionList(result) ? result : []) {
+        for (const raw of parseCodeActions(result) ?? []) {
           const converted = toCodeAction(raw, documentUri(), modelUri, versionId);
           if (!converted) continue;
           if (converted.needsResolve && !resolves) continue;
@@ -111,9 +111,9 @@ function registerCodeActions(
           if (token.isCancellationRequested) throw canceled();
           return action;
         }
-        // Anything but an object is no action.
-        if (!isCodeAction(resolved)) return action;
-        const converted = toCodeAction(resolved, documentUri(), modelUri, versionId);
+        // An action that cannot be read changes nothing: part of its edit would damage the file.
+        const readable = parseCodeAction(resolved);
+        const converted = readable && toCodeAction(readable, documentUri(), modelUri, versionId);
         if (!converted?.edit) return action;
         if (converted.otherFiles > 0) {
           showNote('info', OTHER_FILES_FIX, EDIT_NOTE);

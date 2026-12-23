@@ -9,12 +9,11 @@ import {
   toCompletionLabel,
 } from '../../../../../editor/src/modules/language/completion/convert.ts';
 import {
-  isDiagnosticList,
   markerSeverity,
+  parseDiagnostics,
   toMarker,
 } from '../../../../../editor/src/modules/language/diagnostics/convert.ts';
 import { toInlayHint } from '../../../../../editor/src/modules/language/inlay-hints/convert.ts';
-import { toSemanticTokens } from '../../../../../editor/src/modules/language/semantic-tokens/convert.ts';
 
 test('severity maps to Monaco markers and defaults to error', () => {
   assert.deepEqual(
@@ -45,14 +44,40 @@ test('toMarker keeps the message, code, source and tags', () => {
   });
 });
 
-test('a diagnostics list is shown only when every entry is an object', () => {
-  assert.equal(isDiagnosticList([]), true);
-  assert.equal(isDiagnosticList([{ message: 'm' }]), true);
-  assert.equal(isDiagnosticList([{ message: 'm' }, null]), false);
-  assert.equal(isDiagnosticList([[]]), false);
-});
-
 const origin = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+
+test('one malformed diagnostic is left out and the rest stay, each as sent', () => {
+  // PHPantom names every diagnostic by a text code.
+  const first = { code: 'unused_variable', data: { id: 7 }, message: 'a', range: origin };
+  const last = {
+    code: null,
+    message: 'b',
+    range: origin,
+    severity: null,
+    source: null,
+    tags: null,
+  };
+  for (const broken of [
+    null,
+    [],
+    'a',
+    { message: 'm' },
+    { range: origin },
+    { message: 7, range: origin },
+    { message: 'm', range: { start: origin.start } },
+    { message: 'm', range: origin, severity: '1' },
+    { code: {}, message: 'm', range: origin },
+    { code: true, message: 'm', range: origin },
+    { message: 'm', range: origin, source: 7 },
+    { message: 'm', range: origin, tags: 1 },
+    { message: 'm', range: origin, tags: ['1'] },
+  ]) {
+    const kept = parseDiagnostics([first, broken, last]);
+    assert.equal(kept.length, 2, JSON.stringify(broken));
+    assert.equal(kept[0], first);
+    assert.equal(kept[1], last);
+  }
+});
 
 test('severity: undefined, 0, NaN and 1 are errors', () => {
   for (const severity of [undefined, 0, Number.NaN, 1]) {
@@ -71,32 +96,41 @@ test('toMarker leaves out an empty or missing source and an empty or missing tag
 
 // A server may send null (or a truthy non-boolean) where LSP types a field as optional: each takes the branch its truthiness gave.
 test('null fields a server sends are left out, as a missing one is', () => {
-  const marker = toMarker({ range: origin, message: 'm', source: null, tags: null } as never);
+  const marker = toMarker({
+    range: origin,
+    message: 'm',
+    code: null,
+    severity: null,
+    source: null,
+    tags: null,
+  });
+  assert.equal('code' in marker, false);
   assert.equal('source' in marker, false);
   assert.equal('tags' in marker, false);
   assert.deepEqual(
     toCodeAction(
-      { title: 't', data: 1, kind: null, isPreferred: null, disabled: { reason: null } } as never,
+      { title: 't', data: 1, kind: null, isPreferred: null, disabled: { reason: null } },
       'file:///a.php',
       'm'
     ),
     { title: 't', needsResolve: true, otherFiles: 0 }
   );
-  assert.deepEqual(
-    toCodeAction({ title: 't', data: 1, disabled: null } as never, 'file:///a.php', 'm'),
-    { title: 't', needsResolve: true, otherFiles: 0 }
-  );
+  assert.deepEqual(toCodeAction({ title: 't', data: 1, disabled: null }, 'file:///a.php', 'm'), {
+    title: 't',
+    needsResolve: true,
+    otherFiles: 0,
+  });
   assert.deepEqual(completionDetails({ detail: null, additionalTextEdits: null }), {});
   assert.equal(
-    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: null } } as never),
+    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: null } }),
     'a'
   );
   assert.deepEqual(
-    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: 'C' } } as never),
+    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: 'C' } }),
     { label: 'a', description: 'C' }
   );
   assert.deepEqual(
-    toCompletionLabel({ label: 'a', labelDetails: { detail: '()', description: null } } as never),
+    toCompletionLabel({ label: 'a', labelDetails: { detail: '()', description: null } }),
     { label: 'a', detail: '()' }
   );
   const hint = toInlayHint({
@@ -104,8 +138,7 @@ test('null fields a server sends are left out, as a missing one is', () => {
     label: 'x',
     paddingLeft: null,
     paddingRight: null,
-  } as never);
+  });
   assert.equal('paddingLeft' in hint, false);
   assert.equal('paddingRight' in hint, false);
-  assert.equal('resultId' in (toSemanticTokens({ data: [], resultId: null }) ?? {}), false);
 });

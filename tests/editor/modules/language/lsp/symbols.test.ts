@@ -58,12 +58,12 @@ test('outlineSymbols drops a malformed symbol with its children and keeps the re
 });
 
 test('outlineSymbols keeps only the fields it checked', () => {
-  const [symbol] = outlineSymbols([
-    { ...documentSymbol('A'), detail: 4, containerName: 'c', extra: { deep: true } },
-  ]) ?? [{ name: '', kind: 0 }];
-  assert.equal(symbol.detail, undefined);
-  assert.equal(symbol.containerName, 'c');
-  assert.equal('extra' in symbol, false);
+  assert.deepEqual(
+    outlineSymbols([
+      { ...documentSymbol('A'), detail: 4, containerName: 'c', extra: { deep: true } },
+    ]),
+    [{ ...documentSymbol('A'), containerName: 'c' }]
+  );
 });
 
 test('outlineSymbols cuts a tree nested deeper than an outline can be, without recursing', () => {

@@ -6,7 +6,7 @@ import type { Disposable } from 'orca';
 import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
 import { disposeAll, type Model } from '../lsp/shared.ts';
-import { isDiagnosticList, toMarker, type LspDiagnostic } from './convert.ts';
+import { parseDiagnostics, toMarker, type LspDiagnostic } from './convert.ts';
 
 const MARKER_OWNER = 'phpantom';
 
@@ -30,8 +30,7 @@ function showDiagnostics(ctx: EditorContext, bridge: LspBridge): Disposable {
   };
   return disposeAll([
     bridge.onDiagnostics((diagnostics) => {
-      // Why skip: a list with something other than an object in it cannot be shown as markers.
-      if (isDiagnosticList(diagnostics)) set(diagnostics);
+      set(parseDiagnostics(diagnostics));
     }),
     bridge.onStatus((status) => {
       if (status.state !== 'ready') set([]);

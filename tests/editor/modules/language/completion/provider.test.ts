@@ -214,3 +214,93 @@ test('PHP and Blade register every character PHPantom completes after, the star 
     assert.deepEqual(triggerCharacters, PHPANTOM_TRIGGERS, language);
   }
 });
+
+test('the item sent to resolve is the one PHPantom sent, and its import comes back with it', async () => {
+  const range = { start: { line: 2, character: 0 }, end: { line: 2, character: 0 } };
+  const raw = { data: { id: 7 }, label: 'Money', unknown: { kept: true } };
+  const { provider, model, asked } = setup(
+    { completionProvider: { resolveProvider: true } },
+    {
+      'completionItem/resolve': { additionalTextEdits: [{ newText: 'use A;', range }] },
+      'textDocument/completion': [raw],
+    }
+  );
+  const completion = provider('registerCompletionItemProvider');
+  const context = { triggerKind: 0 };
+  const list = await completion.provideCompletionItems(model, position, context, token);
+  const resolved = await completion.resolveCompletionItem(list.suggestions[0], token);
+  assert.equal(asked[1]?.params, raw);
+  assert.equal(resolved.additionalTextEdits[0].text, 'use A;');
+});
+
+test('a resolved item that cannot be read leaves the suggestion as it was', async () => {
+  const { provider, model } = setup(
+    { completionProvider: { resolveProvider: true } },
+    {
+      'completionItem/resolve': { additionalTextEdits: [{ newText: 'use A;' }] },
+      'textDocument/completion': [{ label: 'Money' }],
+    }
+  );
+  const completion = provider('registerCompletionItemProvider');
+  const context = { triggerKind: 0 };
+  const list = await completion.provideCompletionItems(model, position, context, token);
+  const [suggestion] = list.suggestions;
+  assert.equal(await completion.resolveCompletionItem(suggestion, token), suggestion);
+});
+
+test('a suggestion replaces the range PHPantom names, or keeps its insert and replace ranges apart', async () => {
+  const at = (from: number, to: number) => ({
+    start: { line: 0, character: from },
+    end: { line: 0, character: to },
+  });
+  const shown = (from: number, to: number) => ({
+    endColumn: to,
+    endLineNumber: 1,
+    startColumn: from,
+    startLineNumber: 1,
+  });
+  const both = { insert: at(0, 2), newText: 'x', replace: at(0, 5) };
+  const { provider, model } = setup(
+    { completionProvider: {} },
+    {
+      'textDocument/completion': [
+        { label: 'one', textEdit: { newText: 'x', range: at(0, 2) } },
+        { label: 'two', textEdit: both },
+        { label: 'two, and an absent range', textEdit: { ...both, range: null } },
+        { label: 'broken', textEdit: { ...both, range: {} } },
+      ],
+    }
+  );
+  const { suggestions } = await provider('registerCompletionItemProvider').provideCompletionItems(
+    model,
+    position,
+    { triggerKind: 0 },
+    token
+  );
+  const apart = { insert: shown(1, 3), replace: shown(1, 6) };
+  assert.deepEqual(
+    suggestions.map((suggestion: any) => suggestion.range),
+    [shown(1, 3), apart, apart]
+  );
+});
+
+test('an answer that is no completion shows no suggestions, and null fields do not reach Monaco', async () => {
+  for (const [answer, count] of [
+    [{ items: 'abc' }, 0],
+    [null, 0],
+    [[{ filterText: null, insertText: null, label: 'a', sortText: null, textEdit: null }], 1],
+  ] as const) {
+    const { provider, model } = setup(
+      { completionProvider: {} },
+      { 'textDocument/completion': answer }
+    );
+    const { suggestions } = await provider('registerCompletionItemProvider').provideCompletionItems(
+      model,
+      position,
+      { triggerKind: 0 },
+      token
+    );
+    assert.equal(suggestions.length, count);
+    for (const suggestion of suggestions) assert.ok(!Object.values(suggestion).includes(null));
+  }
+});

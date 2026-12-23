@@ -8,7 +8,7 @@ import type { FeatureContext } from '../lsp/feature.ts';
 import { asksFor } from '../lsp/not-asked.ts';
 import { atCursor } from '../lsp/positions.ts';
 import { capability, disposeAll, listOrUndefined, noop } from '../lsp/shared.ts';
-import { isSignatureHelp, toSignatureHelp } from './convert.ts';
+import { parseSignatureHelp, toSignatureHelp } from './convert.ts';
 
 function registerSignatureHelp(feature: FeatureContext): Disposable {
   const { ask, capabilities, ctx, language, ours } = feature;
@@ -35,9 +35,8 @@ function registerSignatureHelp(feature: FeatureContext): Disposable {
         // Why passive: it is asked as someone types. One asked for by its command (invoked, 1) is treated the same.
         { kind: 'passive' }
       );
-      const help = isSignatureHelp(result) ? result : undefined;
-      if (help === undefined || !isTruthy(help.signatures?.length)) return null;
-      return { dispose: noop, value: toSignatureHelp(help) };
+      const help = parseSignatureHelp(result);
+      return help ? { dispose: noop, value: toSignatureHelp(help) } : null;
     },
     signatureHelpRetriggerCharacters: listOrUndefined(
       capability(capabilities, 'signatureHelpProvider', 'retriggerCharacters')

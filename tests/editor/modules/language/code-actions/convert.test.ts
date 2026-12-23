@@ -5,6 +5,8 @@ import { test } from 'node:test';
 
 import {
   diagnosticsTouching,
+  parseCodeAction,
+  parseCodeActions,
   toCodeAction,
 } from '../../../../../editor/src/modules/language/code-actions/convert.ts';
 import { toInlayHint } from '../../../../../editor/src/modules/language/inlay-hints/convert.ts';
@@ -39,6 +41,11 @@ test('a data-only action needs resolve; a bare command is dropped', () => {
     ),
     null
   );
+});
+
+// Why: `data` may be any JSON, null included, and only the server knows what its own null means.
+test('an action whose data is null can still be resolved', () => {
+  assert.equal(toCodeAction({ data: null, title: 't' }, U, M)?.needsResolve, true);
 });
 
 test('an action with edits to other files reports them', () => {
@@ -148,8 +155,7 @@ test('toCodeAction leaves out an empty kind, a false or missing isPreferred and 
 
 test('truthy non-boolean flags a server sends count as set', () => {
   assert.equal(
-    toCodeAction({ title: 't', data: 1, isPreferred: 1 } as never, 'file:///a.php', 'm')
-      ?.isPreferred,
+    toCodeAction({ title: 't', data: 1, isPreferred: 1 }, 'file:///a.php', 'm')?.isPreferred,
     true
   );
   const hint = toInlayHint({
@@ -157,7 +163,38 @@ test('truthy non-boolean flags a server sends count as set', () => {
     label: 'x',
     paddingLeft: 1,
     paddingRight: 'yes',
-  } as never);
+  });
   assert.equal(hint.paddingLeft, true);
   assert.equal(hint.paddingRight, true);
+});
+
+test('one malformed action is left out and the rest stay, each as sent; an answer that is no list has none', () => {
+  const edit = { changes: { [U]: [{ range: at(0, 0, 1), newText: 'x' }] } };
+  const first = { edit, title: 'first' };
+  const last = {
+    data: 1,
+    disabled: null,
+    edit: null,
+    isPreferred: null,
+    kind: null,
+    title: 'last',
+  };
+  for (const broken of [
+    null,
+    'a',
+    {},
+    { title: 7 },
+    { kind: 7, title: 't' },
+    { disabled: 'no', title: 't' },
+    { disabled: { reason: 7 }, title: 't' },
+    { edit: { changes: { [U]: [{ newText: 'x' }] } }, title: 't' },
+  ]) {
+    const kept = parseCodeActions([first, broken, last]);
+    assert.equal(kept?.length, 2, JSON.stringify(broken));
+    assert.equal(kept?.[0], first);
+    assert.equal(kept?.[1], last);
+    assert.equal(parseCodeAction(broken), null, JSON.stringify(broken));
+  }
+  assert.equal(parseCodeAction(first), first);
+  for (const odd of [null, undefined, {}, 'abc']) assert.equal(parseCodeActions(odd), null);
 });

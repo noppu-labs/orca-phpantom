@@ -1,22 +1,50 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // PHPantom's signature help answer, and its shape in Monaco.
-// The guards check only what the code branches on; the fields are taken as LSP types them.
 
 import { isRecord } from '../../../../../src/utils/json.ts';
-import { markdownValue, type Markup } from '../lsp/markdown.ts';
+import { isListOf, isNumber, isString, optional } from '../lsp/checks.ts';
+import { isLspText, markdownValue, type LspText } from '../lsp/markdown.ts';
 
 interface LspSignatureHelp {
   signatures: {
     label: string;
-    documentation?: string | Markup;
-    parameters?: { label: string | [number, number]; documentation?: string | Markup }[];
-    activeParameter?: number;
+    documentation?: LspText | null;
+    parameters?: { label: string | [number, number]; documentation?: LspText | null }[] | null;
+    activeParameter?: number | null;
   }[];
-  activeSignature?: number;
-  activeParameter?: number;
+  activeSignature?: number | null;
+  activeParameter?: number | null;
 }
 
-const isSignatureHelp = (value: unknown): value is LspSignatureHelp => isRecord(value);
+const LABEL_OFFSETS = 2;
+
+const isLabelOffsets = (value: unknown): boolean =>
+  Array.isArray(value) && value.length === LABEL_OFFSETS && isListOf(value, isNumber);
+
+const isParameter = (value: unknown): boolean =>
+  isRecord(value) &&
+  (isString(value.label) || isLabelOffsets(value.label)) &&
+  optional(value.documentation, isLspText);
+
+const isSignature = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.label) &&
+  optional(value.documentation, isLspText) &&
+  optional(value.parameters, (parameters) => isListOf(parameters, isParameter)) &&
+  optional(value.activeParameter, isNumber);
+
+const isSignatureHelp = (value: unknown): value is LspSignatureHelp =>
+  isRecord(value) &&
+  isListOf(value.signatures, isSignature) &&
+  optional(value.activeSignature, isNumber) &&
+  optional(value.activeParameter, isNumber);
+
+/**
+ * Signature help as sent, or null when it has no signature or any part of it is malformed.
+ * Why not only the malformed signature: leaving one out would shift the one `activeSignature` points at.
+ */
+const parseSignatureHelp = (value: unknown): LspSignatureHelp | null =>
+  isSignatureHelp(value) && value.signatures.length > 0 ? value : null;
 
 interface MonacoSignature {
   label: string;
@@ -45,4 +73,4 @@ const toSignatureHelp = (
   })),
 });
 
-export { isSignatureHelp, toSignatureHelp };
+export { parseSignatureHelp, toSignatureHelp };

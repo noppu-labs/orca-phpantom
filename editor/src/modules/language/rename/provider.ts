@@ -3,14 +3,14 @@
 
 import type { Disposable } from 'orca';
 
-import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
+import { isTruthy } from '../../../../../src/utils/json.ts';
 import { showNote } from '../../../platform/page/notes.ts';
 import type { FeatureContext } from '../lsp/feature.ts';
 import { asksFor } from '../lsp/not-asked.ts';
 import { atCursor, fromLspRange } from '../lsp/positions.ts';
 import { canceled, capability, disposeAll } from '../lsp/shared.ts';
-import { EDIT_NOTE, isWorkspaceEdit, splitWorkspaceEdit } from '../lsp/workspace-edit.ts';
-import { renameRange, renameReachesOtherFiles } from './convert.ts';
+import { EDIT_NOTE, parseWorkspaceEdit, splitWorkspaceEdit } from '../lsp/workspace-edit.ts';
+import { parsePrepareRename, renameReachesOtherFiles } from './convert.ts';
 
 function registerRename(feature: FeatureContext): Disposable {
   const { ask, capabilities, ctx, documentUri, language, ours } = feature;
@@ -27,8 +27,9 @@ function registerRename(feature: FeatureContext): Disposable {
       const result = await ask('textDocument/rename', { ...atCursor(position), newName }, token, {
         kind: 'user',
       });
-      if (!isTruthy(result)) return null;
-      const split = splitWorkspaceEdit(isWorkspaceEdit(result) ? result : null, documentUri());
+      const edit = parseWorkspaceEdit(result);
+      if (!edit) return null;
+      const split = splitWorkspaceEdit(edit, documentUri());
       if (split.otherFiles > 0) {
         const reason = renameReachesOtherFiles(split.otherFiles);
         // Why a note too: standalone Monaco only logs a rename's reject reason to the console.
@@ -42,12 +43,12 @@ function registerRename(feature: FeatureContext): Disposable {
     resolveRenameLocation: prepares
       ? async (textModel, position, token) => {
           if (!ours(textModel)) return null;
-          const result = await ask('textDocument/prepareRename', atCursor(position), token, {
-            kind: 'user',
-          });
+          const answer = parsePrepareRename(
+            await ask('textDocument/prepareRename', atCursor(position), token, { kind: 'user' })
+          );
           if (token.isCancellationRequested) throw canceled();
           // Why reject: with nothing returned Monaco would offer to rename the word under the cursor.
-          if (!isTruthy(result)) {
+          if (answer === null) {
             return {
               range: new monaco.Range(
                 position.lineNumber,
@@ -60,9 +61,9 @@ function registerRename(feature: FeatureContext): Disposable {
             };
           }
           // The server either leaves the range to the client ...
-          if (isRecord(result) && isTruthy(result.defaultBehavior)) return null;
+          if (answer === 'default') return null;
           // ... or sends a range, alone or with a placeholder. Why not show the placeholder: for a class PHPantom 1.1.0 sends the fully qualified name while the range and the new name are the short one.
-          const range = fromLspRange(renameRange(result));
+          const range = fromLspRange(answer.range);
           return { range, text: textModel.getValueInRange(range) };
         }
       : undefined,

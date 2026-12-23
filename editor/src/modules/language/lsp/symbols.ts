@@ -4,38 +4,46 @@
 import { MAX_OUTLINE_DEPTH } from '../../../../../src/constants/outline.ts';
 import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
+import { isNumber, isString } from './checks.ts';
 import { copyRange, isRange } from './positions.ts';
 
-interface LspSymbol {
+interface SymbolFields {
   name: string;
   detail?: string;
   kind: number;
-  range?: LspRange;
-  selectionRange?: LspRange;
-  location?: { range: LspRange };
   children?: LspSymbol[];
   containerName?: string;
 }
+
+/** A document symbol, with its ranges, or a symbol information, with its location. */
+type LspSymbol = SymbolFields &
+  (
+    | { range: LspRange; selectionRange: LspRange; location?: undefined }
+    | { location: { range: LspRange }; range?: undefined; selectionRange?: undefined }
+  );
 
 /** Told how many symbols the worker cut from each outline that arrives; 0 when it arrived whole. */
 type NoteOutlineCut = (dropped: number) => void;
 
 function copyOutlineSymbol(value: unknown): LspSymbol | null {
-  if (!isRecord(value) || typeof value.name !== 'string') return null;
-  const { kind } = value;
-  if (typeof kind !== 'number' || !Number.isFinite(kind)) return null;
-  const symbol: LspSymbol = { kind, name: value.name };
-  if (typeof value.detail === 'string') symbol.detail = value.detail;
-  if (typeof value.containerName === 'string') symbol.containerName = value.containerName;
+  if (!isRecord(value) || !isString(value.name) || !isNumber(value.kind)) return null;
+  const fields: SymbolFields = {
+    kind: value.kind,
+    name: value.name,
+    ...(isString(value.detail) ? { detail: value.detail } : {}),
+    ...(isString(value.containerName) ? { containerName: value.containerName } : {}),
+  };
   if (isRange(value.range) && isRange(value.selectionRange)) {
-    symbol.range = copyRange(value.range);
-    symbol.selectionRange = copyRange(value.selectionRange);
-  } else if (isRecord(value.location) && isRange(value.location.range)) {
-    symbol.location = { range: copyRange(value.location.range) };
-  } else {
-    return null;
+    return {
+      ...fields,
+      range: copyRange(value.range),
+      selectionRange: copyRange(value.selectionRange),
+    };
   }
-  return symbol;
+  if (isRecord(value.location) && isRange(value.location.range)) {
+    return { ...fields, location: { range: copyRange(value.location.range) } };
+  }
+  return null;
 }
 
 /**

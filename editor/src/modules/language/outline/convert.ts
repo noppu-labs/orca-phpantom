@@ -17,13 +17,7 @@ interface MonacoDocumentSymbol {
 /** Document symbols (tree or flat list) in Monaco's shape. LSP's symbol kinds are Monaco's plus one. */
 function toDocumentSymbols(symbols: LspSymbol[] | null | undefined): MonacoDocumentSymbol[] {
   return (symbols ?? []).map((symbol) => {
-    const range = fromLspRange(
-      symbol.range ??
-        symbol.location?.range ?? {
-          end: { character: 0, line: 0 },
-          start: { character: 0, line: 0 },
-        }
-    );
+    const range = fromLspRange(symbol.range ?? symbol.location.range);
     return {
       detail: symbol.detail ?? symbol.containerName ?? '',
       kind: Math.max(0, symbol.kind - 1),

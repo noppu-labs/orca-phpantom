@@ -7,14 +7,14 @@ import { isTruthy } from '../../../../../src/utils/json.ts';
 import type { FeatureContext } from '../lsp/feature.ts';
 import { asksFor } from '../lsp/not-asked.ts';
 import { capability, disposeAll, noop } from '../lsp/shared.ts';
-import { isSemanticTokensLegend, toSemanticTokens } from './convert.ts';
+import { parseLegend, parseSemanticTokens, toSemanticTokens } from './convert.ts';
 
 function registerSemanticTokens(feature: FeatureContext): Disposable {
   const { ask, bridge, capabilities, ctx, language, ours } = feature;
-  const legend = capability(capabilities, 'semanticTokensProvider', 'legend');
+  const legend = parseLegend(capability(capabilities, 'semanticTokensProvider', 'legend'));
   if (
     !asksFor(language, 'semanticTokens') ||
-    !isSemanticTokensLegend(legend) ||
+    !legend ||
     !isTruthy(capability(capabilities, 'semanticTokensProvider', 'full'))
   ) {
     return disposeAll([]);
@@ -30,13 +30,13 @@ function registerSemanticTokens(feature: FeatureContext): Disposable {
       onDidChange: changed.event,
       async provideDocumentSemanticTokens(textModel, _lastResultId, token) {
         if (!ours(textModel)) return null;
-        const tokens = toSemanticTokens(
+        const tokens = parseSemanticTokens(
           await ask('textDocument/semanticTokens/full', {}, token, { kind: 'background' })
         );
         // Why throw: Monaco wipes the colouring on an empty answer but keeps it on an error, and a message with "busy" in it is not reported.
-        // No answer means not now, not "no tokens".
+        // No answer means not now, not "no tokens", and one that cannot be read says no more.
         if (!tokens) throw new Error('PHPantom is busy');
-        return tokens;
+        return toSemanticTokens(tokens);
       },
       releaseDocumentSemanticTokens: noop,
     }),
