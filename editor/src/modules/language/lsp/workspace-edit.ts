@@ -51,7 +51,7 @@ const parseWorkspaceEdit = (value: unknown): LspWorkspaceEdit | null =>
 /**
  * The edits of each file by its `uriKey`, since a server may spell one file's URI two ways, and how many
  * files are created, renamed or deleted. LSP sends an edit as `documentChanges` or as `changes`; where
- * both are there they say the same, and the first is the one to read.
+ * both hold something they say the same, and the first is the one to read.
  */
 function editsByFile({ changes, documentChanges }: LspWorkspaceEdit): {
   byFile: Map<string, LspTextEdit[]>;
@@ -63,7 +63,7 @@ function editsByFile({ changes, documentChanges }: LspWorkspaceEdit): {
     byFile.set(key, [...(byFile.get(key) ?? []), ...edits]);
   };
   let fileOperations = 0;
-  if (isAbsent(documentChanges)) {
+  if (isAbsent(documentChanges) || documentChanges.length === 0) {
     for (const [uri, edits] of Object.entries(changes ?? {})) add(uri, edits);
     return { byFile, fileOperations };
   }

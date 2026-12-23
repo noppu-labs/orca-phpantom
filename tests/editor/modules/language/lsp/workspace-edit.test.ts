@@ -65,6 +65,11 @@ test('an edit sent both ways is made once', () => {
   assert.equal(split.otherFiles, 0);
 });
 
+test('an empty documentChanges does not hide the changes beside it', () => {
+  const changes = { 'file:///a': [{ range: origin, newText: 'x' }] };
+  assert.equal(splitWorkspaceEdit({ changes, documentChanges: [] }, 'file:///a').own.length, 1);
+});
+
 test('splitWorkspaceEdit keeps nothing for the document when its key is empty', () => {
   const edit = { range: origin, newText: 'x' };
   assert.deepEqual(splitWorkspaceEdit({ changes: { '': [edit] } }, ''), {
