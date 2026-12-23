@@ -1,16 +1,12 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // The places an answer leads to, for navigation and for the code lenses that list places, and the note for a list that was cut.
 
+import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
 import { sameUri } from '../../../../../src/utils/uri.ts';
-import { fromLspRange, isRange, type LspRange, type MonacoRange } from './positions.ts';
+import { fromLspRange, isRange, type Place } from './positions.ts';
 
 const NAVIGATION_NOTE = 'phpantom-navigation';
-
-interface Location {
-  uri: string;
-  range: MonacoRange;
-}
 
 type LspLocation =
   | { uri: string; range: LspRange }
@@ -19,7 +15,7 @@ type LspLocation =
 const isLocation = (value: unknown): value is LspLocation => isRecord(value);
 
 /** Locations (or links) as plain {uri, range}, whichever shape the server used, or none. */
-function normalizeLocations(result: unknown): { uri: string; range: MonacoRange }[] {
+function normalizeLocations(result: unknown): Place[] {
   let list: unknown[] = [];
   if (Array.isArray(result)) list = result;
   else if (isTruthy(result)) list = [result];
@@ -46,7 +42,7 @@ const isPlace = (value: unknown): boolean => {
 };
 
 /** Results in the open document point at the editor's model; the rest keep their `file:` URIs. */
-function mapLocations(locations: Location[], documentUri: string, modelUri: string): Location[] {
+function mapLocations(locations: Place[], documentUri: string, modelUri: string): Place[] {
   return locations.map((location) =>
     sameUri(location.uri, documentUri) ? { ...location, uri: modelUri } : location
   );
@@ -60,4 +56,3 @@ const cutNoteFor = (shown: number, cut: number): string | null =>
   cut > 0 ? cutResultsNote(shown, cut) : null;
 
 export { NAVIGATION_NOTE, normalizeLocations, isPlace, mapLocations, cutResultsNote, cutNoteFor };
-export type { Location };

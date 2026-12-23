@@ -2,9 +2,10 @@
 // Completion answers in Monaco's shape.
 // The guards check only what the code branches on; the fields are taken as LSP types them.
 
+import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
 import { markdownValue, type toMarkdown } from '../lsp/markdown.ts';
-import type { LspRange, MonacoRange } from '../lsp/positions.ts';
+import type { MonacoRange } from '../lsp/positions.ts';
 import { toMonacoEdit, type LspTextEdit } from '../lsp/text-edits.ts';
 
 const COMPLETION_KIND_NAMES = {

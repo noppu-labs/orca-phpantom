@@ -2,6 +2,9 @@
 // Monaco's reading features answered by PHPantom through the bridge: completion, hover, signature help, semantic colouring, inlay hints and the outline.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 
+import type { Disposable } from 'orca';
+
+import type { LspPosition } from '../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
@@ -18,7 +21,7 @@ import { isHover } from './hover/convert.ts';
 import { inlayHintsWanted, isInlayHintList, toInlayHint } from './inlay-hints/convert.ts';
 import { markdownValue, toMarkdown } from './lsp/markdown.ts';
 import { asksFor } from './lsp/not-asked.ts';
-import { fromLspRange, toLspPosition, toLspRange, type LspPosition } from './lsp/positions.ts';
+import { fromLspRange, toLspPosition, toLspRange } from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -27,7 +30,6 @@ import {
   listOrUndefined,
   noop,
   withSignal,
-  type Disposable,
   type Model,
 } from './lsp/shared.ts';
 import { outlineSymbols } from './lsp/symbols.ts';

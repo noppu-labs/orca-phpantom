@@ -2,8 +2,9 @@
 // Diagnostics as Monaco markers.
 // The guards check only what the code branches on; the fields are taken as LSP types them.
 
+import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
-import { fromLspRange, type LspRange, type MonacoRange } from '../lsp/positions.ts';
+import { fromLspRange, type MonacoRange } from '../lsp/positions.ts';
 
 // LSP's DiagnosticSeverity (1 is error) and Monaco's MarkerSeverity.
 const LSP_WARNING = 2;

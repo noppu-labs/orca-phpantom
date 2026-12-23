@@ -2,7 +2,8 @@
 // LSP's text edits in Monaco's shape.
 // The guards check only what the code branches on; the fields are taken as LSP types them.
 
-import { fromLspRange, type LspRange, type MonacoRange } from './positions.ts';
+import type { LspRange } from '../../../../../src/protocol.ts';
+import { fromLspRange, type MonacoRange } from './positions.ts';
 
 interface LspTextEdit {
   range: LspRange;

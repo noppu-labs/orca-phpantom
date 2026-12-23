@@ -2,6 +2,7 @@
 // No Monaco here, so Node can test it with fakes.
 
 import type {
+  Disposable,
   PluginPanelEvents,
   PluginRequestInput,
   PluginRequestOutput,
@@ -20,9 +21,6 @@ import { BlameRefusedError } from './blame-refused.ts';
 import { isRateLimited, Pacer } from './pacer.ts';
 import { chunkText, splitChanges } from './split.ts';
 
-interface Disposable {
-  dispose: () => void;
-}
 type Ready = AttachStatus & { state: 'ready' };
 
 interface WorkspaceContext {

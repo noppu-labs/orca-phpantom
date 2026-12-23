@@ -1,11 +1,12 @@
 // Opening what Monaco would open in another editor: the worker opens the file in an Orca tab.
 
+import type { Disposable } from 'orca';
+
 import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import { showNote } from '../../../platform/page/notes.ts';
 import type { LspBridge } from '../../bridge/bridge.ts';
 import { NAVIGATION_NOTE } from '../lsp/places.ts';
 import { toLspRange, type MonacoRange } from '../lsp/positions.ts';
-import type { Disposable } from '../lsp/shared.ts';
 
 const NAVIGATE_NOTES = {
   'failed': "PHPantom couldn't open that file.",

@@ -1,11 +1,10 @@
 // The read-only models that stand for the files a peek or a Cmd-hover previews: Monaco shows only models it has.
 // Nothing here takes Monaco, so Node can test it.
 
-import type { Location } from '../lsp/places.ts';
-import type { Disposable } from '../lsp/shared.ts';
+import type { Disposable } from 'orca';
 
-// The worker reads at most this many files per peek (PEEK_MAX_FILES in src/controllers/router.ts); asking for more only makes the request bigger, and a long list of URIs could pass Orca's 64 KiB request limit.
-const PEEK_MAX_FILES = 25;
+import { PEEK_MAX_FILES } from '../../../../../src/constants/peek.ts';
+import type { Place } from '../lsp/positions.ts';
 
 // Preview models kept at once; each holds a whole file.
 const PEEK_MODEL_LIMIT = 30;
@@ -15,11 +14,11 @@ const PEEK_MODEL_LIMIT = 30;
  * not read. `keepUnread` keeps them all: a definition is gone to through the opener, which needs no preview.
  */
 function afterPeek(
-  locations: Location[],
+  locations: Place[],
   asked: string[],
   read: string[],
   keepUnread: boolean
-): { shown: Location[]; left: number } {
+): { shown: Place[]; left: number } {
   if (keepUnread) return { left: 0, shown: locations };
   const got = new Set(read);
   const missing = new Set(asked.filter((uri) => !got.has(uri)));

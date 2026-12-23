@@ -7,11 +7,9 @@ import { sameUri } from '../../../../../src/utils/uri.ts';
 import type { MonacoRange } from './positions.ts';
 import { toMonacoEdit, type LspTextEdit } from './text-edits.ts';
 
+/** A file created, renamed or deleted. Only that there is one matters here, so its other fields are left out. */
 interface LspFileOperation {
   kind: 'create' | 'rename' | 'delete';
-  uri?: string;
-  oldUri?: string;
-  newUri?: string;
 }
 
 interface LspWorkspaceEdit {

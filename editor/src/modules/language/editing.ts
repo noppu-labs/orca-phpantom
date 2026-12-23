@@ -2,6 +2,9 @@
 // Monaco's editing features answered by PHPantom through the bridge: going to definitions and references, code lenses, formatting, rename and code actions.
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 
+import type { Disposable } from 'orca';
+
+import type { LspPosition } from '../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import { languageOfName } from '../../../../src/utils/language.ts';
 import { isFileUri } from '../../../../src/utils/uri.ts';
@@ -21,13 +24,7 @@ import { registerCodeLenses } from './code-lenses/provider.ts';
 import { diagnosticsOf } from './diagnostics/provider.ts';
 import { asksFor } from './lsp/not-asked.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE, normalizeLocations } from './lsp/places.ts';
-import {
-  fromLspRange,
-  toLspPosition,
-  toLspRange,
-  type LspPosition,
-  type MonacoRange,
-} from './lsp/positions.ts';
+import { fromLspRange, toLspPosition, toLspRange, type Place } from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -36,7 +33,6 @@ import {
   listOrUndefined,
   noop,
   withSignal,
-  type Disposable,
   type Model,
 } from './lsp/shared.ts';
 import { isTextEditList, toMonacoEdit } from './lsp/text-edits.ts';
@@ -127,10 +123,10 @@ function registerEditingProviders(
    * unless `keepUnread`: going to a definition goes through the opener and needs no preview.
    */
   const withPreviews = async (
-    locations: { uri: string; range: MonacoRange }[],
+    locations: Place[],
     token: monaco.CancellationToken,
     keepUnread: boolean
-  ): Promise<{ uri: string; range: MonacoRange }[]> => {
+  ): Promise<Place[]> => {
     const files = [...new Set(locations.map((location) => location.uri))].filter((uri) =>
       isFileUri(uri)
     );

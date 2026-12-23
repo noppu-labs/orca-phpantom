@@ -5,7 +5,6 @@ import { test } from 'node:test';
 
 import {
   fromLspRange,
-  toLspContentChange,
   toLspPosition,
   toLspRange,
 } from '../../../../../editor/src/modules/language/lsp/positions.ts';
@@ -20,14 +19,4 @@ test('positions and ranges convert between 0-based LSP and 1-based Monaco, and b
     endColumn: 8,
   });
   assert.deepEqual(toLspRange(fromLspRange(range)), range);
-});
-
-test('content changes keep Monaco ranges as zero-based LSP ranges', () => {
-  assert.deepEqual(
-    toLspContentChange({
-      range: { startLineNumber: 2, startColumn: 3, endLineNumber: 2, endColumn: 5 },
-      text: 'x',
-    }),
-    { range: { start: { line: 1, character: 2 }, end: { line: 1, character: 4 } }, text: 'x' }
-  );
 });

@@ -2,9 +2,9 @@
 // Inlay hints in Monaco's shape, and which languages have them.
 // The guards check only what the code branches on; the fields are taken as LSP types them.
 
+import type { LspPosition } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
 import { asksFor } from '../lsp/not-asked.ts';
-import type { LspPosition } from '../lsp/positions.ts';
 
 interface LspInlayHint {
   position: LspPosition;

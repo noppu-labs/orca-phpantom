@@ -2,8 +2,9 @@
 // Code actions as Monaco takes them, and the diagnostics a request for them sends back.
 // The guards check only what the code branches on; the fields are taken as LSP types them.
 
+import type { LspPosition, LspRange } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
-import type { LspPosition, LspRange, MonacoRange } from '../lsp/positions.ts';
+import type { MonacoRange } from '../lsp/positions.ts';
 import { splitWorkspaceEdit, type LspWorkspaceEdit } from '../lsp/workspace-edit.ts';
 
 interface MonacoWorkspaceEdit {

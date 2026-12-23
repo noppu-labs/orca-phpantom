@@ -1,17 +1,12 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Code lenses: which have a line to sit on, and the places their commands lead to.
 
+import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
 import { sameUri } from '../../../../../src/utils/uri.ts';
 import { asksFor } from '../lsp/not-asked.ts';
 import { isPlace, normalizeLocations } from '../lsp/places.ts';
-import {
-  fromLspRange,
-  isPosition,
-  isRange,
-  type LspRange,
-  type MonacoRange,
-} from '../lsp/positions.ts';
+import { fromLspRange, isPosition, isRange, type Place } from '../lsp/positions.ts';
 
 interface LspCommand {
   title: string;
@@ -41,8 +36,10 @@ const LENS_PLACE_COMMANDS = new Set([
 interface LensTargets {
   /** Where the list of places opens from, in the open document; null when the command starts in another file, so the lens's own line is used. */
   anchor: { lineNumber: number; column: number } | null;
-  locations: { uri: string; range: MonacoRange }[];
+  locations: Place[];
 }
+
+type Anchor = NonNullable<LensTargets['anchor']>;
 
 /**
  * The places a lens command leads to, or null when it leads nowhere: a placeholder, a count of
@@ -78,4 +75,4 @@ const codeLensWanted = (language: string, capabilities: Record<string, unknown>)
   Boolean(capabilities.codeLensProvider) && asksFor(language, 'codeLens');
 
 export { isCodeLens, codeLensList, lensTargets, codeLensWanted };
-export type { LspCommand, LspCodeLens };
+export type { Anchor, LspCommand, LspCodeLens };

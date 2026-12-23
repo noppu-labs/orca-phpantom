@@ -2,9 +2,9 @@
 // PHPantom's hover answer.
 // The guards check only what the code branches on; the fields are taken as LSP types them.
 
+import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
 import type { MarkedString, Markup } from '../lsp/markdown.ts';
-import type { LspRange } from '../lsp/positions.ts';
 
 interface LspHover {
   contents: MarkedString | MarkedString[] | Markup;

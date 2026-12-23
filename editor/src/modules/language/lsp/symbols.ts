@@ -2,8 +2,9 @@
 // The outline PHPantom answers with, checked and copied: the outline provider and the author rows both read it.
 
 import { MAX_OUTLINE_DEPTH } from '../../../../../src/constants/outline.ts';
+import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
-import { copyRange, isRange, type LspRange } from './positions.ts';
+import { copyRange, isRange } from './positions.ts';
 
 interface LspSymbol {
   name: string;
