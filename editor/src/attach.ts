@@ -1,11 +1,12 @@
 // The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
+
 import type { AttachStatus } from '../../src/protocol.ts';
 import { installAuthorLens } from './author-lens.ts';
 import type { AuthorState } from './author-rows.ts';
-import { LspBridge, type DocumentSource } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
 import { installGitGutter } from './git-gutter.ts';
 import { fromLspRange, toLspContentChange } from './lsp-convert.ts';
+import { LspBridge, type DocumentSource } from './modules/bridge/bridge.ts';
 import { installOpener } from './navigation.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
 import { clearNote, showNote } from './platform/monaco/notes.ts';

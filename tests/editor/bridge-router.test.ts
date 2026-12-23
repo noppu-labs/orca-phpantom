@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 // The bridge against the real router (and the fake language server), not against a scripted host: the two halves of the protocol have to agree on chunks, versions, lengths, resyncs and sessions.
 import { afterEach, assert, test } from 'orca/testing';
 
-import { LspBridge, type BridgeHost } from '../../editor/src/bridge.ts';
+import { LspBridge, type BridgeHost } from '../../editor/src/modules/bridge/bridge.ts';
 import { Router, type RouterHost } from '../../src/controllers/router.ts';
 import { PhpantomServer } from '../../src/services/lsp/server.ts';
 import { ORCA_MAX_OBJECTS, orcaSize } from '../../src/utils/size.ts';

@@ -1,5 +1,6 @@
 // Keeps one editor's document attached to PHPantom through the worker: opens it in chunks, streams incremental changes, forwards LSP requests, and opens it again when the worker or its server restarts or the frame turns out to belong to another workspace.
 // No Monaco here, so Node can test it with fakes.
+
 import type {
   PluginPanelEvents,
   PluginRequestInput,
@@ -7,9 +8,14 @@ import type {
   PluginRequests,
 } from 'orca';
 
-import { STALE_VERSION } from '../../src/constants/blame.ts';
-import type { AttachStatus, Language, LspContentChange, LspRange } from '../../src/protocol.ts';
-import { isTruthy } from '../../src/utils/json.ts';
+import { STALE_VERSION } from '../../../../src/constants/blame.ts';
+import type {
+  AttachStatus,
+  Language,
+  LspContentChange,
+  LspRange,
+} from '../../../../src/protocol.ts';
+import { isTruthy } from '../../../../src/utils/json.ts';
 import { BlameRefusedError } from './blame-refused.ts';
 import { isRateLimited, Pacer } from './pacer.ts';
 import { chunkText, splitChanges } from './split.ts';

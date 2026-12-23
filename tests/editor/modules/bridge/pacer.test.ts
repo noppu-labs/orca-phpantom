@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing';
 
-import { isRateLimited, Pacer } from '../../editor/src/pacer.ts';
+import { isRateLimited, Pacer } from '../../../../editor/src/modules/bridge/pacer.ts';
 
 /** A refusal as Orca's frame shell builds it: an Error with `code`, `retryable` and, sometimes, `retryAfterMs`. */
 function hostError(code: string, message: string, retryAfterMs?: number): Error {

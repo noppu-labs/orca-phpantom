@@ -1,12 +1,16 @@
 import { assert, test } from 'orca/testing';
 
-import { BlameRefusedError } from '../../editor/src/blame-refused.ts';
-import { LspBridge, type BridgeHost, type WorkspaceContext } from '../../editor/src/bridge.ts';
-import { encodedSize } from '../../editor/src/split.ts';
-import { STALE_VERSION } from '../../src/constants/blame.ts';
-import type { AttachStatus } from '../../src/protocol.ts';
-import { DocumentMirror } from '../../src/services/lsp/mirror.ts';
-import { source } from '../helpers/fake-source.ts';
+import { BlameRefusedError } from '../../../../editor/src/modules/bridge/blame-refused.ts';
+import {
+  LspBridge,
+  type BridgeHost,
+  type WorkspaceContext,
+} from '../../../../editor/src/modules/bridge/bridge.ts';
+import { encodedSize } from '../../../../editor/src/modules/bridge/split.ts';
+import { STALE_VERSION } from '../../../../src/constants/blame.ts';
+import type { AttachStatus } from '../../../../src/protocol.ts';
+import { DocumentMirror } from '../../../../src/services/lsp/mirror.ts';
+import { source } from '../../../helpers/fake-source.ts';
 
 // Short timings so the tests run in milliseconds; the defaults are the brief's (seconds).
 const FAST = {

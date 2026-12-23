@@ -1,8 +1,9 @@
 // Orca's frame API as a BridgeHost, and the code lens and author lens settings as the frame follows them. No Monaco here, so its save hook can be tested against Orca's mock host.
+
 import type { PluginRequestArgs } from 'orca';
 
 import type { AuthorMode, AuthorState } from '../../author-rows.ts';
-import type { BridgeHost, WorkspaceContext } from '../../bridge.ts';
+import type { BridgeHost, WorkspaceContext } from '../../modules/bridge/bridge.ts';
 
 function context(
   value: { workspaceId?: string; branch: string; displayName: string } | null

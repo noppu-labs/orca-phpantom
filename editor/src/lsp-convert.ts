@@ -1,4 +1,5 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
+
 import { MAX_OUTLINE_DEPTH } from '../../src/constants/outline.ts';
 import type { Language, LspContentChange } from '../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../src/utils/json.ts';

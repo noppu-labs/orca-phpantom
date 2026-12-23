@@ -1,4 +1,5 @@
 // The author row over each class and method: Git's blame of the live text and PHPantom's outline, drawn as a Monaco view zone above the code-lens row.
+
 import type { GitBlame } from '../../src/protocol.ts';
 import { isRecord } from '../../src/utils/json.ts';
 import {
@@ -8,11 +9,11 @@ import {
   type AuthorRow,
   type AuthorState,
 } from './author-rows.ts';
-import { BlameRefusedError } from './blame-refused.ts';
-import type { LspBridge } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
 import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from './git-gutter.ts';
 import { outlineSymbols, type LspSymbol } from './lsp-convert.ts';
+import { BlameRefusedError } from './modules/bridge/blame-refused.ts';
+import type { LspBridge } from './modules/bridge/bridge.ts';
 import { noteOutlineCut } from './outline-note.ts';
 import type { monaco } from './platform/monaco/monaco.ts';
 

@@ -1,5 +1,6 @@
 // Adapted from actus7/orca-autocomplete editor/src/main.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // The bundle's entry: start the editor, or say on the page why it could not start.
+
 import { attachLanguageServer } from './attach.ts';
 import { startEditor } from './editor.ts';
 
