@@ -56,4 +56,4 @@ function markdownValue(contents: LspText | undefined | null): { value: string } 
 }
 
 export { isMarkup, isMarkupContent, toMarkdown, markdownValue };
-export type { LspText, MarkedString, Markup };
+export type { LspText, Markup };

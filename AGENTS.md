@@ -106,12 +106,13 @@ editor/
 │   │       ├── lsp/                # what several features read, send or are given; pure, except feature.ts and shared.ts
 │   │       │   ├── feature.ts      # FeatureContext: the model, the bridge, the capabilities and requests that end when Monaco cancels them
 │   │       │   ├── shared.ts       # cancellation, disposal, reading capabilities
+│   │       │   ├── checks.ts       # the checks every parse is made of: optional, isListOf, isString, isNumber
 │   │       │   ├── positions.ts    # LSP <-> Monaco positions and ranges, the checks on them; Place
-│   │       │   ├── text-edits.ts   # toMonacoEdit: LSP text edits in Monaco's shape
-│   │       │   ├── workspace-edit.ts # splitWorkspaceEdit: the edits to the open document, and how many other files an edit reaches
+│   │       │   ├── text-edits.ts   # isTextEditList and toMonacoEdit: LSP text edits checked, and in Monaco's shape
+│   │       │   ├── workspace-edit.ts # parseWorkspaceEdit, all or nothing; splitWorkspaceEdit: the edits to the open document, and how many other files an edit reaches
 │   │       │   ├── markdown.ts     # hover and documentation text of any LSP shape as Markdown
 │   │       │   ├── symbols.ts      # outlineSymbols: the outline checked and copied, for the outline and the author rows
-│   │       │   ├── places.ts       # normalizeLocations, mapLocations, isPlace: the places an answer leads to, and the note for a cut list
+│   │       │   ├── places.ts       # parseLocations, mapLocations, isPlace: the places an answer leads to, and the note for a cut list
 │   │       │   └── not-asked.ts    # asksFor: what the editor leaves unasked in Blade and Twig
 │   │       ├── completion/         # suggestions, their labels, kinds and trigger characters
 │   │       ├── hover/
@@ -181,7 +182,7 @@ Where new code goes:
 - `editor/src/modules/` holds one folder per domain.
 - Imports point down: `editor.ts` and `attach.ts` compose the modules, and the modules use `platform/`. A module never imports a composition file. `platform/` never imports a module, except for the types of the port that `frame-host.ts` implements (`BridgeHost`). Another domain takes only `language/lsp/` from the language domain. State that two modules share is built in `attach.ts` and passed in.
 - Lint checks these import directions, and where `monaco-editor` is imported (`eslint/no-restricted-imports` in `.oxlintrc.json`). It matches the path as the import writes it. When two blocks there match a file, the later one replaces the earlier one's patterns, so add a pattern to the existing block, or repeat its patterns in the new one. `tests/import-rules.test.ts` plants a bad import in each layer and expects lint to refuse it.
-- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions. What several features share goes in `lsp/`. A feature never imports another: state that two of them need is built in `register.ts` and passed in. A new feature is added to `register.ts` and to the rule in `.oxlintrc.json` that names every feature.
+- A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions and the `parse` that checks PHPantom's answer first. A malformed entry of a list is left out; an edit, or an answer whose parts depend on each other, is dropped whole. `null` in an optional field means absent, and what goes back to PHPantom stays the object it sent. What several features share goes in `lsp/`. A feature never imports another: state that two of them need is built in `register.ts` and passed in. A new feature is added to `register.ts` and to the rule in `.oxlintrc.json` that names every feature.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules
