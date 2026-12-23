@@ -5,9 +5,10 @@ import { test } from 'node:test';
 
 import {
   completionDetails,
-  completionItems,
   completionKindName,
   completionTriggers,
+  parseCompletion,
+  parseCompletionDetails,
   toCompletionLabel,
 } from '../../../../../editor/src/modules/language/completion/convert.ts';
 
@@ -41,8 +42,6 @@ test('what a server resolves for a completion item is turned into what Monaco ap
 test('a resolved item that adds nothing adds nothing, so what the list already showed stays', () => {
   assert.deepEqual(completionDetails({}), {});
   assert.deepEqual(completionDetails({ additionalTextEdits: [], documentation: '' }), {});
-  assert.deepEqual(completionDetails(null), {});
-  assert.deepEqual(completionDetails(undefined), {});
 });
 
 test('completion labels carry PHPantom label details', () => {
@@ -67,25 +66,102 @@ test('Twig also asks for completion after a dot and a bar; PHP and Blade ask onl
   assert.equal(completionTriggers('php', undefined), undefined);
 });
 
-// Odd answers: the guards branch as reading the fields directly would.
-test('completionItems reads a list or a CompletionList, and throws on items that are not a list', () => {
+test('parseCompletion reads a list or a CompletionList', () => {
   const item = { label: 'a' };
-  assert.deepEqual(completionItems([item]), [item]);
-  assert.deepEqual(completionItems({ isIncomplete: true, items: [item] }), [item]);
-  for (const nothing of [null, undefined, true, 'abc', 3, {}, { items: null }]) {
-    assert.deepEqual(completionItems(nothing), []);
-  }
-  for (const broken of [{ items: 'abc' }, { items: {} }, { items: 0 }]) {
-    assert.throws(() => completionItems(broken), TypeError);
-  }
-  // The same objects, not copies: resolving sends the server back exactly what it sent.
-  const list = [item];
-  assert.equal(completionItems(list), list);
+  assert.deepEqual(parseCompletion([item]), { incomplete: false, items: [item] });
+  assert.deepEqual(parseCompletion({ isIncomplete: true, items: [item] }), {
+    incomplete: true,
+    items: [item],
+  });
+  assert.deepEqual(parseCompletion({ items: [] }), { incomplete: false, items: [] });
+  // The same object, not a copy: resolving sends the server back exactly what it sent.
+  assert.equal(parseCompletion([item])?.items[0], item);
 });
 
-test('completionDetails of anything but an object is nothing', () => {
-  for (const odd of [true, 'abc', 3, [], [{ detail: 'x' }]]) {
-    assert.deepEqual(completionDetails(odd), {});
+test('an answer without a list of items is no completion', () => {
+  for (const odd of [null, undefined, true, 'abc', 3, {}]) {
+    assert.equal(parseCompletion(odd), null);
+  }
+  for (const items of [null, 'abc', {}, 0]) assert.equal(parseCompletion({ items }), null);
+});
+
+const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+
+test('one malformed item is left out and the rest stay, in order', () => {
+  const first = { label: 'first', textEdit: { newText: 'x', range } };
+  const last = { label: 'last', textEdit: { insert: range, newText: 'x', replace: range } };
+  for (const broken of [
+    null,
+    'a',
+    {},
+    { label: 7 },
+    { label: 'a', detail: 7 },
+    { label: 'a', documentation: 7 },
+    { label: 'a', labelDetails: 'x' },
+    { label: 'a', labelDetails: { detail: 7 } },
+    { label: 'a', labelDetails: { description: 7 } },
+    { label: 'a', insertText: 7 },
+    { label: 'a', filterText: 7 },
+    { label: 'a', sortText: 7 },
+    { label: 'a', kind: '7' },
+    { label: 'a', insertTextFormat: '2' },
+    { label: 'a', commitCharacters: '.' },
+    { label: 'a', commitCharacters: [7] },
+    { label: 'a', tags: 1 },
+    { label: 'a', textEdit: { newText: 'x' } },
+    { label: 'a', textEdit: { range } },
+    { label: 'a', textEdit: { insert: range, newText: 'x' } },
+  ]) {
+    assert.deepEqual(
+      parseCompletion([first, broken, last])?.items,
+      [first, last],
+      JSON.stringify(broken)
+    );
+  }
+});
+
+// Why: picked without its import, the suggestion would leave a name the file cannot resolve.
+test('an item whose import cannot be read is left out', () => {
+  const additionalTextEdits = [{ newText: 'use A;', range }, { newText: 'use C;' }];
+  assert.deepEqual(parseCompletion([{ additionalTextEdits, label: 'B' }])?.items, []);
+});
+
+test('null optional fields keep the item', () => {
+  const item = {
+    additionalTextEdits: null,
+    commitCharacters: null,
+    deprecated: null,
+    detail: null,
+    documentation: null,
+    filterText: null,
+    insertText: null,
+    insertTextFormat: null,
+    kind: null,
+    label: 'a',
+    labelDetails: null,
+    preselect: null,
+    sortText: null,
+    tags: null,
+    textEdit: null,
+  };
+  assert.equal(parseCompletion([item])?.items[0], item);
+  const details = { additionalTextEdits: null, detail: null, documentation: null };
+  assert.equal(parseCompletionDetails(details), details);
+  assert.deepEqual(completionDetails(details), {});
+  assert.equal(toCompletionLabel(item), 'a');
+});
+
+test('completion details with a malformed part are none', () => {
+  for (const odd of [null, undefined, true, 'abc', 3, [], [{ detail: 'x' }]]) {
+    assert.equal(parseCompletionDetails(odd), null);
+  }
+  for (const broken of [
+    { detail: 7 },
+    { documentation: 7 },
+    { additionalTextEdits: {} },
+    { additionalTextEdits: [{ newText: 'x' }] },
+  ]) {
+    assert.equal(parseCompletionDetails(broken), null, JSON.stringify(broken));
   }
 });
 

@@ -3,13 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isCodeAction } from '../../../../../editor/src/modules/language/code-actions/convert.ts';
-import { isHover } from '../../../../../editor/src/modules/language/hover/convert.ts';
 import {
   parseWorkspaceEdit,
   splitWorkspaceEdit,
 } from '../../../../../editor/src/modules/language/lsp/workspace-edit.ts';
-import { isSignatureHelp } from '../../../../../editor/src/modules/language/signature-help/convert.ts';
 
 test('splitWorkspaceEdit separates this document from other files', () => {
   const edit = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
@@ -26,15 +23,6 @@ test('splitWorkspaceEdit separates this document from other files', () => {
   assert.equal(split.own[0].text, 'x');
   assert.equal(split.otherFiles, 1);
   assert.deepEqual(splitWorkspaceEdit(null, 'file:///a'), { own: [], otherFiles: 0 });
-});
-
-test('object guards reject null, arrays and other values, as reading a field from them gave nothing', () => {
-  for (const guard of [isCodeAction, isHover, isSignatureHelp]) {
-    for (const odd of [null, undefined, true, 'abc', 3, []]) {
-      assert.equal(guard(odd), false);
-    }
-    assert.equal(guard({}), true);
-  }
 });
 
 const origin = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };

@@ -88,15 +88,15 @@ test('null fields a server sends are left out, as a missing one is', () => {
   );
   assert.deepEqual(completionDetails({ detail: null, additionalTextEdits: null }), {});
   assert.equal(
-    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: null } } as never),
+    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: null } }),
     'a'
   );
   assert.deepEqual(
-    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: 'C' } } as never),
+    toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: 'C' } }),
     { label: 'a', description: 'C' }
   );
   assert.deepEqual(
-    toCompletionLabel({ label: 'a', labelDetails: { detail: '()', description: null } } as never),
+    toCompletionLabel({ label: 'a', labelDetails: { detail: '()', description: null } }),
     { label: 'a', detail: '()' }
   );
   const hint = toInlayHint({

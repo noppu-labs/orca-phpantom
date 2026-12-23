@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  hasText,
   isAbsent,
   isListOf,
   isNumber,
@@ -33,4 +34,9 @@ test('a number is a finite one', () => {
   for (const odd of ['1', Number.NaN, Number.POSITIVE_INFINITY, null]) {
     assert.equal(isNumber(odd), false, String(odd));
   }
+});
+
+test('an optional text says something when it is there and not empty', () => {
+  assert.equal(hasText('a'), true);
+  for (const nothing of ['', null, undefined]) assert.equal(hasText(nothing), false);
 });

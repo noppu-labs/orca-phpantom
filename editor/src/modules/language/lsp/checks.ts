@@ -10,10 +10,14 @@ const optional = (value: unknown, check: (value: unknown) => boolean): boolean =
 
 const isString = (value: unknown): value is string => typeof value === 'string';
 
+/** Whether an optional text says anything: an empty one is left out as an absent one is. */
+const hasText = (value: string | null | undefined): value is string =>
+  !isAbsent(value) && value !== '';
+
 const isNumber = (value: unknown): value is number => Number.isFinite(value);
 
 /** Whether `value` is a list whose every entry passes `check`. */
 const isListOf = (value: unknown, check: (entry: unknown) => boolean): boolean =>
   Array.isArray(value) && value.every((entry) => check(entry));
 
-export { isAbsent, isListOf, isNumber, isString, optional };
+export { hasText, isAbsent, isListOf, isNumber, isString, optional };

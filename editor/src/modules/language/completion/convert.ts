@@ -1,12 +1,12 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // Completion answers in Monaco's shape.
-// The guards check only what the code branches on; the fields are taken as LSP types them.
 
 import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
-import { markdownValue, type toMarkdown } from '../lsp/markdown.ts';
-import type { MonacoRange } from '../lsp/positions.ts';
-import { toMonacoEdit, type LspTextEdit } from '../lsp/text-edits.ts';
+import { hasText, isListOf, isNumber, isString, optional } from '../lsp/checks.ts';
+import { isMarkup, markdownValue, type LspText } from '../lsp/markdown.ts';
+import { isRange, type MonacoRange } from '../lsp/positions.ts';
+import { isTextEditList, toMonacoEdit, type LspTextEdit } from '../lsp/text-edits.ts';
 
 const COMPLETION_KIND_NAMES = {
   1: 'Text',
@@ -41,13 +41,13 @@ type CompletionKindName = (typeof COMPLETION_KIND_NAMES)[keyof typeof COMPLETION
 const completionKindNames: Partial<Record<number, CompletionKindName>> = COMPLETION_KIND_NAMES;
 
 /** The name of Monaco's CompletionItemKind member for an LSP kind. */
-const completionKindName = (kind: number | undefined): CompletionKindName =>
+const completionKindName = (kind: number | null | undefined): CompletionKindName =>
   completionKindNames[kind ?? 1] ?? 'Text';
 
 interface LspCompletionDetails {
-  detail?: string;
-  documentation?: Parameters<typeof toMarkdown>[0];
-  additionalTextEdits?: LspTextEdit[];
+  detail?: string | null;
+  documentation?: LspText | null;
+  additionalTextEdits?: LspTextEdit[] | null;
 }
 
 /** A completion's edit: a plain text edit, or LSP's insert and replace ranges. */
@@ -57,71 +57,102 @@ type LspCompletionEdit =
 
 interface LspCompletionItem extends LspCompletionDetails {
   label: string;
-  labelDetails?: { detail?: string; description?: string };
-  kind?: number;
-  textEdit?: LspCompletionEdit;
-  insertText?: string;
-  insertTextFormat?: number;
-  filterText?: string;
-  sortText?: string;
-  preselect?: boolean;
-  commitCharacters?: string[];
-  deprecated?: boolean;
-  tags?: number[];
+  labelDetails?: { detail?: string | null; description?: string | null } | null;
+  kind?: number | null;
+  textEdit?: LspCompletionEdit | null;
+  insertText?: string | null;
+  insertTextFormat?: number | null;
+  filterText?: string | null;
+  sortText?: string | null;
+  commitCharacters?: string[] | null;
+  tags?: number[] | null;
+  // Flags are read by their truthiness, so they are never checked.
+  preselect?: unknown;
+  deprecated?: unknown;
 }
 
-const isCompletionDetails = (value: unknown): value is LspCompletionDetails => isRecord(value);
-
-const isCompletionItemList = (value: unknown): value is LspCompletionItem[] => Array.isArray(value);
-
-/** A completion answer's items, from a bare list or a CompletionList; none when there is neither. */
-function completionItems(result: unknown): LspCompletionItem[] {
-  let items: unknown = [];
-  if (Array.isArray(result)) items = result;
-  else if (isRecord(result)) items = result.items ?? [];
-  // Why throw: anything else has no items to read, and mapping over it throws too.
-  if (!isCompletionItemList(items)) throw new TypeError('completion items are not a list');
-  return items;
+interface LspCompletion {
+  items: LspCompletionItem[];
+  /** Whether typing on should ask again rather than narrow this list. */
+  incomplete: boolean;
 }
+
+const isCompletionDetails = (value: unknown): value is LspCompletionDetails =>
+  isRecord(value) &&
+  optional(value.detail, isString) &&
+  optional(value.documentation, isMarkup) &&
+  optional(value.additionalTextEdits, isTextEditList);
+
+const isCompletionEdit = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.newText) &&
+  (isRange(value.range) || (isRange(value.insert) && isRange(value.replace)));
+
+const isLabelDetails = (value: unknown): boolean =>
+  isRecord(value) && optional(value.detail, isString) && optional(value.description, isString);
+
+const isCompletionItem = (value: unknown): value is LspCompletionItem =>
+  isRecord(value) &&
+  isString(value.label) &&
+  isCompletionDetails(value) &&
+  optional(value.labelDetails, isLabelDetails) &&
+  optional(value.kind, isNumber) &&
+  optional(value.textEdit, isCompletionEdit) &&
+  optional(value.insertText, isString) &&
+  optional(value.insertTextFormat, isNumber) &&
+  optional(value.filterText, isString) &&
+  optional(value.sortText, isString) &&
+  optional(value.commitCharacters, (characters) => isListOf(characters, isString)) &&
+  optional(value.tags, (tags) => isListOf(tags, isNumber));
+
+/**
+ * A completion answer, from a bare list or a CompletionList; null when it is neither.
+ * A malformed item is left out and the rest stay, each the object the server sent: resolving one sends it back.
+ */
+function parseCompletion(value: unknown): LspCompletion | null {
+  const list = isRecord(value) ? value.items : value;
+  if (!Array.isArray(list)) return null;
+  return {
+    incomplete: isRecord(value) && isTruthy(value.isIncomplete),
+    items: list.filter((item) => isCompletionItem(item)),
+  };
+}
+
+/** What the server adds to an item it resolved, or null when the answer is none or any part of it is malformed. */
+const parseCompletionDetails = (value: unknown): LspCompletionDetails | null =>
+  isCompletionDetails(value) ? value : null;
 
 /**
  * What a server fills in when asked to resolve a completion item: the documentation, a detail line and,
  * above all, the edits that go with picking it (the import that makes a symbol from another file usable).
  * Only what the server gave is returned, so nothing already known is overwritten with nothing.
  */
-function completionDetails(resolved: unknown): {
+function completionDetails(resolved: LspCompletionDetails): {
   detail?: string;
   documentation?: { value: string };
   additionalTextEdits?: { range: MonacoRange; text: string }[];
 } {
-  if (!isCompletionDetails(resolved)) {
-    return {};
-  }
   const documentation = markdownValue(resolved.documentation);
+  const edits = resolved.additionalTextEdits ?? [];
   return {
-    ...(isTruthy(resolved.detail) ? { detail: resolved.detail } : {}),
+    ...(hasText(resolved.detail) ? { detail: resolved.detail } : {}),
     ...(documentation ? { documentation } : {}),
-    ...(isTruthy(resolved.additionalTextEdits?.length)
-      ? { additionalTextEdits: resolved.additionalTextEdits?.map(toMonacoEdit) }
-      : {}),
+    ...(edits.length > 0 ? { additionalTextEdits: edits.map((edit) => toMonacoEdit(edit)) } : {}),
   };
 }
 
 /** A completion label, with PHPantom's signature (`detail`) and class (`description`) when it sent them. */
-function toCompletionLabel(item: {
-  label: string;
-  labelDetails?: { detail?: string; description?: string };
-}): string | { label: string; detail?: string; description?: string } {
+function toCompletionLabel(
+  item: Pick<LspCompletionItem, 'label' | 'labelDetails'>
+): string | { label: string; detail?: string; description?: string } {
   const { detail, description } = item.labelDetails ?? {};
-  const hasDetail = isTruthy(detail);
-  const hasDescription = isTruthy(description);
-  if (!hasDetail && !hasDescription) {
+  if (!hasText(detail) && !hasText(description)) {
     return item.label;
   }
   return {
     label: item.label,
-    ...(hasDetail ? { detail } : {}),
-    ...(hasDescription ? { description } : {}),
+    ...(hasText(detail) ? { detail } : {}),
+    ...(hasText(description) ? { description } : {}),
   };
 }
 
@@ -141,9 +172,10 @@ function completionTriggers(
 
 export {
   completionKindName,
-  completionItems,
   completionDetails,
   toCompletionLabel,
   completionTriggers,
+  parseCompletion,
+  parseCompletionDetails,
 };
 export type { LspCompletionItem };

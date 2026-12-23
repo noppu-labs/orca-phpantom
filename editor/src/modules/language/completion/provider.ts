@@ -3,7 +3,7 @@
 
 import type { Disposable } from 'orca';
 
-import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
+import { isTruthy } from '../../../../../src/utils/json.ts';
 import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../../platform/monaco/monaco.ts';
 import type { FeatureContext } from '../lsp/feature.ts';
@@ -13,9 +13,10 @@ import { canceled, capability, disposeAll, listOrUndefined } from '../lsp/shared
 import { toMonacoEdit } from '../lsp/text-edits.ts';
 import {
   completionDetails,
-  completionItems,
   completionKindName,
   completionTriggers,
+  parseCompletion,
+  parseCompletionDetails,
   toCompletionLabel,
   type LspCompletionItem,
 } from './convert.ts';
@@ -34,13 +35,11 @@ function toSuggestion(
       : { insert: fromLspRange(edit.insert), replace: fromLspRange(edit.replace) };
   }
   return {
-    additionalTextEdits: item.additionalTextEdits
-      ? item.additionalTextEdits.map((textEdit) => toMonacoEdit(textEdit))
-      : undefined,
-    commitCharacters: item.commitCharacters,
-    detail: item.detail,
+    additionalTextEdits: item.additionalTextEdits?.map((textEdit) => toMonacoEdit(textEdit)),
+    commitCharacters: item.commitCharacters ?? undefined,
+    detail: item.detail ?? undefined,
     documentation: markdownValue(item.documentation),
-    filterText: item.filterText,
+    filterText: item.filterText ?? undefined,
     insertText: edit?.newText ?? item.insertText ?? item.label,
     insertTextRules:
       item.insertTextFormat === 2
@@ -48,9 +47,9 @@ function toSuggestion(
         : undefined,
     kind: languages.CompletionItemKind[completionKindName(item.kind)],
     label: toCompletionLabel(item),
-    preselect: item.preselect,
+    preselect: isTruthy(item.preselect),
     range,
-    sortText: item.sortText,
+    sortText: item.sortText ?? undefined,
     tags:
       isTruthy(item.deprecated) || item.tags?.includes(1) === true
         ? [languages.CompletionItemTag.Deprecated]
@@ -83,7 +82,8 @@ function registerCompletion(feature: FeatureContext): Disposable {
         // Why passive even for "invoked" (0): Monaco reports quick suggestions while typing that way too.
         { kind: 'passive' }
       );
-      const items = completionItems(result);
+      const completion = parseCompletion(result);
+      if (!completion) return { suggestions: [] };
       const word = textModel.getWordUntilPosition(position);
       const fallback = new monaco.Range(
         position.lineNumber,
@@ -92,8 +92,8 @@ function registerCompletion(feature: FeatureContext): Disposable {
         word.endColumn
       );
       return {
-        incomplete: isRecord(result) && Boolean(result.isIncomplete),
-        suggestions: items.map((item) => {
+        incomplete: completion.incomplete,
+        suggestions: completion.items.map((item) => {
           const suggestion = toSuggestion(monaco, item, fallback);
           serverItems.set(suggestion, item);
           return suggestion;
@@ -115,7 +115,8 @@ function registerCompletion(feature: FeatureContext): Disposable {
           });
           // Monaco resolves an item once; one with no answer must say so to be resolved again later.
           if (resolved === null) throw canceled();
-          return { ...suggestion, ...completionDetails(resolved) };
+          const details = parseCompletionDetails(resolved);
+          return details ? { ...suggestion, ...completionDetails(details) } : suggestion;
         }
       : undefined,
     triggerCharacters: completionTriggers(
