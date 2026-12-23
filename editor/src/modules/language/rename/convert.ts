@@ -1,5 +1,5 @@
 // Adapted from actus7/orca-autocomplete editor/src/lsp-convert.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
-// Where a prepareRename answer puts the name.
+// Where a prepareRename answer puts the name, and why a rename that reaches other files is refused.
 
 import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
@@ -22,4 +22,7 @@ function renameRange(answer: unknown): LspRange {
   return target;
 }
 
-export { renameRange };
+const renameReachesOtherFiles = (count: number): string =>
+  `Renaming here would also change ${count} other ${count === 1 ? 'file' : 'files'}. Cross-file rename isn't supported yet.`;
+
+export { renameRange, renameReachesOtherFiles };

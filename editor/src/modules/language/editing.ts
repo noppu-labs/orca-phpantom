@@ -4,7 +4,7 @@
 
 import type { Disposable } from 'orca';
 
-import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
+import { isTruthy } from '../../../../src/utils/json.ts';
 import { languageOfName } from '../../../../src/utils/language.ts';
 import { isFileUri } from '../../../../src/utils/uri.ts';
 import type { EditorContext } from '../../platform/monaco/editor-context.ts';
@@ -23,9 +23,8 @@ import { registerCodeLenses } from './code-lenses/provider.ts';
 import { diagnosticsOf } from './diagnostics/provider.ts';
 import { registerFormatting } from './formatting/provider.ts';
 import { featureContext } from './lsp/feature.ts';
-import { asksFor } from './lsp/not-asked.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE, normalizeLocations } from './lsp/places.ts';
-import { fromLspRange, atCursor, toLspRange, type Place } from './lsp/positions.ts';
+import { atCursor, toLspRange, type Place } from './lsp/positions.ts';
 import {
   canceled,
   capability,
@@ -35,15 +34,12 @@ import {
   withSignal,
   type Model,
 } from './lsp/shared.ts';
-import { isWorkspaceEdit, splitWorkspaceEdit } from './lsp/workspace-edit.ts';
+import { EDIT_NOTE } from './lsp/workspace-edit.ts';
 import { afterPeek, moreResultsNote, peekBatch, PeekModels } from './navigation/peek.ts';
-import { renameRange } from './rename/convert.ts';
+import { registerRename } from './rename/provider.ts';
 
-const EDIT_NOTE = 'phpantom-edit';
 const OTHER_FILES_FIX = "This fix also changes other files, which isn't supported yet.";
 const MOVED_FIX = 'The file changed after this fix was offered. Ask for it again.';
-const renameReachesOtherFiles = (count: number): string =>
-  `Renaming here would also change ${count} other ${count === 1 ? 'file' : 'files'}. Cross-file rename isn't supported yet.`;
 
 /**
  * A peeked file's language by its name, as PHPantom tells them apart. A file this plugin does not
@@ -212,62 +208,7 @@ function registerEditingProviders(
     );
   }
 
-  registered.push(registerFormatting(feature));
-
-  // --- rename, within this file only ---
-  if (asksFor(language, 'rename') && isTruthy(capabilities.renameProvider)) {
-    const prepares = Boolean(capability(capabilities, 'renameProvider', 'prepareProvider'));
-    registered.push(
-      monaco.languages.registerRenameProvider(language, {
-        async provideRenameEdits(textModel, position, newName, token) {
-          if (!ours(textModel)) return null;
-          // The bridge drops an answer the text moved under; the stamp makes Monaco refuse it if it moves later.
-          const versionId = model.getVersionId();
-          const result = await ask(
-            'textDocument/rename',
-            { ...atCursor(position), newName },
-            token
-          );
-          if (!isTruthy(result)) return null;
-          const split = splitWorkspaceEdit(isWorkspaceEdit(result) ? result : null, documentUri());
-          if (split.otherFiles > 0) {
-            const reason = renameReachesOtherFiles(split.otherFiles);
-            // Why a note too: standalone Monaco only logs a rename's reject reason to the console.
-            showNote('info', reason, EDIT_NOTE);
-            return { edits: [], rejectReason: reason };
-          }
-          return {
-            edits: split.own.map((textEdit) => ({ resource: model.uri, textEdit, versionId })),
-          };
-        },
-        resolveRenameLocation: prepares
-          ? async (textModel, position, token) => {
-              if (!ours(textModel)) return null;
-              const result = await ask('textDocument/prepareRename', atCursor(position), token);
-              if (token.isCancellationRequested) throw canceled();
-              // Why reject: with nothing returned Monaco would offer to rename the word under the cursor.
-              if (!isTruthy(result)) {
-                return {
-                  range: new monaco.Range(
-                    position.lineNumber,
-                    position.column,
-                    position.lineNumber,
-                    position.column
-                  ),
-                  rejectReason: "This can't be renamed.",
-                  text: '',
-                };
-              }
-              // The server either leaves the range to the client ...
-              if (isRecord(result) && isTruthy(result.defaultBehavior)) return null;
-              // ... or sends a range, alone or with a placeholder. Why not show the placeholder: for a class PHPantom 1.1.0 sends the fully qualified name while the range and the new name are the short one.
-              const range = fromLspRange(renameRange(result));
-              return { range, text: textModel.getValueInRange(range) };
-            }
-          : undefined,
-      })
-    );
-  }
+  registered.push(registerFormatting(feature), registerRename(feature));
 
   // --- code actions ---
   if (isTruthy(capabilities.codeActionProvider)) {
@@ -371,4 +312,4 @@ function registerEditingProviders(
   return disposeAll(registered);
 }
 
-export { languageOfUri, registerEditingProviders, renameReachesOtherFiles };
+export { languageOfUri, registerEditingProviders };

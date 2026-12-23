@@ -7,6 +7,9 @@ import { sameUri } from '../../../../../src/utils/uri.ts';
 import type { MonacoRange } from './positions.ts';
 import { toMonacoEdit, type LspTextEdit } from './text-edits.ts';
 
+/** The page note for an edit that was not made: a rename or a fix that reaches other files, or came too late. */
+const EDIT_NOTE = 'phpantom-edit';
+
 /** A file created, renamed or deleted. Only that there is one matters here, so its other fields are left out. */
 interface LspFileOperation {
   kind: 'create' | 'rename' | 'delete';
@@ -47,5 +50,5 @@ function splitWorkspaceEdit(
   return { otherFiles, own: own.map((textEdit) => toMonacoEdit(textEdit)) };
 }
 
-export { isWorkspaceEdit, splitWorkspaceEdit };
+export { EDIT_NOTE, isWorkspaceEdit, splitWorkspaceEdit };
 export type { LspWorkspaceEdit };

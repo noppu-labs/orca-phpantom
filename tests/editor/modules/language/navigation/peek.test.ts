@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { renameReachesOtherFiles } from '../../../../../editor/src/modules/language/editing.ts';
 import { cutResultsNote } from '../../../../../editor/src/modules/language/lsp/places.ts';
 import {
   afterPeek,
@@ -9,6 +8,7 @@ import {
   peekBatch,
   PeekModels,
 } from '../../../../../editor/src/modules/language/navigation/peek.ts';
+import { renameReachesOtherFiles } from '../../../../../editor/src/modules/language/rename/convert.ts';
 
 const r = (
   startLineNumber: number,
