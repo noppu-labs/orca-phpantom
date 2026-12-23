@@ -351,6 +351,40 @@ test('with no answer for a changed text the request stays open until Monaco canc
   );
 });
 
+test('an answer that is no list still holds the lens request open', async () => {
+  const made = setup({ answers: { 'textDocument/codeLens': { lenses: [] } } });
+  let settled = false;
+  const pending = made
+    .provider()
+    .provideCodeLenses(made.model, token)
+    .then(() => {
+      settled = true;
+    });
+  await Promise.race([
+    pending,
+    new Promise((resolve) => {
+      setImmediate(resolve);
+    }),
+  ]);
+  assert.equal(settled, false);
+});
+
+test('a lens whose command is malformed is left out', async () => {
+  const made = setup({
+    answers: {
+      'textDocument/codeLens': [
+        { range: at(3, 0, 0), command: { title: 7, command: '' } },
+        { range: at(5, 0, 0), command: { title: '- references', command: '' } },
+      ],
+    },
+  });
+  const list = await made.provider().provideCodeLenses(made.model, token);
+  assert.deepEqual(
+    list.lenses.map((lens: any) => lens.command.title),
+    ['- references']
+  );
+});
+
 test('a lens refresh from the server asks Monaco to fetch the lenses again; other refreshes do not', () => {
   const made = setup();
   made.refresh(['semanticTokens', 'inlayHints']);
@@ -404,5 +438,7 @@ test('a click that carries anything but a position and places does nothing', asy
   await click(made, 'here', [], 0);
   await click(made, { lineNumber: 1, column: 1 }, 'B', 0);
   await click(made, { lineNumber: 1, column: 1 }, [], 0);
+  const range = { startLineNumber: 1, startColumn: 1, endLineNumber: 1 };
+  await click(made, { lineNumber: 1, column: 1 }, [{ uri: 'file:///w/app/B.php', range }], 0);
   assert.deepEqual(made.steps, []);
 });

@@ -50,15 +50,15 @@ const parseWorkspaceEdit = (value: unknown): LspWorkspaceEdit | null =>
 
 /** Splits a workspace edit into edits for the open document and the number of other files it touches. */
 function splitWorkspaceEdit(
-  edit: LspWorkspaceEdit | null | undefined,
+  edit: LspWorkspaceEdit,
   documentUri: string
 ): { own: { range: MonacoRange; text: string }[]; otherFiles: number } {
   const byUri = new Map<string, LspTextEdit[]>();
   let fileOperations = 0;
-  for (const [uri, edits] of Object.entries(edit?.changes ?? {})) {
+  for (const [uri, edits] of Object.entries(edit.changes ?? {})) {
     byUri.set(uri, [...(byUri.get(uri) ?? []), ...edits]);
   }
-  for (const change of edit?.documentChanges ?? []) {
+  for (const change of edit.documentChanges ?? []) {
     // A file created, renamed or deleted is another file, whatever its name.
     if (!('textDocument' in change)) {
       fileOperations += 1;

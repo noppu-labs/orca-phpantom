@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  codeLensList,
   codeLensWanted,
   lensTargets,
+  parseCodeLens,
+  parseCodeLenses,
 } from '../../../../../editor/src/modules/language/code-lenses/convert.ts';
 import { fromLspRange } from '../../../../../editor/src/modules/language/lsp/positions.ts';
 
@@ -76,10 +77,27 @@ test('a lens with nowhere to go is text: no places, a placeholder, another comma
   assert.equal(lensTargets(show(U, { line: 1, character: 0 }, [7]), U), null);
 });
 
-test('the lenses of an answer are those with a line to sit on; an answer that is no list has none to show', () => {
-  const lens = { range: at(3, 0, 0), data: { kind: 'phpReferences' } };
-  assert.deepEqual(codeLensList([lens, null, { command: { title: 't', command: '' } }, 7]), [lens]);
-  assert.deepEqual(codeLensList([]), []);
-  assert.equal(codeLensList(null), null);
-  assert.equal(codeLensList({ lenses: [] }), null);
+test('one malformed lens is left out and the rest stay, each as sent; an answer that is no list has none', () => {
+  const first = { range: at(3, 0, 0), data: { kind: 'phpReferences' } };
+  const last = { range: at(5, 0, 0), command: { title: 't', command: '', arguments: null } };
+  for (const broken of [
+    null,
+    7,
+    { command: { title: 't', command: '' } },
+    { range: at(-1, 0, 0) },
+    { range: at(4, 0, 0), command: 'x' },
+    { range: at(4, 0, 0), command: { title: 't' } },
+    { range: at(4, 0, 0), command: { command: 'x' } },
+    { range: at(4, 0, 0), command: { title: 't', command: 'x', arguments: {} } },
+  ]) {
+    const kept = parseCodeLenses([first, broken, last]);
+    assert.equal(kept?.length, 2, JSON.stringify(broken));
+    assert.equal(kept?.[0], first);
+    assert.equal(kept?.[1], last);
+    assert.equal(parseCodeLens(broken), null, JSON.stringify(broken));
+  }
+  assert.equal(parseCodeLens({ ...first, command: null })?.command, null);
+  assert.deepEqual(parseCodeLenses([]), []);
+  assert.equal(parseCodeLenses(null), null);
+  assert.equal(parseCodeLenses({ lenses: [] }), null);
 });

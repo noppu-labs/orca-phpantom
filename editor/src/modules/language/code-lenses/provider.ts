@@ -7,15 +7,16 @@ import type { LspPosition } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
 import type { CommandRunner, monaco } from '../../../platform/monaco/monaco.ts';
 import { clearNote, showNote } from '../../../platform/page/notes.ts';
+import { isListOf, isNumber, isString } from '../lsp/checks.ts';
 import type { FeatureContext, WithPreviews } from '../lsp/feature.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE } from '../lsp/places.ts';
 import { fromLspRange, type Place } from '../lsp/positions.ts';
 import { capability, disposeAll, noop } from '../lsp/shared.ts';
 import {
-  codeLensList,
   codeLensWanted,
-  isCodeLens,
   lensTargets,
+  parseCodeLens,
+  parseCodeLenses,
   type Anchor,
   type LspCodeLens,
   type LspCommand,
@@ -29,10 +30,15 @@ const LENS_NOTE = `${NAVIGATION_NOTE}-lens`;
 
 // What a click hands back is what this file put in the lens; the checks keep any other caller of the command out.
 const isAnchor = (value: unknown): value is Anchor =>
-  isRecord(value) && typeof value.lineNumber === 'number' && typeof value.column === 'number';
+  isRecord(value) && isNumber(value.lineNumber) && isNumber(value.column);
+const isMonacoRange = (value: unknown): boolean =>
+  isRecord(value) &&
+  isNumber(value.startLineNumber) &&
+  isNumber(value.startColumn) &&
+  isNumber(value.endLineNumber) &&
+  isNumber(value.endColumn);
 const isPlaceList = (value: unknown): value is Place[] =>
-  Array.isArray(value) &&
-  value.every((place) => isRecord(place) && typeof place.uri === 'string' && isRecord(place.range));
+  isListOf(value, (place) => isRecord(place) && isString(place.uri) && isMonacoRange(place.range));
 
 /** Settles once Monaco gives up on a request, which it does as soon as it asks again. */
 const untilCanceled = async (token: monaco.CancellationToken): Promise<null> =>
@@ -110,7 +116,7 @@ function registerCodeLenses(feature: FeatureContext, withPreviews: WithPreviews)
     onDidChange: changed.event,
     async provideCodeLenses(textModel, token) {
       if (!ours(textModel)) return null;
-      const result = codeLensList(
+      const result = parseCodeLenses(
         await ask('textDocument/codeLens', {}, token, { kind: 'background' })
       );
       if (!result) {
@@ -140,8 +146,8 @@ function registerCodeLenses(feature: FeatureContext, withPreviews: WithPreviews)
             const answer = await askDetailed('codeLens/resolve', raw, token, {
               kind: 'background',
             });
-            const resolved = answer?.result;
-            if (!isCodeLens(resolved) || !resolved.command) return lens;
+            const resolved = parseCodeLens(answer?.result);
+            if (!resolved?.command) return lens;
             // Why on the lens itself: Monaco resolves a lens that has no command again each time it comes into view.
             // oxlint-disable-next-line eslint/no-param-reassign -- the lens Monaco holds is the one that must carry the command, or every scroll asks the server again
             lens.command = toCommand(resolved.command, raw.range.start, answer?.truncated ?? 0);

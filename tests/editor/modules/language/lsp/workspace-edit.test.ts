@@ -22,7 +22,10 @@ test('splitWorkspaceEdit separates this document from other files', () => {
   assert.equal(split.own.length, 1);
   assert.equal(split.own[0].text, 'x');
   assert.equal(split.otherFiles, 1);
-  assert.deepEqual(splitWorkspaceEdit(null, 'file:///a'), { own: [], otherFiles: 0 });
+  assert.deepEqual(splitWorkspaceEdit({ changes: null, documentChanges: null }, 'file:///a'), {
+    otherFiles: 0,
+    own: [],
+  });
 });
 
 const origin = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };

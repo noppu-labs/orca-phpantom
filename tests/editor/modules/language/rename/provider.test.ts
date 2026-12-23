@@ -18,7 +18,7 @@ test('a falsy rename answer renames nothing', async () => {
   }
 });
 
-test('a falsy prepareRename answer rejects; a falsy defaultBehavior is read as a range', async () => {
+test('a falsy prepareRename answer rejects, and so does one without a range', async () => {
   for (const value of FALSY) {
     const { provider, model } = setup(
       { renameProvider: { prepareProvider: true } },
@@ -36,11 +36,12 @@ test('a falsy prepareRename answer rejects; a falsy defaultBehavior is read as a
       { renameProvider: { prepareProvider: true } },
       { 'textDocument/prepareRename': { defaultBehavior: value } }
     );
-    await assert.rejects(
-      provider('registerRenameProvider').resolveRenameLocation(model, position, token),
-      /no range/u,
-      String(value)
+    const answer = await provider('registerRenameProvider').resolveRenameLocation(
+      model,
+      position,
+      token
     );
+    assert.equal(answer.rejectReason, "This can't be renamed.", String(value));
   }
   const { provider, model } = setup(
     { renameProvider: { prepareProvider: true } },
@@ -79,4 +80,18 @@ test('a rename carries the version it was asked for, so Monaco refuses it once t
       },
     ],
   });
+});
+
+// Why: half the edits would leave the old name in some places and the new one in others.
+test('a rename with one malformed edit changes nothing', async () => {
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } };
+  const good = { newText: 'x', range };
+  const { provider, model } = setup(
+    { renameProvider: true },
+    { 'textDocument/rename': { changes: { 'file:///w/A.php': [good, { newText: 'x' }] } } }
+  );
+  assert.equal(
+    await provider('registerRenameProvider').provideRenameEdits(model, position, 'x', token),
+    null
+  );
 });

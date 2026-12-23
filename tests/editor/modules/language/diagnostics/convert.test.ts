@@ -108,16 +108,17 @@ test('null fields a server sends are left out, as a missing one is', () => {
   assert.equal('tags' in marker, false);
   assert.deepEqual(
     toCodeAction(
-      { title: 't', data: 1, kind: null, isPreferred: null, disabled: { reason: null } } as never,
+      { title: 't', data: 1, kind: null, isPreferred: null, disabled: { reason: null } },
       'file:///a.php',
       'm'
     ),
     { title: 't', needsResolve: true, otherFiles: 0 }
   );
-  assert.deepEqual(
-    toCodeAction({ title: 't', data: 1, disabled: null } as never, 'file:///a.php', 'm'),
-    { title: 't', needsResolve: true, otherFiles: 0 }
-  );
+  assert.deepEqual(toCodeAction({ title: 't', data: 1, disabled: null }, 'file:///a.php', 'm'), {
+    title: 't',
+    needsResolve: true,
+    otherFiles: 0,
+  });
   assert.deepEqual(completionDetails({ detail: null, additionalTextEdits: null }), {});
   assert.equal(
     toCompletionLabel({ label: 'a', labelDetails: { detail: null, description: null } }),
