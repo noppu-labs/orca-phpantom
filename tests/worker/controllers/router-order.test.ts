@@ -38,7 +38,7 @@ test('after a crash, the file is opened anew in the next server', async () => {
 });
 
 test('after a crash, a root counts only the documents that came back', async () => {
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // a\n', 'a/B.php': '<?php // b\n' },
   });
   await openWhole(worker, {
@@ -61,11 +61,11 @@ test('after a crash, a root counts only the documents that came back', async () 
     workspaceId: 'ws-a',
     text: '<?php // a\n',
   });
-  assert.match(router.describe(), /1 open document\(s\)/u);
+  assert.match(app.commands.status(), /1 open document\(s\)/u);
 });
 
 test('a root that crashed while idle keeps its error', async () => {
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     idleMs: 50,
   });
@@ -78,7 +78,7 @@ test('a root that crashed while idle keeps its error', async () => {
   assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
   started[0].events.exit('boom');
   await sleep(150);
-  assert.match(router.describe(), /PHPantom stopped/u);
+  assert.match(app.commands.status(), /PHPantom stopped/u);
 });
 
 test('the idle time counts from the last close', async () => {
@@ -100,7 +100,7 @@ test('the idle time counts from the last close', async () => {
 
 test('a restart forgets where navigation was going', async () => {
   const yText = '<?php\nclass Y {}\n';
-  const { worker, docs, router } = await setup({
+  const { worker, docs, app } = await setup({
     files: {
       'a/composer.json': '{}',
       'a/app/A.php': '<?php // ok\n',
@@ -123,7 +123,7 @@ test('a restart forgets where navigation was going', async () => {
     }),
     { opened: true }
   );
-  await router.restartAll();
+  await app.commands.restart();
   const second = await openWhole(worker, {
     docId: 'd2',
     language: 'php',
@@ -135,7 +135,7 @@ test('a restart forgets where navigation was going', async () => {
 });
 
 test('a restart counts only the servers that were running', async () => {
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
   });
   await openWhole(worker, {
@@ -145,11 +145,11 @@ test('a restart counts only the servers that were running', async () => {
     text: '<?php // ok\n',
   });
   started[0].events.exit('boom');
-  assert.match(await router.restartAll(), /nothing was running/u);
+  assert.match(await app.commands.restart(), /nothing was running/u);
 });
 
 test('a restart sends no didClose', async () => {
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
   });
   await openWhole(worker, {
@@ -158,7 +158,7 @@ test('a restart sends no didClose', async () => {
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  await router.restartAll();
+  await app.commands.restart();
   assert.ok(!started[0].server.notified.some((n) => n.method === 'textDocument/didClose'));
 });
 
@@ -196,7 +196,7 @@ test('a close and a release each drop a half-sent open', async () => {
   }
   {
     let clock = 1_000_000;
-    const { worker, router } = await setup({
+    const { worker, app } = await setup({
       files: { 'a/A.php': text },
       leaseMs: 150,
       sweepMs: 1e9,
@@ -217,7 +217,7 @@ test('a close and a release each drop a half-sent open', async () => {
       { state: 'pending' }
     );
     clock += 1000;
-    await router.sweep();
+    await app.leases.sweep();
     const answer = await worker.request('phpantom.open', {
       docId: 'd1',
       language: 'php',
@@ -283,7 +283,7 @@ test('an open sent behind a close arrives whole', async () => {
 });
 
 test('nothing is posted after dispose', async () => {
-  const { worker, router, posts, started } = await setup({
+  const { worker, app, posts, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
   });
   const status = await openWhole(worker, {
@@ -296,7 +296,7 @@ test('nothing is posted after dispose', async () => {
     { range: { start: at(0, 0), end: at(0, 1) }, message: 'queued', severity: 1 },
   ]);
   const before = posts.length;
-  await router.dispose();
+  await app.dispose();
   await sleep(250);
   assert.equal(posts.length, before);
 });
@@ -304,7 +304,7 @@ test('nothing is posted after dispose', async () => {
 test('a restart during the binary lookup starts no server', async () => {
   const lookup = deferred();
   const gate = deferred();
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     resolve: async () => {
       lookup.open();
@@ -319,7 +319,7 @@ test('a restart during the binary lookup starts no server', async () => {
     text: '<?php // ok\n',
   });
   await lookup.promise;
-  await router.restartAll();
+  await app.commands.restart();
   gate.open();
   assert.deepEqual(await opening, { state: 'error', message: 'PHPantom was stopped' });
   assert.equal(started.length, 0);
@@ -328,7 +328,7 @@ test('a restart during the binary lookup starts no server', async () => {
 test('a restart while a server starts stops that server', async () => {
   const reached = deferred();
   const gate = deferred();
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     server: (serverOptions) => {
       const server = new RecordingServer(serverOptions);
@@ -348,7 +348,7 @@ test('a restart while a server starts stops that server', async () => {
     text: '<?php // ok\n',
   });
   await reached.promise;
-  await router.restartAll();
+  await app.commands.restart();
   gate.open();
   assert.deepEqual(await opening, { state: 'error', message: 'PHPantom was stopped' });
   assert.equal(started.length, 1);
@@ -358,7 +358,7 @@ test('a restart while a server starts stops that server', async () => {
 test('a close sent during an open wins', async () => {
   const lookup = deferred();
   const gate = deferred();
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     resolve: async () => {
       lookup.open();
@@ -377,12 +377,12 @@ test('a close sent during an open wins', async () => {
   gate.open();
   await opening;
   await closing;
-  assert.match(router.describe(), /0 open document\(s\)/u);
+  assert.match(app.commands.status(), /0 open document\(s\)/u);
 });
 
 test('a ping that arrives as the sweep runs keeps the document', async () => {
   let clock = 1_000_000;
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     leaseMs: 150,
     sweepMs: 1e9,
@@ -395,7 +395,7 @@ test('a ping that arrives as the sweep runs keeps the document', async () => {
     text: '<?php // ok\n',
   });
   clock += 1000;
-  const swept = router.sweep();
+  const swept = app.leases.sweep();
   const ping = worker.request('phpantom.ping', { docId: 'd1', session: status.session });
   assert.deepEqual(await ping, { ok: true });
   await swept;
@@ -509,7 +509,7 @@ test('a resync moves the document to its new panel', async () => {
 test('a lookup begun before a settings change is not the one shown', async () => {
   const lookup = deferred();
   const gate = deferred();
-  const { worker, router, logs } = await setup({
+  const { worker, app, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     resolve: async () => {
       lookup.open();
@@ -524,12 +524,12 @@ test('a lookup begun before a settings change is not the one shown', async () =>
     text: '<?php // ok\n',
   });
   await lookup.promise;
-  router.forgetBinary();
+  app.binary.forget();
   gate.open();
   const status = await opening;
   assert.equal(status.state, 'ready');
   assert.ok(!logs.some((line) => line.includes('Using PHPantom')));
-  assert.ok(!router.describe().includes('1.1.0'));
+  assert.ok(!app.commands.status().includes('1.1.0'));
 });
 
 test('a server that cannot start counts as a crash', async () => {
@@ -631,7 +631,7 @@ test('a vendor file is found while it is open, and for the next 50 files', async
 
 test('each chunk of an open renews the lease', async () => {
   let clock = 1_000_000;
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     leaseMs: 150,
     sweepMs: 1e9,
@@ -658,8 +658,8 @@ test('each chunk of an open renews the lease', async () => {
     { state: 'pending' }
   );
   clock += 100;
-  await router.sweep();
-  assert.match(router.describe(), /1 open document\(s\)/u);
+  await app.leases.sweep();
+  assert.match(app.commands.status(), /1 open document\(s\)/u);
 });
 
 test('a download shows in the status bar while it runs', async () => {
@@ -770,7 +770,7 @@ test('a chunk out of order is refused', async () => {
 });
 
 test('dispose stops every server', async () => {
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // a\n', 'b/B.php': '<?php // b\n' },
   });
   await openWhole(worker, {
@@ -789,7 +789,7 @@ test('dispose stops every server', async () => {
   assert.equal(started.length, 2);
   assert.equal(started[0].server.alive, true);
   assert.equal(started[1].server.alive, true);
-  await router.dispose();
+  await app.dispose();
   assert.equal(started[0].server.alive, false);
   assert.equal(started[1].server.alive, false);
 });
@@ -798,7 +798,7 @@ test('every server is told to stop before any is waited for', async () => {
   const gate = deferred();
   const starts: string[] = [];
   const ends: string[] = [];
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // a\n', 'b/B.php': '<?php // b\n' },
     server: (serverOptions) => {
       const server = new RecordingServer(serverOptions);
@@ -826,7 +826,7 @@ test('every server is told to stop before any is waited for', async () => {
     panel: 'panel-2',
   });
   assert.equal(started.length, 2);
-  const restarting = router.restartAll();
+  const restarting = app.commands.restart();
   await until(() => starts.length === 2);
   assert.deepEqual(ends, []);
   gate.open();
@@ -836,7 +836,7 @@ test('every server is told to stop before any is waited for', async () => {
 
 test('restart leaves half-sent opens alone', async () => {
   const text = '<?php // ok\n';
-  const { worker, router } = await setup({ files: { 'a/A.php': text } });
+  const { worker, app } = await setup({ files: { 'a/A.php': text } });
   assert.deepEqual(
     await worker.request('phpantom.open', {
       docId: 'd1',
@@ -850,7 +850,7 @@ test('restart leaves half-sent opens alone', async () => {
     }),
     { state: 'pending' }
   );
-  await router.restartAll();
+  await app.commands.restart();
   const answer = await worker.request('phpantom.open', {
     docId: 'd1',
     language: 'php',

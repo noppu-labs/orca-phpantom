@@ -952,14 +952,14 @@ test('documents of one composer root share one server, and Blade and Twig open a
 });
 
 test('restartAll tells open documents and detaches them', async () => {
-  const { worker, router, posts, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  const { worker, app, posts, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
   const status = await openWhole(worker, {
     docId: 'd1',
     language: 'php',
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  assert.match(await router.restartAll(), /stopped 1 server/u);
+  assert.match(await app.commands.restart(), /stopped 1 server/u);
   assert.equal(started[0].server.alive, false);
   await until(() =>
     posts.some((p) => p.event === 'phpantom.status' && p.payload.state === 'restarting')
@@ -1029,7 +1029,7 @@ test('a document that stops pinging is released after the lease', async () => {
 test('a document that keeps pinging is kept', async () => {
   // Why a driven clock: real sleeps against a 150 ms lease failed whenever the machine stalled a ping for longer.
   let clock = 1_000_000;
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     leaseMs: 150,
     sweepMs: 1e9,
@@ -1043,7 +1043,7 @@ test('a document that keeps pinging is kept', async () => {
   });
   for (let i = 0; i < 15; i++) {
     clock += 100;
-    await router.sweep();
+    await app.leases.sweep();
     assert.deepEqual(
       await worker.request('phpantom.ping', { docId: 'd1', session: status.session }),
       { ok: true }
@@ -1056,7 +1056,7 @@ test('a document that keeps pinging is kept', async () => {
 test('changes and requests renew the lease as pings do', async () => {
   // Why a driven clock: see 'a document that keeps pinging is kept'.
   let clock = 1_000_000;
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     leaseMs: 150,
     sweepMs: 1e9,
@@ -1071,7 +1071,7 @@ test('changes and requests renew the lease as pings do', async () => {
   let length = 12;
   for (let version = 2; version < 10; version++) {
     clock += 100;
-    await router.sweep();
+    await app.leases.sweep();
     length += 1;
     assert.deepEqual(
       await worker.request('phpantom.change', {
@@ -1084,7 +1084,7 @@ test('changes and requests renew the lease as pings do', async () => {
       { ok: true }
     );
     clock += 100;
-    await router.sweep();
+    await app.leases.sweep();
     assert.deepEqual(
       await worker.request('phpantom.request', {
         docId: 'd1',
@@ -1100,7 +1100,7 @@ test('changes and requests renew the lease as pings do', async () => {
 
 test('two holders on one file: the one that expires leaves the file open for the other', async () => {
   const text = '<?php // ok\n';
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': text },
     leaseMs: 150,
     sweepMs: 20,
@@ -1114,7 +1114,7 @@ test('two holders on one file: the one that expires leaves the file open for the
     panel: 'panel-2',
   });
   assert.equal(one.uri, two.uri);
-  assert.match(router.describe(), /2 open document\(s\)/u);
+  assert.match(app.commands.status(), /2 open document\(s\)/u);
   // `d2` edits, so PHPantom holds d2's text when d1 leaves.
   assert.deepEqual(
     await worker.request('phpantom.change', {
@@ -1128,7 +1128,7 @@ test('two holders on one file: the one that expires leaves the file open for the
   );
   // Only d2 renews its lease.
   const deadline = Date.now() + 4000;
-  while (!router.describe().includes('1 open document(s)')) {
+  while (!app.commands.status().includes('1 open document(s)')) {
     assert.ok(Date.now() < deadline, 'd1 was never released');
     await sleep(30);
     assert.deepEqual(await worker.request('phpantom.ping', { docId: 'd2', session: two.session }), {
@@ -1202,7 +1202,7 @@ test("three holders: the first expiring hands PHPantom the most recently seen te
   let clock = 1_000_000;
   // Lines enough for a frame with unsaved edits to be placed by likeness.
   const saved = '<?php\nclass A {\n  function f() {}\n}\n';
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': saved, 'a/composer.json': '{}' },
     leaseMs: 60_000,
     sweepMs: 1e9,
@@ -1253,8 +1253,8 @@ test("three holders: the first expiring hands PHPantom the most recently seen te
   assert.equal(await serverText(started), `YX${saved}`);
   // `f1` last seen 61 s ago, f2 51 s, f3 31 s: only f1 is past its lease.
   clock += 31_000;
-  await router.sweep();
-  assert.match(router.describe(), /2 open document\(s\)/u);
+  await app.leases.sweep();
+  assert.match(app.commands.status(), /2 open document\(s\)/u);
   assert.equal(await serverText(started), `YX${saved}`);
 });
 
@@ -1262,7 +1262,7 @@ test('a departing holder skips a holder waiting for its resync', async () => {
   let clock = 1_000_000;
   // Lines enough for a frame with unsaved edits to be placed by likeness.
   const saved = '<?php\nclass A {\n  function f() {}\n}\n';
-  const { worker, router, started } = await setup({
+  const { worker, app, started } = await setup({
     files: { 'a/A.php': saved, 'a/composer.json': '{}' },
     leaseMs: 60_000,
     sweepMs: 1e9,
@@ -1312,8 +1312,8 @@ test('a departing holder skips a holder waiting for its resync', async () => {
     { resync: true }
   );
   clock += 31_000;
-  await router.sweep();
-  assert.match(router.describe(), /2 open document\(s\)/u);
+  await app.leases.sweep();
+  assert.match(app.commands.status(), /2 open document\(s\)/u);
   assert.equal(await serverText(started), `X${saved}`);
 });
 
@@ -1366,7 +1366,7 @@ test('a vendor file opened by navigation is found again after its document was r
 test('a failed binary lookup is kept for two minutes, and forgotten when the settings change', async () => {
   let clock = 1_000_000;
   let lookups = 0;
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     now: () => clock,
     resolve: async () => {
@@ -1385,17 +1385,17 @@ test('a failed binary lookup is kept for two minutes, and forgotten when the set
   clock += 2000;
   assert.equal((await open()).state, 'error');
   assert.equal(lookups, 2);
-  router.forgetBinary();
+  app.binary.forget();
   assert.equal((await open()).state, 'error');
   assert.equal(lookups, 3);
-  await router.restartAll();
+  await app.commands.restart();
   assert.equal((await open()).state, 'error');
   assert.equal(lookups, 4);
 });
 
 test('a sweep that fires late (the computer slept) releases nothing; the next one on time does', async () => {
   let clock = 1_000_000;
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // a\n', 'a/B.php': '<?php // b\n' },
     leaseMs: 180_000,
     sweepMs: 60_000,
@@ -1415,19 +1415,19 @@ test('a sweep that fires late (the computer slept) releases nothing; the next on
     panel: 'panel-2',
   });
   clock += 60_000;
-  await router.sweep();
+  await app.leases.sweep();
   // An hour asleep: no editor could ping meanwhile, so the lease says nothing about them.
   clock += 3_600_000;
-  await router.sweep();
-  assert.match(router.describe(), /2 open document\(s\)/u);
+  await app.leases.sweep();
+  assert.match(app.commands.status(), /2 open document\(s\)/u);
   // Awake again: da's editor pings, db's never does.
   clock += 10_000;
   assert.deepEqual(await worker.request('phpantom.ping', { docId: 'da', session: a.session }), {
     ok: true,
   });
   clock += 50_000;
-  await router.sweep();
-  assert.match(router.describe(), /1 open document\(s\)/u);
+  await app.leases.sweep();
+  assert.match(app.commands.status(), /1 open document\(s\)/u);
   assert.deepEqual(await worker.request('phpantom.ping', { docId: 'da', session: a.session }), {
     ok: true,
   });
@@ -1448,7 +1448,7 @@ test('the status command names a resolver failure, and an empty failure message 
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  assert.equal(failing.router.describe(), 'PHPantom error: no phpantom_lsp here');
+  assert.equal(failing.app.commands.status(), 'PHPantom error: no phpantom_lsp here');
 
   const silent = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
@@ -1463,15 +1463,15 @@ test('the status command names a resolver failure, and an empty failure message 
     }),
     { state: 'error', message: '' }
   );
-  assert.equal(silent.router.describe(), 'PHPantom: no PHP files open.');
+  assert.equal(silent.app.commands.status(), 'PHPantom: no PHP files open.');
   await sleep(1100);
   assert.notEqual(silent.statuses.at(-1)?.icon, 'error');
-  silent.router.forgetBinary();
-  assert.equal(silent.router.describe(), 'PHPantom: no PHP files open.');
+  silent.app.binary.forget();
+  assert.equal(silent.app.commands.status(), 'PHPantom: no PHP files open.');
 });
 
 test('the status command shows a progress message only when there is one', async () => {
-  const { worker, router, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  const { worker, app, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
   await openWhole(worker, {
     docId: 'd1',
     language: 'php',
@@ -1479,11 +1479,11 @@ test('the status command shows a progress message only when there is one', async
     text: '<?php // ok\n',
   });
   started[0].events.progress({ phase: 'indexing', percent: 40, message: '' });
-  assert.match(router.describe(), /: indexing 40%, 1 open document\(s\)/u);
+  assert.match(app.commands.status(), /: indexing 40%, 1 open document\(s\)/u);
   started[0].events.progress({ phase: 'indexing', percent: 40 });
-  assert.match(router.describe(), /: indexing 40%, 1 open document\(s\)/u);
+  assert.match(app.commands.status(), /: indexing 40%, 1 open document\(s\)/u);
   started[0].events.progress({ phase: 'indexing', percent: 40, message: 'files' });
-  assert.match(router.describe(), /: indexing 40% \(files\), 1 open document\(s\)/u);
+  assert.match(app.commands.status(), /: indexing 40% \(files\), 1 open document\(s\)/u);
 });
 
 test('navigate to a missing file or to a folder fails', async () => {
@@ -1577,7 +1577,7 @@ test('with no workspace id, the branch and name together pick the focused copy',
 
 test('gitBaseline logs once and answers null when Git is missing', async () => {
   let probes = 0;
-  const { worker, router, logs } = await setup({
+  const { worker, app, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => {
       probes += 1;
@@ -1590,7 +1590,7 @@ test('gitBaseline logs once and answers null when Git is missing', async () => {
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  const ask = () => router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  const ask = () => app.git.gitBaseline({ docId: 'd1', session: status.session, previous: null });
   assert.equal(await ask(), null);
   assert.equal(await ask(), null);
   assert.equal(probes, 1);
@@ -1598,7 +1598,7 @@ test('gitBaseline logs once and answers null when Git is missing', async () => {
 });
 
 test('gitBlame answers detached for a stale session or an unknown document', async () => {
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => null,
   });
@@ -1608,11 +1608,11 @@ test('gitBlame answers detached for a stale session or an unknown document', asy
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  assert.deepEqual(await router.gitBlame({ docId: 'd1', session: 'old', previous: null }), {
+  assert.deepEqual(await app.git.gitBlame({ docId: 'd1', session: 'old', previous: null }), {
     detached: true,
   });
   assert.deepEqual(
-    await router.gitBlame({ docId: 'nope', session: status.session, previous: null }),
+    await app.git.gitBlame({ docId: 'nope', session: status.session, previous: null }),
     { detached: true }
   );
 });
@@ -1631,7 +1631,7 @@ test('a blame Git cannot finish rejects the gitBlame request', async () => {
     { mode: 0o755 }
   );
   try {
-    const { worker, router } = await setup({
+    const { worker, app } = await setup({
       files: { 'a/A.php': '<?php // ok\n' },
       findGit: async () => git,
     });
@@ -1641,7 +1641,9 @@ test('a blame Git cannot finish rejects the gitBlame request', async () => {
       workspaceId: 'ws-a',
       text: '<?php // ok\n',
     });
-    await assert.rejects(router.gitBlame({ docId: 'd1', session: status.session, previous: null }));
+    await assert.rejects(
+      app.git.gitBlame({ docId: 'd1', session: status.session, previous: null })
+    );
   } finally {
     rmSync(bin, { force: true, recursive: true });
   }
@@ -1663,7 +1665,7 @@ test('after a resync, edits that bring the version back to the stored one still 
   const bin = mkdtempSync(join(tmpdir(), 'phpantom-git-'));
   try {
     const git = blamingGit(bin);
-    const { worker, router } = await setup({
+    const { worker, app } = await setup({
       files: { 'a/A.php': '<?php // ok\n' },
       findGit: async () => git,
     });
@@ -1686,7 +1688,7 @@ test('after a resync, edits that bring the version back to the stored one still 
       });
     assert.deepEqual(await change(2, 'x', 13), { ok: true });
     const blame = async (previous: string | null) =>
-      router.gitBlame({ docId: 'd1', session: status.session, previous });
+      app.git.gitBlame({ docId: 'd1', session: status.session, previous });
     const first = await blame(null);
     assert.ok(first && 'lines' in first);
     // The resync restarts the editor's versions at 1; one edit brings them back to 2, over other text.
@@ -1703,7 +1705,7 @@ test('after a resync, edits that bring the version back to the stored one still 
 
 test('gitBlame answers detached, without running Git, for a document waiting for its resync', async () => {
   let probes = 0;
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => {
       probes += 1;
@@ -1728,7 +1730,7 @@ test('gitBlame answers detached, without running Git, for a document waiting for
     { resync: true }
   );
   assert.deepEqual(
-    await router.gitBlame({ docId: 'd1', session: status.session, previous: null }),
+    await app.git.gitBlame({ docId: 'd1', session: status.session, previous: null }),
     { detached: true }
   );
   assert.equal(probes, 0);
@@ -1743,7 +1745,7 @@ test('gitBlame answers detached when the document detaches or needs a resync dur
     const lookup = new Promise<string>((resolve) => {
       found = resolve;
     });
-    const { worker, router } = await setup({
+    const { worker, app } = await setup({
       files: { 'a/A.php': '<?php // ok\n' },
       findGit: async () => lookup,
     });
@@ -1751,8 +1753,8 @@ test('gitBlame answers detached when the document detaches or needs a resync dur
       openWhole(worker, { docId, language: 'php', workspaceId: 'ws-a', text: '<?php // ok\n' });
     const first = await open('d1');
     const second = await open('d2');
-    const resynced = router.gitBlame({ docId: 'd1', session: first.session, previous: null });
-    const closed = router.gitBlame({ docId: 'd2', session: second.session, previous: null });
+    const resynced = app.git.gitBlame({ docId: 'd1', session: first.session, previous: null });
+    const closed = app.git.gitBlame({ docId: 'd2', session: second.session, previous: null });
     assert.deepEqual(
       await worker.request('phpantom.change', {
         docId: 'd1',
@@ -1790,7 +1792,7 @@ test('gitBlame answers null when the answer would not fit in an Orca answer', as
       { mode: 0o755 }
     );
     const text = 'x\n'.repeat(lines);
-    const { worker, router } = await setup({
+    const { worker, app } = await setup({
       files: { 'a/A.php': text },
       findGit: async () => git,
     });
@@ -1801,7 +1803,7 @@ test('gitBlame answers null when the answer would not fit in an Orca answer', as
       text,
     });
     assert.equal(
-      await router.gitBlame({ docId: 'd1', session: status.session, previous: null }),
+      await app.git.gitBlame({ docId: 'd1', session: status.session, previous: null }),
       null
     );
   } finally {
@@ -1811,7 +1813,7 @@ test('gitBlame answers null when the answer would not fit in an Orca answer', as
 
 test('gitBlame shares the single missing-Git log with gitBaseline', async () => {
   let probes = 0;
-  const { worker, router, logs } = await setup({
+  const { worker, app, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => {
       probes += 1;
@@ -1825,15 +1827,15 @@ test('gitBlame shares the single missing-Git log with gitBaseline', async () => 
     text: '<?php // ok\n',
   });
   const input = { docId: 'd1', session: status.session, previous: null };
-  assert.equal(await router.gitBaseline(input), null);
-  assert.equal(await router.gitBlame(input), null);
+  assert.equal(await app.git.gitBaseline(input), null);
+  assert.equal(await app.git.gitBlame(input), null);
   assert.equal(probes, 1);
   assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
 });
 
 test('restartAll forgets the Git lookup, so the next request looks again', async () => {
   let probes = 0;
-  const { worker, router, logs } = await setup({
+  const { worker, app, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => {
       probes += 1;
@@ -1844,13 +1846,13 @@ test('restartAll forgets the Git lookup, so the next request looks again', async
     openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text: '<?php // ok\n' });
   const first = await open();
   assert.equal(
-    await router.gitBaseline({ docId: 'd1', session: first.session, previous: null }),
+    await app.git.gitBaseline({ docId: 'd1', session: first.session, previous: null }),
     null
   );
-  await router.restartAll();
+  await app.commands.restart();
   const second = await open();
   assert.equal(
-    await router.gitBaseline({ docId: 'd1', session: second.session, previous: null }),
+    await app.git.gitBaseline({ docId: 'd1', session: second.session, previous: null }),
     null
   );
   assert.equal(probes, 2);
@@ -1858,7 +1860,7 @@ test('restartAll forgets the Git lookup, so the next request looks again', async
 });
 
 test('a rejecting Git lookup answers null and logs once', async () => {
-  const { worker, router, logs } = await setup({
+  const { worker, app, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => {
       throw new Error('lookup failed');
@@ -1870,7 +1872,7 @@ test('a rejecting Git lookup answers null and logs once', async () => {
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  const ask = () => router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  const ask = () => app.git.gitBaseline({ docId: 'd1', session: status.session, previous: null });
   assert.equal(await ask(), null);
   assert.equal(await ask(), null);
   assert.equal(logs.filter((line) => line.includes('Git not found')).length, 1);
@@ -1878,7 +1880,7 @@ test('a rejecting Git lookup answers null and logs once', async () => {
 
 test('gitBaseline answers detached for a stale session or an unknown document', async () => {
   let probes = 0;
-  const { worker, router } = await setup({
+  const { worker, app } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => {
       probes += 1;
@@ -1891,16 +1893,16 @@ test('gitBaseline answers detached for a stale session or an unknown document', 
     workspaceId: 'ws-a',
     text: '<?php // ok\n',
   });
-  assert.deepEqual(await router.gitBaseline({ docId: 'd1', session: 'old', previous: 'a' }), {
+  assert.deepEqual(await app.git.gitBaseline({ docId: 'd1', session: 'old', previous: 'a' }), {
     detached: true,
   });
   assert.deepEqual(
-    await router.gitBaseline({ docId: 'nope', session: status.session, previous: null }),
+    await app.git.gitBaseline({ docId: 'nope', session: status.session, previous: null }),
     { detached: true }
   );
-  await router.restartAll();
+  await app.commands.restart();
   assert.deepEqual(
-    await router.gitBaseline({ docId: 'd1', session: status.session, previous: 'a' }),
+    await app.git.gitBaseline({ docId: 'd1', session: status.session, previous: 'a' }),
     { detached: true }
   );
   assert.equal(probes, 0);
@@ -1910,7 +1912,7 @@ test('gitBaseline answers the committed text of an attached document', async () 
   const git = await findGit(gitCandidates(process.env, process.platform, homedir()));
   if (git === null) return;
   const text = '<?php // committed\n';
-  const { worker, router, docs, dir } = await setup({
+  const { worker, app, docs, dir } = await setup({
     files: { 'a/A.php': text, 'a/composer.json': '{}' },
     findGit: async () => git,
   });
@@ -1939,7 +1941,11 @@ test('gitBaseline answers the committed text of an attached document', async () 
   });
   assert.equal(status.state, 'ready');
   assert.ok(docs['a/A.php']);
-  const answer = await router.gitBaseline({ docId: 'd1', session: status.session, previous: null });
+  const answer = await app.git.gitBaseline({
+    docId: 'd1',
+    session: status.session,
+    previous: null,
+  });
   assert.ok(answer !== null && !('detached' in answer));
   assert.equal(answer.text, text);
 });
