@@ -27,12 +27,8 @@ import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services
 import { Outbox } from '../services/outbox.ts';
 import { readPeekFiles } from '../services/peek-files.ts';
 import { PendingReveals } from '../services/reveals.ts';
-import {
-  aggregate,
-  renderStatus,
-  type ServerState,
-  type StatusBarUpdate,
-} from '../services/status.ts';
+import { StatusReporter } from '../services/status-reporter.ts';
+import type { ServerState, StatusBarUpdate } from '../services/status.ts';
 import { messageOf } from '../utils/errors.ts';
 import { isRecord } from '../utils/json.ts';
 import { isFileUri, sameUri, uriKey } from '../utils/uri.ts';
@@ -123,7 +119,6 @@ const LEASE_MS = LEASE_MINUTES * MS_PER_MINUTE;
 const SWEEP_MS = 15_000;
 // A failed lookup or download is kept this long, so tabs retrying (on show, after typing) do not download in a loop.
 const FAILED_BINARY_MS = 2 * MS_PER_MINUTE;
-const STATUS_INTERVAL_MS = 1000;
 const RESTART_WINDOW_MINUTES = 5;
 const RESTART_WINDOW_MS = RESTART_WINDOW_MINUTES * MS_PER_MINUTE;
 const MAX_RESTARTS = 3;
@@ -179,9 +174,7 @@ class Router {
   private resolved: Resolution | null = null;
   private downloading = false;
   private resolveError: string | null = null;
-  private statusTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastStatusAt = 0;
-  private lastStatus = '';
+  private readonly statusReporter: StatusReporter;
   private disposed = false;
 
   public constructor(host: RouterHost, options: RouterOptions = {}) {
@@ -202,6 +195,23 @@ class Router {
     this.session = options.sessionId ?? randomUUID();
     this.outbox = new Outbox((event, payload, postOptions) => {
       host.post(event, payload, postOptions);
+    });
+    this.statusReporter = new StatusReporter({
+      log: (message) => {
+        host.log(message);
+      },
+      send: (update) => {
+        host.status(update);
+      },
+      snapshot: () => ({
+        downloading: this.downloading,
+        error: this.resolveError,
+        resolved:
+          this.resolved?.ok === true
+            ? { source: this.resolved.source, version: this.resolved.version }
+            : null,
+        servers: [...this.pool.values()].map((entry) => entry.state),
+      }),
     });
     this.sweepMs = options.sweepMs ?? SWEEP_MS;
     this.lastSweepAt = this.now();
@@ -414,7 +424,7 @@ class Router {
     // Why: someone who installed Git after seeing the log line expects a restart to look again.
     this.gitLocator.forget();
     await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
-    this.updateStatus();
+    this.statusReporter.update();
     const running = entries.filter((entry) => entry.state.phase !== 'error').length;
     return running === 0
       ? 'PHPantom: nothing was running; servers start again as PHP files open.'
@@ -429,7 +439,7 @@ class Router {
     // Why clear the error: it described the old settings; the next open finds out about the new ones.
     if (this.resolveError !== null && this.resolveError !== '') {
       this.resolveError = null;
-      this.updateStatus();
+      this.statusReporter.update();
     }
   }
 
@@ -461,10 +471,7 @@ class Router {
   public async dispose(): Promise<void> {
     this.disposed = true;
     clearInterval(this.sweepTimer);
-    if (this.statusTimer) {
-      clearTimeout(this.statusTimer);
-      this.statusTimer = null;
-    }
+    this.statusReporter.dispose();
     this.outbox.dispose();
     const entries = [...this.pool.values()];
     this.pool.clear();
@@ -802,14 +809,14 @@ class Router {
 
   private async start(entry: Entry): Promise<PhpantomServer> {
     entry.state = { phase: 'starting' };
-    this.updateStatus();
+    this.statusReporter.update();
     const resolution = await this.binary();
     if (!resolution.ok) {
       this.resolveError = resolution.message;
       if (this.pool.get(entry.root) === entry) {
         this.pool.delete(entry.root);
       }
-      this.updateStatus();
+      this.statusReporter.update();
       throw new Error(resolution.message);
     }
     this.resolveError = null;
@@ -835,7 +842,7 @@ class Router {
         entry.state = { message: `PHPantom could not start: ${messageOf(error)}`, phase: 'error' };
       }
       this.host.log(`PHPantom could not start for ${entry.root}: ${messageOf(error)}`);
-      this.updateStatus();
+      this.statusReporter.update();
       throw error;
     }
     if (this.disposed || this.pool.get(entry.root) !== entry || entry.server !== server) {
@@ -843,7 +850,7 @@ class Router {
       throw new Error('PHPantom was stopped');
     }
     this.host.log(`PHPantom ${resolution.version} started for ${entry.root}`);
-    this.updateStatus();
+    this.statusReporter.update();
     return server;
   }
 
@@ -898,14 +905,14 @@ class Router {
         entry.docs.clear();
         entry.files.clear();
         this.host.log(`${message} (${entry.root})`);
-        this.updateStatus();
+        this.statusReporter.update();
       }),
       log: guard('log', (message: string) => {
         this.host.log(`PHPantom (${entry.root}): ${message}`);
       }),
       progress: guard('progress', (state: ServerState) => {
         entry.state = state;
-        this.updateStatus();
+        this.statusReporter.update();
       }),
       refresh: guard('refresh', (kind: RefreshKind) => {
         const panels = new Set<string>();
@@ -939,7 +946,7 @@ class Router {
       this.pool.delete(entry.root);
       this.host.log(`Stopping the idle PHPantom for ${entry.root}`);
       void this.stopEntry(entry).then(() => {
-        this.updateStatus();
+        this.statusReporter.update();
       });
     }, this.idleMs);
     entry.idle.unref?.();
@@ -1007,7 +1014,7 @@ class Router {
         },
         onDownload: () => {
           this.downloading = true;
-          this.updateStatus();
+          this.statusReporter.update();
         },
         platform: process.platform,
         settingPath: settings.phpantomPath,
@@ -1017,55 +1024,8 @@ class Router {
     } finally {
       if (this.downloading) {
         this.downloading = false;
-        this.updateStatus();
+        this.statusReporter.update();
       }
-    }
-  }
-
-  /** At most once a second; a change inside the second is sent when it ends, so the last state arrives. */
-  private updateStatus(): void {
-    if (this.disposed || this.statusTimer) {
-      return;
-    }
-    const wait = this.lastStatusAt + STATUS_INTERVAL_MS - Date.now();
-    if (wait <= 0) {
-      this.emitStatus();
-      return;
-    }
-    this.statusTimer = setTimeout(() => {
-      this.statusTimer = null;
-      this.emitStatus();
-    }, wait);
-    this.statusTimer.unref?.();
-  }
-
-  private emitStatus(): void {
-    if (this.disposed) {
-      return;
-    }
-    const states: ServerState[] = [...this.pool.values()].map((entry) => entry.state);
-    if (this.downloading) {
-      states.push({ phase: 'downloading' });
-    }
-    if (this.resolveError !== null && this.resolveError !== '') {
-      states.push({ message: this.resolveError, phase: 'error' });
-    }
-    const state = aggregate(states);
-    if (state.phase === 'ready' && this.resolved?.ok === true) {
-      state.version = this.resolved.version;
-      state.source = this.resolved.source;
-    }
-    const update = renderStatus(state);
-    const key = JSON.stringify(update);
-    if (key === this.lastStatus) {
-      return;
-    }
-    this.lastStatusAt = Date.now();
-    this.lastStatus = key;
-    try {
-      this.host.status(update);
-    } catch (error) {
-      this.host.log(`status bar update failed: ${messageOf(error)}`);
     }
   }
 }
