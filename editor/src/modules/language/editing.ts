@@ -21,11 +21,12 @@ import {
 } from './code-actions/convert.ts';
 import { registerCodeLenses } from './code-lenses/provider.ts';
 import { diagnosticsOf } from './diagnostics/provider.ts';
+import { registerFormatting } from './formatting/provider.ts';
+import { featureContext } from './lsp/feature.ts';
 import { asksFor } from './lsp/not-asked.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE, normalizeLocations } from './lsp/places.ts';
 import { fromLspRange, atCursor, toLspRange, type Place } from './lsp/positions.ts';
 import {
-  SERVER_NAME,
   canceled,
   capability,
   disposeAll,
@@ -34,13 +35,10 @@ import {
   withSignal,
   type Model,
 } from './lsp/shared.ts';
-import { isTextEditList, toMonacoEdit } from './lsp/text-edits.ts';
 import { isWorkspaceEdit, splitWorkspaceEdit } from './lsp/workspace-edit.ts';
 import { afterPeek, moreResultsNote, peekBatch, PeekModels } from './navigation/peek.ts';
 import { renameRange } from './rename/convert.ts';
 
-// Why 60 s, twice Orca's default: PHPantom may run Pint to format, which can be slow on a cold start.
-const FORMAT_TIMEOUT_MS = 60_000;
 const EDIT_NOTE = 'phpantom-edit';
 const OTHER_FILES_FIX = "This fix also changes other files, which isn't supported yet.";
 const MOVED_FIX = 'The file changed after this fix was offered. Ask for it again.';
@@ -60,19 +58,12 @@ function languageOfUri(uri: string): string {
   }
 }
 
-const edits = (list: unknown): monaco.languages.TextEdit[] | null =>
-  isTextEditList(list) ? list.map((edit) => toMonacoEdit(edit)) : null;
-const formatting = (
-  options: monaco.languages.FormattingOptions
-): { options: { tabSize: number; insertSpaces: boolean } } => ({
-  options: { insertSpaces: options.insertSpaces, tabSize: options.tabSize },
-});
-
 function registerEditingProviders(
   ctx: EditorContext,
   bridge: LspBridge,
   capabilities: Record<string, unknown>
 ): Disposable {
+  const feature = featureContext(ctx, bridge, capabilities);
   const { monaco, model } = ctx;
   const language = model.getLanguageId();
   const registered: Disposable[] = [];
@@ -221,40 +212,7 @@ function registerEditingProviders(
     );
   }
 
-  // --- formatting ---
-  if (asksFor(language, 'formatting') && isTruthy(capabilities.documentFormattingProvider)) {
-    registered.push(
-      monaco.languages.registerDocumentFormattingEditProvider(language, {
-        displayName: SERVER_NAME,
-        async provideDocumentFormattingEdits(textModel, options, token) {
-          if (!ours(textModel)) return null;
-          return edits(
-            await ask('textDocument/formatting', formatting(options), token, {
-              timeoutMs: FORMAT_TIMEOUT_MS,
-            })
-          );
-        },
-      })
-    );
-  }
-  if (asksFor(language, 'formatting') && isTruthy(capabilities.documentRangeFormattingProvider)) {
-    registered.push(
-      monaco.languages.registerDocumentRangeFormattingEditProvider(language, {
-        displayName: SERVER_NAME,
-        async provideDocumentRangeFormattingEdits(textModel, range, options, token) {
-          if (!ours(textModel)) return null;
-          return edits(
-            await ask(
-              'textDocument/rangeFormatting',
-              { range: toLspRange(range), ...formatting(options) },
-              token,
-              { timeoutMs: FORMAT_TIMEOUT_MS }
-            )
-          );
-        },
-      })
-    );
-  }
+  registered.push(registerFormatting(feature));
 
   // --- rename, within this file only ---
   if (asksFor(language, 'rename') && isTruthy(capabilities.renameProvider)) {
