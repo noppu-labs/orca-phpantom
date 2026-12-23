@@ -4,7 +4,6 @@
 
 import type { Disposable } from 'orca';
 
-import type { LspPosition } from '../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
@@ -21,7 +20,7 @@ import { isHover } from './hover/convert.ts';
 import { inlayHintsWanted, isInlayHintList, toInlayHint } from './inlay-hints/convert.ts';
 import { markdownValue, toMarkdown } from './lsp/markdown.ts';
 import { asksFor } from './lsp/not-asked.ts';
-import { fromLspRange, toLspPosition, toLspRange } from './lsp/positions.ts';
+import { fromLspRange, atCursor, toLspRange } from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -38,9 +37,6 @@ import { toDocumentSymbols } from './outline/convert.ts';
 import { isSemanticTokensLegend, toSemanticTokens } from './semantic-tokens/convert.ts';
 import { isSignatureHelp } from './signature-help/convert.ts';
 
-const atCursor = (position: monaco.Position): { position: LspPosition } => ({
-  position: toLspPosition(position),
-});
 const edits = (list: LspTextEdit[]): monaco.languages.TextEdit[] =>
   list.map((edit) => toMonacoEdit(edit));
 

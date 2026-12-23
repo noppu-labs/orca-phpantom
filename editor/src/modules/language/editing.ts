@@ -4,7 +4,6 @@
 
 import type { Disposable } from 'orca';
 
-import type { LspPosition } from '../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import { languageOfName } from '../../../../src/utils/language.ts';
 import { isFileUri } from '../../../../src/utils/uri.ts';
@@ -24,7 +23,7 @@ import { registerCodeLenses } from './code-lenses/provider.ts';
 import { diagnosticsOf } from './diagnostics/provider.ts';
 import { asksFor } from './lsp/not-asked.ts';
 import { cutNoteFor, mapLocations, NAVIGATION_NOTE, normalizeLocations } from './lsp/places.ts';
-import { fromLspRange, toLspPosition, toLspRange, type Place } from './lsp/positions.ts';
+import { fromLspRange, atCursor, toLspRange, type Place } from './lsp/positions.ts';
 import {
   SERVER_NAME,
   canceled,
@@ -61,9 +60,6 @@ function languageOfUri(uri: string): string {
   }
 }
 
-const atCursor = (position: monaco.Position): { position: LspPosition } => ({
-  position: toLspPosition(position),
-});
 const edits = (list: unknown): monaco.languages.TextEdit[] | null =>
   isTextEditList(list) ? list.map((edit) => toMonacoEdit(edit)) : null;
 const formatting = (

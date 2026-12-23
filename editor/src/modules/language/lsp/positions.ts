@@ -23,6 +23,11 @@ const toLspPosition = (position: { lineNumber: number; column: number }): LspPos
   line: position.lineNumber - 1,
 });
 
+/** A cursor position as the parameters of a request. */
+const atCursor = (position: { lineNumber: number; column: number }): { position: LspPosition } => ({
+  position: toLspPosition(position),
+});
+
 const fromLspRange = (range: LspRange): MonacoRange => ({
   endColumn: range.end.character + 1,
   endLineNumber: range.end.line + 1,
@@ -49,5 +54,5 @@ const copyRange = ({ start, end }: LspRange): LspRange => ({
 const isRange = (value: unknown): value is LspRange =>
   isRecord(value) && isPosition(value.start) && isPosition(value.end);
 
-export { toLspPosition, fromLspRange, toLspRange, isPosition, copyRange, isRange };
+export { atCursor, toLspPosition, fromLspRange, toLspRange, isPosition, copyRange, isRange };
 export type { MonacoRange, Place };
