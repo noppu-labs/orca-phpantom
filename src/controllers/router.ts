@@ -11,6 +11,7 @@ import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
 import { AttachedDocument } from '../services/documents/attached-document.ts';
 import { EditorPosts } from '../services/documents/editor-posts.ts';
+import { DocumentLanes } from '../services/documents/lanes.ts';
 import { DocumentRegistry } from '../services/documents/registry.ts';
 import { serverEvents } from '../services/documents/server-events.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
@@ -84,7 +85,7 @@ class Router {
   private readonly registry: DocumentRegistry;
   private readonly serverPool: ServerPool;
   private readonly chunks = new Map<string, string[]>();
-  private readonly lanes = new Map<string, Promise<void>>();
+  private readonly lanes = new DocumentLanes();
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private disposed = false;
@@ -189,7 +190,7 @@ class Router {
     this.chunks.delete(input.docId);
     const text = parts.join('');
     // Why one lane per document: a re-attach can arrive while the first open is still locating or starting.
-    return this.inLane(input.docId, async () => this.attach(input, text, caller.panel));
+    return this.lanes.run(input.docId, async () => this.attach(input, text, caller.panel));
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise and a throw from the mirror a rejection, which main.ts and the tests await
@@ -232,7 +233,7 @@ class Router {
   public async close(input: Input<'phpantom.close'>): Promise<Output<'phpantom.close'>> {
     this.chunks.delete(input.docId);
     // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
-    return this.inLane(input.docId, async () => {
+    return this.lanes.run(input.docId, async () => {
       const doc = this.registry.get(input.docId);
       if (doc) {
         this.detach(doc);
@@ -479,20 +480,25 @@ class Router {
       const { docId } = doc;
       // Why in its lane and checked again there: an open in flight for this docId finishes first, and a document it attached anew has just been seen.
       releases.push(
-        // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
-        this.inLane(docId, async () => {
-          const current = this.registry.get(docId);
-          if (this.disposed || current !== doc || !expired(current)) {
-            return;
-          }
-          this.host.log(
-            `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.registry.all().length - 1} document(s) still open)`
-          );
-          this.chunks.delete(docId);
-          this.detach(current);
-        }).catch((error: unknown) => {
-          this.host.log(`releasing ${docId} failed: ${messageOf(error)}`);
-        })
+        this.lanes
+          .run(
+            docId,
+            // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
+            async () => {
+              const current = this.registry.get(docId);
+              if (this.disposed || current !== doc || !expired(current)) {
+                return;
+              }
+              this.host.log(
+                `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.registry.all().length - 1} document(s) still open)`
+              );
+              this.chunks.delete(docId);
+              this.detach(current);
+            }
+          )
+          .catch((error: unknown) => {
+            this.host.log(`releasing ${docId} failed: ${messageOf(error)}`);
+          })
       );
     }
     await Promise.all(releases);
@@ -519,23 +525,6 @@ class Router {
     }
     this.registry.forget(doc.docId);
     this.serverPool.release(entry, doc.docId);
-  }
-
-  // oxlint-disable-next-line typescript/promise-function-async -- returns the lane promise itself, as LspBridge.inLane does, so lane timing stays as it was
-  private inLane<Result>(docId: string, task: () => Promise<Result>): Promise<Result> {
-    const previous = this.lanes.get(docId) ?? Promise.resolve();
-    const run = previous.then(task);
-    const settled = run.then(
-      () => {},
-      () => {}
-    );
-    this.lanes.set(docId, settled);
-    void settled.then(() => {
-      if (this.lanes.get(docId) === settled) {
-        this.lanes.delete(docId);
-      }
-    });
-    return run;
   }
 }
 
