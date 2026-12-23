@@ -47,7 +47,8 @@ test('toMarker keeps the message, code, source and tags', () => {
 const origin = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
 
 test('one malformed diagnostic is left out and the rest stay, each as sent', () => {
-  const first = { data: { id: 7 }, message: 'a', range: origin };
+  // PHPantom names every diagnostic by a text code.
+  const first = { code: 'unused_variable', data: { id: 7 }, message: 'a', range: origin };
   const last = {
     code: null,
     message: 'b',

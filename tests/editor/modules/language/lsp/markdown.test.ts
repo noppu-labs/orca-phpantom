@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  isMarkup,
+  isLspText,
   markdownValue,
   toMarkdown,
 } from '../../../../../editor/src/modules/language/lsp/markdown.ts';
@@ -25,7 +25,7 @@ test('markdownValue joins every part of the documentation and says nothing when 
   assert.equal(markdownValue(''), undefined);
 });
 
-test('isMarkup takes the shapes toMarkdown reads, and no other', () => {
+test('isLspText takes the shapes toMarkdown reads, and no other', () => {
   for (const text of [
     'plain',
     '',
@@ -36,7 +36,7 @@ test('isMarkup takes the shapes toMarkdown reads, and no other', () => {
     [],
     ['a', { language: 'php', value: 'x' }],
   ]) {
-    assert.equal(isMarkup(text), true, JSON.stringify(text));
+    assert.equal(isLspText(text), true, JSON.stringify(text));
   }
   for (const odd of [
     null,
@@ -46,10 +46,11 @@ test('isMarkup takes the shapes toMarkdown reads, and no other', () => {
     { value: 7 },
     { kind: 1, value: 'x' },
     { language: 7, value: 'x' },
+    { language: 'php', value: 7 },
     [null],
     ['a', 7],
     [['a']],
   ]) {
-    assert.equal(isMarkup(odd), false, JSON.stringify(odd));
+    assert.equal(isLspText(odd), false, JSON.stringify(odd));
   }
 });

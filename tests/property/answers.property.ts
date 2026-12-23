@@ -13,6 +13,7 @@ import {
 } from '../../editor/src/modules/language/code-lenses/convert.ts';
 import {
   completionDetails,
+  completionRange,
   parseCompletion,
   parseCompletionDetails,
   toCompletionLabel,
@@ -74,17 +75,21 @@ const item = {
   detail: 'd',
   documentation: markup,
   filterText: 'f',
+  insertText: 'l()',
+  insertTextFormat: 2,
   kind: 7,
   label: 'l',
   labelDetails: { description: 'd', detail: '()' },
+  sortText: '0',
   tags: [1],
   textEdit: { newText: 'x', range },
 };
+const insertOrReplace = { insert: range, newText: 'x', range: null, replace: range };
 
 interface Answer {
-  /** Checks the answer and converts what the check let through, as the provider does; null when it let nothing through. */
+  /** Checks the answer and converts what the check let through, as the provider does. Null when it is refused whole; a list reads as what is left of it. */
   read: (value: unknown) => unknown;
-  /** A well-formed answer with every field the check looks at. */
+  /** A well-formed answer: a read keeps every entry of it. */
   sample: unknown;
 }
 
@@ -94,6 +99,13 @@ const reading =
     const parsed = parse(value);
     return parsed === null ? null : convert(parsed);
   };
+
+const suggestions = ({ items }: NonNullable<ReturnType<typeof parseCompletion>>): unknown[] =>
+  items.map((each) => [
+    toCompletionLabel(each),
+    completionDetails(each),
+    each.textEdit && completionRange(each.textEdit),
+  ]);
 
 const ANSWERS: Record<string, Answer> = {
   'code action': {
@@ -115,7 +127,11 @@ const ANSWERS: Record<string, Answer> = {
     sample: [{ command, range }],
   },
   'completion': {
-    read: reading(parseCompletion, ({ items }) => items.map((each) => toCompletionLabel(each))),
+    read: reading(parseCompletion, suggestions),
+    sample: [item, { ...item, textEdit: insertOrReplace }],
+  },
+  'completion list': {
+    read: reading(parseCompletion, suggestions),
     sample: { isIncomplete: true, items: [item] },
   },
   'completion details': {
@@ -125,7 +141,10 @@ const ANSWERS: Record<string, Answer> = {
   'diagnostics': {
     read: (value) =>
       parseDiagnostics(Array.isArray(value) ? value : [value]).map((each) => toMarker(each)),
-    sample: [{ code: { value: 1 }, message: 'm', range, severity: 1, source: 's', tags: [1] }],
+    sample: [
+      { code: 'unused_variable', message: 'm', range, severity: 1, source: 's', tags: [1] },
+      { code: { value: 1 }, message: 'm', range },
+    ],
   },
   'hover': {
     read: reading(parseHover, (hover) => [
@@ -220,9 +239,10 @@ function replaced(value: unknown, [key, ...rest]: string[], by: unknown): unknow
 
 for (const [name, { read, sample }] of Object.entries(ANSWERS)) {
   test(`reading ${name} never throws, whatever JSON the server sends`, () => {
-    // Without this, a sample its own check refuses would leave the conversions untried.
+    // Without this, an entry its own check refuses would leave the conversions untried.
     const converted = read(sample);
-    assert.ok(Array.isArray(converted) ? converted.length > 0 : isContainer(converted));
+    if (Array.isArray(sample)) assert.equal((converted as unknown[]).length, sample.length);
+    else assert.ok(Array.isArray(converted) ? converted.length > 0 : isContainer(converted));
     fc.assert(
       fc.property(fc.jsonValue(), (value) => {
         read(value);

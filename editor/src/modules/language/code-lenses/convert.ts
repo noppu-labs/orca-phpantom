@@ -6,7 +6,7 @@ import { isRecord } from '../../../../../src/utils/json.ts';
 import { sameUri } from '../../../../../src/utils/uri.ts';
 import { isListOf, isString, optional } from '../lsp/checks.ts';
 import { asksFor } from '../lsp/not-asked.ts';
-import { isPlace, parseLocations } from '../lsp/places.ts';
+import { isLspLocation, parseLocations } from '../lsp/places.ts';
 import { fromLspRange, isPosition, isRange, type Place } from '../lsp/positions.ts';
 
 interface LspCommand {
@@ -62,7 +62,7 @@ function lensTargets(command: LspCommand, documentUri: string): LensTargets | nu
   const [origin, position, places] = command.arguments ?? [];
   if (typeof origin !== 'string' || !isPosition(position) || !Array.isArray(places)) return null;
   // Why none at all rather than the ones that can be read: the lens's title counts them.
-  if (!isListOf(places, isPlace)) return null;
+  if (!isListOf(places, isLspLocation)) return null;
   const locations = parseLocations(places);
   if (sameUri(origin, documentUri)) {
     return locations.length > 0

@@ -3,7 +3,7 @@
 
 import type { LspPosition, LspRange } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
-import { hasText, isAbsent, isString, optional } from '../lsp/checks.ts';
+import { hasText, isString, optional } from '../lsp/checks.ts';
 import type { MonacoRange } from '../lsp/positions.ts';
 import {
   parseWorkspaceEdit,
@@ -24,7 +24,7 @@ interface LspCodeAction {
   kind?: string | null;
   edit?: LspWorkspaceEdit | null;
   disabled?: { reason?: string | null } | null;
-  // A flag, read by its truthiness, and two fields only the server reads: none of them is checked.
+  // A flag, read by its truthiness, and two fields whose contents only the server reads: none of them is checked.
   isPreferred?: unknown;
   data?: unknown;
   command?: unknown;
@@ -57,9 +57,10 @@ const parseCodeActions = (value: unknown): LspCodeAction[] | null =>
 
 /**
  * A code action as Monaco takes it, with its edits to the open document pointed at the editor's model.
- * PHPantom sends its actions with `data` and no `edit`; the edit comes from `codeAction/resolve`. A bare
- * command (no edit, no data) is null: the server's commands mean nothing to Monaco. `versionId` is the
- * model version the action was computed against: Monaco refuses the edit once the model has moved.
+ * PHPantom sends some actions with their `edit`, and others with `data` only: the edit of those comes from
+ * `codeAction/resolve`. A bare command (no edit, no data) is null: the server's commands mean nothing to
+ * Monaco. `versionId` is the model version the action was computed against: Monaco refuses the edit once
+ * the model has moved.
  */
 function toCodeAction(
   action: LspCodeAction,
@@ -75,7 +76,8 @@ function toCodeAction(
     ...(hasText(reason) ? { disabled: reason } : {}),
   };
   if (!action.edit) {
-    return isAbsent(action.data) ? null : { ...shown, needsResolve: true, otherFiles: 0 };
+    // Why not isAbsent: a null `data` is data, and only the server knows what it means.
+    return action.data === undefined ? null : { ...shown, needsResolve: true, otherFiles: 0 };
   }
   const { otherFiles, own } = splitWorkspaceEdit(action.edit, documentUri);
   const edits = own.map((textEdit) => ({ resource: modelUri, textEdit, versionId }));

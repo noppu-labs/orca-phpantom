@@ -16,8 +16,11 @@ const hasText = (value: string | null | undefined): value is string =>
 
 const isNumber = (value: unknown): value is number => Number.isFinite(value);
 
+/** What LSP counts with: lines, characters and token numbers are never negative or fractional. */
+const isWhole = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
+
 /** Whether `value` is a list whose every entry passes `check`. */
 const isListOf = (value: unknown, check: (entry: unknown) => boolean): boolean =>
   Array.isArray(value) && value.every((entry) => check(entry));
 
-export { hasText, isAbsent, isListOf, isNumber, isString, optional };
+export { hasText, isAbsent, isListOf, isNumber, isString, isWhole, optional };

@@ -248,6 +248,42 @@ test('a resolved item that cannot be read leaves the suggestion as it was', asyn
   assert.equal(await completion.resolveCompletionItem(suggestion, token), suggestion);
 });
 
+test('a suggestion replaces the range PHPantom names, or keeps its insert and replace ranges apart', async () => {
+  const at = (from: number, to: number) => ({
+    start: { line: 0, character: from },
+    end: { line: 0, character: to },
+  });
+  const shown = (from: number, to: number) => ({
+    endColumn: to,
+    endLineNumber: 1,
+    startColumn: from,
+    startLineNumber: 1,
+  });
+  const both = { insert: at(0, 2), newText: 'x', replace: at(0, 5) };
+  const { provider, model } = setup(
+    { completionProvider: {} },
+    {
+      'textDocument/completion': [
+        { label: 'one', textEdit: { newText: 'x', range: at(0, 2) } },
+        { label: 'two', textEdit: both },
+        { label: 'two, and an absent range', textEdit: { ...both, range: null } },
+        { label: 'broken', textEdit: { ...both, range: {} } },
+      ],
+    }
+  );
+  const { suggestions } = await provider('registerCompletionItemProvider').provideCompletionItems(
+    model,
+    position,
+    { triggerKind: 0 },
+    token
+  );
+  const apart = { insert: shown(1, 3), replace: shown(1, 6) };
+  assert.deepEqual(
+    suggestions.map((suggestion: any) => suggestion.range),
+    [shown(1, 3), apart, apart]
+  );
+});
+
 test('an answer that is no completion shows no suggestions, and null fields do not reach Monaco', async () => {
   for (const [answer, count] of [
     [{ items: 'abc' }, 0],

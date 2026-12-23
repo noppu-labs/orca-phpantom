@@ -75,6 +75,8 @@ test('a lens with nowhere to go is text: no places, a placeholder, another comma
   assert.equal(lensTargets(show(U, { line: '1' }, [elsewhere('B', 3)]), U), null);
   assert.equal(lensTargets(show(U, { line: 1, character: 0 }, 'B'), U), null);
   assert.equal(lensTargets(show(U, { line: 1, character: 0 }, [7]), U), null);
+  // Not even the place that can be read: the lens's title counts them all.
+  assert.equal(lensTargets(show(U, { line: 1, character: 0 }, [elsewhere('B', 3), 7]), U), null);
 });
 
 test('one malformed lens is left out and the rest stay, each as sent; an answer that is no list has none', () => {

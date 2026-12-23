@@ -3,7 +3,7 @@
 
 import { isRecord } from '../../../../../src/utils/json.ts';
 import { isListOf, isNumber, isString, optional } from '../lsp/checks.ts';
-import { isMarkup, markdownValue, type LspText } from '../lsp/markdown.ts';
+import { isLspText, markdownValue, type LspText } from '../lsp/markdown.ts';
 
 interface LspSignatureHelp {
   signatures: {
@@ -24,12 +24,12 @@ const isLabelOffsets = (value: unknown): boolean =>
 const isParameter = (value: unknown): boolean =>
   isRecord(value) &&
   (isString(value.label) || isLabelOffsets(value.label)) &&
-  optional(value.documentation, isMarkup);
+  optional(value.documentation, isLspText);
 
 const isSignature = (value: unknown): boolean =>
   isRecord(value) &&
   isString(value.label) &&
-  optional(value.documentation, isMarkup) &&
+  optional(value.documentation, isLspText) &&
   optional(value.parameters, (parameters) => isListOf(parameters, isParameter)) &&
   optional(value.activeParameter, isNumber);
 

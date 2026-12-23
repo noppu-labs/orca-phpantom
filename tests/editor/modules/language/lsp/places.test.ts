@@ -39,6 +39,7 @@ test('one malformed place is left out and the rest stay, in order', () => {
     { uri: 7, range },
     { uri: 'file:///x', range: { start: range.start } },
     { targetUri: 'file:///x', targetSelectionRange: range },
+    { targetUri: 7, targetRange: range },
     { targetUri: 'file:///x', targetRange: range, targetSelectionRange: 'here' },
     { targetUri: 'file:///b', targetRange: range, targetSelectionRange: null },
   ];

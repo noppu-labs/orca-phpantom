@@ -4,7 +4,7 @@
 import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord } from '../../../../../src/utils/json.ts';
 import { optional } from '../lsp/checks.ts';
-import { isMarkup, type LspText } from '../lsp/markdown.ts';
+import { isLspText, type LspText } from '../lsp/markdown.ts';
 import { isRange } from '../lsp/positions.ts';
 
 interface LspHover {
@@ -13,7 +13,7 @@ interface LspHover {
 }
 
 const isHover = (value: unknown): value is LspHover =>
-  isRecord(value) && isMarkup(value.contents) && optional(value.range, isRange);
+  isRecord(value) && isLspText(value.contents) && optional(value.range, isRange);
 
 /** A hover as sent, or null when the answer is none or any part of it is malformed. */
 const parseHover = (value: unknown): LspHover | null => (isHover(value) ? value : null);

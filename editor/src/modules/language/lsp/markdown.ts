@@ -23,7 +23,7 @@ const isMarkupContent = (value: unknown): value is Markup =>
   isString(value.value) &&
   optional(value.kind, isString);
 
-const isMarkup = (value: unknown): value is LspText =>
+const isLspText = (value: unknown): value is LspText =>
   isMarkedString(value) || isMarkupContent(value) || isListOf(value, isMarkedString);
 
 /** Hover and documentation text of any LSP shape as Markdown. */
@@ -55,5 +55,5 @@ function markdownValue(contents: LspText | undefined | null): { value: string } 
   return text ? { value: text } : undefined;
 }
 
-export { isMarkup, isMarkupContent, toMarkdown, markdownValue };
+export { isLspText, isMarkupContent, toMarkdown, markdownValue };
 export type { LspText, Markup };

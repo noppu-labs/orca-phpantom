@@ -2,7 +2,7 @@
 // Semantic tokens as Monaco takes them, and the legend that names them.
 
 import { isRecord } from '../../../../../src/utils/json.ts';
-import { hasText, isListOf, isString, optional } from '../lsp/checks.ts';
+import { hasText, isListOf, isString, isWhole, optional } from '../lsp/checks.ts';
 
 interface LspSemanticTokens {
   data: number[];
@@ -11,8 +11,6 @@ interface LspSemanticTokens {
 
 /** LSP sends five numbers for each token. */
 const NUMBERS_PER_TOKEN = 5;
-
-const isWhole = (value: unknown): boolean => Number.isInteger(value) && Number(value) >= 0;
 
 const isSemanticTokens = (value: unknown): value is LspSemanticTokens =>
   isRecord(value) &&

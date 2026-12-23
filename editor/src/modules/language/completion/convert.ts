@@ -3,9 +3,9 @@
 
 import type { LspRange } from '../../../../../src/protocol.ts';
 import { isRecord, isTruthy } from '../../../../../src/utils/json.ts';
-import { hasText, isListOf, isNumber, isString, optional } from '../lsp/checks.ts';
-import { isMarkup, markdownValue, type LspText } from '../lsp/markdown.ts';
-import { isRange, type MonacoRange } from '../lsp/positions.ts';
+import { hasText, isAbsent, isListOf, isNumber, isString, optional } from '../lsp/checks.ts';
+import { isLspText, markdownValue, type LspText } from '../lsp/markdown.ts';
+import { fromLspRange, isRange, type MonacoRange } from '../lsp/positions.ts';
 import { isTextEditList, toMonacoEdit, type LspTextEdit } from '../lsp/text-edits.ts';
 
 const COMPLETION_KIND_NAMES = {
@@ -53,7 +53,7 @@ interface LspCompletionDetails {
 /** A completion's edit: a plain text edit, or LSP's insert and replace ranges. */
 type LspCompletionEdit =
   | LspTextEdit
-  | { newText: string; range?: undefined; insert: LspRange; replace: LspRange };
+  | { newText: string; range?: null; insert: LspRange; replace: LspRange };
 
 interface LspCompletionItem extends LspCompletionDetails {
   label: string;
@@ -80,13 +80,13 @@ interface LspCompletion {
 const isCompletionDetails = (value: unknown): value is LspCompletionDetails =>
   isRecord(value) &&
   optional(value.detail, isString) &&
-  optional(value.documentation, isMarkup) &&
+  optional(value.documentation, isLspText) &&
   optional(value.additionalTextEdits, isTextEditList);
 
-const isCompletionEdit = (value: unknown): boolean =>
+const isCompletionEdit = (value: unknown): value is LspCompletionEdit =>
   isRecord(value) &&
   isString(value.newText) &&
-  (isRange(value.range) || (isRange(value.insert) && isRange(value.replace)));
+  (isAbsent(value.range) ? isRange(value.insert) && isRange(value.replace) : isRange(value.range));
 
 const isLabelDetails = (value: unknown): boolean =>
   isRecord(value) && optional(value.detail, isString) && optional(value.description, isString);
@@ -141,6 +141,14 @@ function completionDetails(resolved: LspCompletionDetails): {
   };
 }
 
+/** Where a completion's edit goes: its one range, or the ranges to insert at and to replace. */
+const completionRange = (
+  edit: LspCompletionEdit
+): MonacoRange | { insert: MonacoRange; replace: MonacoRange } =>
+  edit.range
+    ? fromLspRange(edit.range)
+    : { insert: fromLspRange(edit.insert), replace: fromLspRange(edit.replace) };
+
 /** A completion label, with PHPantom's signature (`detail`) and class (`description`) when it sent them. */
 function toCompletionLabel(
   item: Pick<LspCompletionItem, 'label' | 'labelDetails'>
@@ -173,6 +181,7 @@ function completionTriggers(
 export {
   completionKindName,
   completionDetails,
+  completionRange,
   toCompletionLabel,
   completionTriggers,
   parseCompletion,

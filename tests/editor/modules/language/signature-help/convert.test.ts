@@ -51,6 +51,7 @@ test('signature help with one malformed part is none', () => {
     { signatures: [{ ...bare, parameters: [{ label: [1] }] }] },
     { signatures: [{ ...bare, parameters: [{ label: [1, '2'] }] }] },
     { signatures: [{ ...bare, parameters: [{}] }] },
+    { signatures: [{ ...bare, parameters: [{ documentation: 7, label: '$a' }] }] },
   ]) {
     assert.equal(parseSignatureHelp(broken), null, JSON.stringify(broken));
   }

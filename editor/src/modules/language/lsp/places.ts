@@ -14,7 +14,7 @@ type LspLocation =
   | { targetUri: string; targetSelectionRange?: LspRange | null; targetRange: LspRange };
 
 /** A location or a location link with every field `parseLocations` reads. */
-const isPlace = (value: unknown): value is LspLocation => {
+const isLspLocation = (value: unknown): value is LspLocation => {
   if (!isRecord(value)) return false;
   if ('targetUri' in value) {
     return (
@@ -30,7 +30,7 @@ const isPlace = (value: unknown): value is LspLocation => {
 function parseLocations(answer: unknown): Place[] {
   const list: unknown[] = Array.isArray(answer) ? answer : [answer];
   return list
-    .filter((item) => isPlace(item))
+    .filter((item) => isLspLocation(item))
     .map((item) =>
       'targetUri' in item
         ? {
@@ -55,4 +55,4 @@ const cutResultsNote = (shown: number, cut: number): string =>
 const cutNoteFor = (shown: number, cut: number): string | null =>
   cut > 0 ? cutResultsNote(shown, cut) : null;
 
-export { NAVIGATION_NOTE, parseLocations, isPlace, mapLocations, cutResultsNote, cutNoteFor };
+export { NAVIGATION_NOTE, parseLocations, isLspLocation, mapLocations, cutResultsNote, cutNoteFor };

@@ -8,12 +8,13 @@ import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../../platform/monaco/monaco.ts';
 import type { FeatureContext } from '../lsp/feature.ts';
 import { markdownValue } from '../lsp/markdown.ts';
-import { atCursor, fromLspRange } from '../lsp/positions.ts';
+import { atCursor } from '../lsp/positions.ts';
 import { canceled, capability, disposeAll, listOrUndefined } from '../lsp/shared.ts';
 import { toMonacoEdit } from '../lsp/text-edits.ts';
 import {
   completionDetails,
   completionKindName,
+  completionRange,
   completionTriggers,
   parseCompletion,
   parseCompletionDetails,
@@ -28,12 +29,6 @@ function toSuggestion(
   fallback: monaco.IRange
 ): monaco.languages.CompletionItem {
   const edit = item.textEdit;
-  let range: monaco.languages.CompletionItem['range'] = fallback;
-  if (edit) {
-    range = edit.range
-      ? fromLspRange(edit.range)
-      : { insert: fromLspRange(edit.insert), replace: fromLspRange(edit.replace) };
-  }
   return {
     additionalTextEdits: item.additionalTextEdits?.map((textEdit) => toMonacoEdit(textEdit)),
     commitCharacters: item.commitCharacters ?? undefined,
@@ -48,7 +43,7 @@ function toSuggestion(
     kind: languages.CompletionItemKind[completionKindName(item.kind)],
     label: toCompletionLabel(item),
     preselect: isTruthy(item.preselect),
-    range,
+    range: edit ? completionRange(edit) : fallback,
     sortText: item.sortText ?? undefined,
     tags:
       isTruthy(item.deprecated) || item.tags?.includes(1) === true

@@ -43,6 +43,11 @@ test('a data-only action needs resolve; a bare command is dropped', () => {
   );
 });
 
+// Why: `data` may be any JSON, null included, and only the server knows what its own null means.
+test('an action whose data is null can still be resolved', () => {
+  assert.equal(toCodeAction({ data: null, title: 't' }, U, M)?.needsResolve, true);
+});
+
 test('an action with edits to other files reports them', () => {
   const action = toCodeAction(
     {
