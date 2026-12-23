@@ -4,7 +4,9 @@ import type { AttachStatus } from '../../src/protocol.ts';
 import { LspBridge, type DocumentSource } from './modules/bridge/bridge.ts';
 import { installAuthorLens } from './modules/git/author-lens.ts';
 import type { AuthorState } from './modules/git/author-rows.ts';
+import { watchAuthorLens } from './modules/git/author-setting.ts';
 import { installGitGutter } from './modules/git/git-gutter.ts';
+import { watchCodeLenses } from './modules/language/code-lenses/setting.ts';
 import { showDiagnostics } from './modules/language/diagnostics/provider.ts';
 import { registerEditingProviders } from './modules/language/editing.ts';
 import { fromLspRange, toLspContentChange } from './modules/language/lsp/lsp-convert.ts';
@@ -12,7 +14,7 @@ import { installOpener } from './modules/language/navigation/navigation.ts';
 import { registerReadingProviders } from './modules/language/reading.ts';
 import type { EditorContext } from './platform/monaco/editor-context.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
-import { frameHost, watchAuthorLens, watchCodeLenses } from './platform/orca/frame-host.ts';
+import { frameHost } from './platform/orca/frame-host.ts';
 import { clearNote, showNote } from './platform/page/notes.ts';
 
 // oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the author rows' styles with the editor.
@@ -91,7 +93,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   editor.updateOptions({ codeLens: false });
   const lensSetting = watchCodeLenses((wanted) => {
     editor.updateOptions({ codeLens: wanted });
-  });
+  }, orca.settings);
   // Registered anew on each attach: a new server can say it supports something else.
   const providers: { dispose: () => void }[] = [];
   const unregister = (): void => {
@@ -124,7 +126,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
       ? watchAuthorLens((state) => {
           authorState = state;
           authors?.setState(state);
-        })
+        }, orca.settings)
       : null;
   const showAuthors = (uri: string): void => {
     if (ctx.language !== 'php') return;
