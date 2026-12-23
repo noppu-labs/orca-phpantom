@@ -1,6 +1,7 @@
 // Adapted from actus7/orca-autocomplete src/lsp/jsonrpc.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
 // A minimal JSON-RPC 2.0 connection over the framing every language server uses on stdio:
 // `Content-Length: n`, a blank line, then n bytes of JSON.
+
 import { isRecord } from '../../utils/json.ts';
 import { RpcError } from './rpc-error.ts';
 

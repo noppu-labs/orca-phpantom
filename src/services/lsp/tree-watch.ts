@@ -1,6 +1,7 @@
 // Watches a project folder and reports each change under it as a path relative to the root, with `/` between segments.
 // On macOS and Windows one native watch covers the whole tree.
 // Elsewhere (Linux) a recursive watch costs one inotify watch per folder, vendor and node_modules included, so there each folder the file locator walks gets its own watch, and so does Composer's vendor/composer.
+
 import { existsSync, lstatSync, watch, type FSWatcher } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';

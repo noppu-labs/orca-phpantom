@@ -3,6 +3,7 @@
 // It refuses a value with more than 10,000 arrays and objects, or nested deeper than 100, whatever its size (`structuredCloneMessageBytes` in plugin-panel-message-budget.js, and `MW` in the main bundle, which measures `plugin.request` answers (1 MiB), worker posts (256 KiB, payload only) and panel requests (64 KiB, the whole `{ sessionToken, action, params }` message)).
 // A list of locations is mostly small objects and numbers, so it hits these limits long before its JSON would.
 // Depth is not tracked here. The one answer whose own structure nests without bound is the outline, and the router caps it at MAX_OUTLINE_DEPTH (src/constants/outline.ts).
+
 import { ORCA_ARRAY_BYTES, ORCA_NUMBER_BYTES, ORCA_SLOT_BYTES } from '../constants/orca-measure.ts';
 
 interface Size {

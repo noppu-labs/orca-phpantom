@@ -1,4 +1,5 @@
 // Adapted from actus7/orca-autocomplete src/lsp/servers.ts @ da5a680 (MIT). See THIRD_PARTY_NOTICES.md.
+
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { posix, win32 } from 'node:path';

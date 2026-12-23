@@ -1,6 +1,7 @@
 // An outline too big for Orca, cut to its leading symbols in the order PHPantom lists them.
 // The outline is a tree: one class with thousands of methods is a single top-level item, so cutting top-level items alone would keep nothing.
 // The cut is a prefix of the depth-first walk, so every kept symbol's parents are kept too and the tree stays valid.
+
 import { ORCA_ARRAY_BYTES, ORCA_SLOT_BYTES } from '../constants/orca-measure.ts';
 import { MAX_OUTLINE_DEPTH } from '../constants/outline.ts';
 import { isRecord } from '../utils/json.ts';
