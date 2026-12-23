@@ -36,7 +36,7 @@ import { outlineSymbols } from './lsp/symbols.ts';
 import { toMonacoEdit, type LspTextEdit } from './lsp/text-edits.ts';
 import { toDocumentSymbols } from './outline/convert.ts';
 import { isSemanticTokensLegend, toSemanticTokens } from './semantic-tokens/convert.ts';
-import { isSignatureHelp } from './signature-help/convert.ts';
+import { registerSignatureHelp } from './signature-help/provider.ts';
 
 const edits = (list: LspTextEdit[]): monaco.languages.TextEdit[] =>
   list.map((edit) => toMonacoEdit(edit));
@@ -154,60 +154,7 @@ function registerReadingProviders(
     );
   }
 
-  registered.push(registerHover(feature));
-  if (asksFor(language, 'signatureHelp') && isTruthy(capabilities.signatureHelpProvider)) {
-    registered.push(
-      monaco.languages.registerSignatureHelpProvider(language, {
-        async provideSignatureHelp(textModel, position, token, context) {
-          if (!ours(textModel)) return null;
-          const result = await ask(
-            'textDocument/signatureHelp',
-            {
-              ...atCursor(position),
-              // Both number these trigger kinds the same way: 1 invoked, 2 character, 3 content change.
-              context: {
-                isRetrigger: context.isRetrigger,
-                triggerKind: context.triggerKind,
-                ...(context.triggerCharacter === undefined || context.triggerCharacter === ''
-                  ? {}
-                  : { triggerCharacter: context.triggerCharacter }),
-              },
-            },
-            token,
-            // Why passive even for "invoked": Monaco invokes it itself, after a completion that adds parentheses.
-            'passive'
-          );
-          const help = isSignatureHelp(result) ? result : undefined;
-          if (help === undefined || !isTruthy(help.signatures?.length)) return null;
-          return {
-            dispose: noop,
-            value: {
-              activeParameter: help.activeParameter ?? 0,
-              activeSignature: help.activeSignature ?? 0,
-              signatures: help.signatures.map((signature) => ({
-                documentation: markdownValue(signature.documentation),
-                label: signature.label,
-                // A label is either the text or [start, end] offsets into the signature's label, in both.
-                parameters: (signature.parameters ?? []).map((parameter) => ({
-                  documentation: markdownValue(parameter.documentation),
-                  label: parameter.label,
-                })),
-                ...(typeof signature.activeParameter === 'number'
-                  ? { activeParameter: signature.activeParameter }
-                  : {}),
-              })),
-            },
-          };
-        },
-        signatureHelpRetriggerCharacters: listOrUndefined(
-          capability(capabilities, 'signatureHelpProvider', 'retriggerCharacters')
-        ),
-        signatureHelpTriggerCharacters: listOrUndefined(
-          capability(capabilities, 'signatureHelpProvider', 'triggerCharacters')
-        ),
-      })
-    );
-  }
+  registered.push(registerHover(feature), registerSignatureHelp(feature));
 
   // --- semantic colouring ---
   const legend = capability(capabilities, 'semanticTokensProvider', 'legend');
