@@ -79,11 +79,6 @@ editor/
 │   ├── main.ts                # bundle entry: startEditor, then attachLanguageServer
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
 │   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers, gutter, author rows
-│   ├── author-rows.ts         # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
-│   ├── author-lens.ts         # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
-│   ├── author-lens.css        # the author rows' lens colour and icon
-│   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
-│   ├── git-gutter.css         # the margin marks' colours and shapes
 │   ├── navigation.ts          # opening other files, read-only peek models
 │   ├── lsp-convert.ts         # pure LSP <-> Monaco conversions
 │   ├── outline-note.ts        # noteOutlineCut: the note that says how many symbols the worker cut from an outline
@@ -93,12 +88,18 @@ editor/
 │   │   │   ├── bridge.ts           # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
 │   │   │   ├── split.ts            # chunkText and splitChanges under Orca's 64 KiB request limit
 │   │   │   └── pacer.ts            # Pacer: this tab's share of Orca's 120 frame calls per 10 s
-│   │   └── document/
-│   │       ├── sync.ts             # bindDocument: Monaco <-> Orca document session; flushWhenHidden
-│   │       ├── model-view.ts       # applies Orca's outside writes to the Monaco model
-│   │       ├── merge.ts            # mergeText: three-way line merge for an outside write over local edits
-│   │       ├── edits.ts            # smallestEdit between two texts
-│   │       └── vendor/diff3.mjs    # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
+│   │   ├── document/
+│   │   │   ├── sync.ts             # bindDocument: Monaco <-> Orca document session; flushWhenHidden
+│   │   │   ├── model-view.ts       # applies Orca's outside writes to the Monaco model
+│   │   │   ├── merge.ts            # mergeText: three-way line merge for an outside write over local edits
+│   │   │   ├── edits.ts            # smallestEdit between two texts
+│   │   │   └── vendor/diff3.mjs    # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
+│   │   └── git/
+│   │       ├── author-rows.ts      # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
+│   │       ├── author-lens.ts      # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
+│   │       ├── author-lens.css     # the author rows' lens colour and icon
+│   │       ├── git-gutter.ts       # installGitGutter: change marks in the margin from Monaco's diff against HEAD
+│   │       └── git-gutter.css      # the margin marks' colours and shapes
 │   ├── platform/
 │   │   ├── monaco/
 │   │   │   ├── monaco.ts           # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments

@@ -1,6 +1,6 @@
-import type { EditorContext } from './editor.ts';
-import type { LspBridge } from './modules/bridge/bridge.ts';
-import type { LineChange, lineDiff } from './platform/monaco/monaco.ts';
+import type { EditorContext } from '../../editor.ts';
+import type { LineChange, lineDiff } from '../../platform/monaco/monaco.ts';
+import type { LspBridge } from '../bridge/bridge.ts';
 
 const REFRESH_MS = 10_000;
 /** Consecutive answers of null (no baseline) after which the poll slows down. */

@@ -2,8 +2,8 @@
 
 import type { PluginRequestArgs } from 'orca';
 
-import type { AuthorMode, AuthorState } from '../../author-rows.ts';
 import type { BridgeHost, WorkspaceContext } from '../../modules/bridge/bridge.ts';
+import type { AuthorMode, AuthorState } from '../../modules/git/author-rows.ts';
 
 function context(
   value: { workspaceId?: string; branch: string; displayName: string } | null

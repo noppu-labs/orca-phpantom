@@ -9,7 +9,7 @@ import {
   installGitGutter,
   MISSES_BEFORE_BACKOFF,
   REFRESH_MS,
-} from '../../editor/src/git-gutter.ts';
+} from '../../../../editor/src/modules/git/git-gutter.ts';
 
 const span = (startLineNumber: number, endLineNumberExclusive: number) => ({
   startLineNumber,
