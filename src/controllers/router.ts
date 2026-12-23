@@ -13,7 +13,7 @@ import { resolveBinary, SOURCE_WORDS, type Resolution } from '../services/binary
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
-import { findGit, gitCandidates } from '../services/git-executable.ts';
+import { GitLocator } from '../services/git-locator.ts';
 import { locateFile } from '../services/locate/locate.ts';
 import {
   composerRoot,
@@ -157,9 +157,8 @@ class Router {
     root: string,
     events: ServerEvents
   ) => PhpantomServer;
-  private readonly findGit: () => Promise<string | null>;
-  /** The Git lookup, kept until `restartAll`; its `null` is logged once per lookup. */
-  private git: Promise<string | null> | null = null;
+  /** Where Git is, looked up once per restart. */
+  private readonly gitLocator: GitLocator;
   private readonly idleMs: number;
   private readonly leaseMs: number;
   private readonly now: () => number;
@@ -191,9 +190,12 @@ class Router {
     this.createServer =
       options.createServer ??
       ((executable, root, events) => new PhpantomServer({ events, executable, root }));
-    this.findGit =
-      options.findGit ??
-      (async () => findGit(gitCandidates(process.env, process.platform, homedir())));
+    this.gitLocator = new GitLocator({
+      ...(options.findGit === undefined ? {} : { find: options.findGit }),
+      log: (message) => {
+        host.log(message);
+      },
+    });
     this.idleMs = options.idleMs ?? IDLE_MS;
     this.leaseMs = options.leaseMs ?? LEASE_MS;
     this.now = options.now ?? Date.now;
@@ -364,7 +366,7 @@ class Router {
   ): Promise<Output<'phpantom.gitBaseline'>> {
     const doc = this.attached(input.docId, input.session);
     if (!doc) return { detached: true };
-    const git = await this.gitPath();
+    const git = await this.gitLocator.path();
     return git === null ? null : gitBaseline(git, doc.path, input.previous);
   }
 
@@ -375,7 +377,7 @@ class Router {
       return doc && !doc.needsResync ? doc : null;
     };
     if (!current()) return { detached: true };
-    const git = await this.gitPath();
+    const git = await this.gitLocator.path();
     // The first lookup runs Git, so the document is checked again after it.
     const doc = current();
     if (!doc) return { detached: true };
@@ -384,22 +386,6 @@ class Router {
     const answer = await gitBlame(git, path, mirror.text, mirror.revision, input.previous);
     // Orca refuses an answer over its limit, and author names have no bound on length or number.
     return answer === null || fitsAnswer(answer) ? answer : null;
-  }
-
-  // Memoised, so the lookup and its one log line are shared by every Git request.
-  private async gitPath(): Promise<string | null> {
-    this.git ??= Promise.resolve()
-      .then(async () => this.findGit())
-      .catch(() => null)
-      .then((found) => {
-        if (found === null) {
-          this.host.log(
-            'Git not found in PATH or the usual folders; the Git gutter and author rows stay empty.'
-          );
-        }
-        return found;
-      });
-    return this.git;
   }
 
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {
@@ -426,7 +412,7 @@ class Router {
     this.forgetBinary();
     this.resolveError = null;
     // Why: someone who installed Git after seeing the log line expects a restart to look again.
-    this.git = null;
+    this.gitLocator.forget();
     await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
     this.updateStatus();
     const running = entries.filter((entry) => entry.state.phase !== 'error').length;
