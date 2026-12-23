@@ -32,7 +32,7 @@ function registerSignatureHelp(feature: FeatureContext): Disposable {
           },
         },
         token,
-        // Why passive even for "invoked": Monaco invokes it itself, after a completion that adds parentheses.
+        // Why passive: it is asked as someone types. One asked for by its command (invoked, 1) is treated the same.
         { kind: 'passive' }
       );
       const help = isSignatureHelp(result) ? result : undefined;

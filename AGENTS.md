@@ -102,7 +102,7 @@ editor/
 │   │   │   ├── git-gutter.ts       # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   │   │   └── git-gutter.css      # the margin marks' colours and shapes
 │   │   └── language/
-│   │       ├── register.ts         # registerLanguageFeatures: registers every feature, each on its own, and builds what several share
+│   │       ├── register.ts         # registerLanguageFeatures: registers every feature but diagnostics, each on its own, and builds what several share
 │   │       ├── lsp/                # what several features read, send or are given; pure, except feature.ts and shared.ts
 │   │       │   ├── feature.ts      # FeatureContext: the model, the bridge, the capabilities and requests that end when Monaco cancels them
 │   │       │   ├── shared.ts       # cancellation, disposal, reading capabilities
@@ -113,7 +113,7 @@ editor/
 │   │       │   ├── symbols.ts      # outlineSymbols: the outline checked and copied, for the outline and the author rows
 │   │       │   ├── places.ts       # normalizeLocations, mapLocations, isPlace: the places an answer leads to, and the note for a cut list
 │   │       │   └── not-asked.ts    # asksFor: what the editor leaves unasked in Blade and Twig
-│   │       ├── completion/         # suggestions, their labels, kinds and trigger characters, and the import a resolve brings
+│   │       ├── completion/         # suggestions, their labels, kinds and trigger characters
 │   │       ├── hover/
 │   │       ├── signature-help/
 │   │       ├── semantic-tokens/    # semantic colouring and its legend

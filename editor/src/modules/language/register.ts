@@ -1,4 +1,4 @@
-// Registers every language feature PHPantom offers for this editor, and builds what several of them share.
+// Registers every language feature that answers Monaco's requests, and builds what several of them share. Diagnostics are pushed instead: attach.ts shows them, before it attaches.
 // The one file here that knows more than one feature; each feature registers only what the server says it supports.
 
 import type { Disposable } from 'orca';

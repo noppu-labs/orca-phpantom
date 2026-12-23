@@ -100,14 +100,14 @@ function registerCompletion(feature: FeatureContext): Disposable {
         }),
       };
     },
-    // Why: PHPantom sends the `use` import that goes with a class from another namespace only here.
+    // Why: PHPantom sends an item's documentation only here. Its `use` import comes with the list, and again here.
     resolveCompletionItem: isTruthy(
       capability(capabilities, 'completionProvider', 'resolveProvider')
     )
       ? async (suggestion, token) => {
           const raw = serverItems.get(suggestion);
           if (!raw) return suggestion;
-          // Why user, not passive: Monaco also resolves here when the item is accepted, and a dropped answer would lose the import.
+          // Why user, not passive: Monaco also resolves here when the item is accepted, and applies the edits that come with it.
           // Silent: it resolves every item that gets focus, too.
           const resolved = await ask('completionItem/resolve', raw, token, {
             kind: 'user',

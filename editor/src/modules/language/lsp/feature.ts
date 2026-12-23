@@ -17,7 +17,8 @@ type Ask<Answer> = (
 
 interface FeatureContext {
   ctx: EditorContext;
-  bridge: LspBridge;
+  /** What a feature needs beyond a request; requests go through `ask`, which makes it say who asked. */
+  bridge: Pick<LspBridge, 'onRefresh' | 'peek'>;
   capabilities: Record<string, unknown>;
   /** Monaco's language id of the model: the providers are registered for it alone. */
   language: string;
