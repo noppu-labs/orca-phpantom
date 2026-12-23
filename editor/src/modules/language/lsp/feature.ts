@@ -4,6 +4,7 @@
 import type { EditorContext } from '../../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../../platform/monaco/monaco.ts';
 import type { AskOptions, LspBridge, RequestKind } from '../../bridge/bridge.ts';
+import type { Place } from './positions.ts';
 import { withSignal, type Model } from './shared.ts';
 
 /** A request to PHPantom. `kind` has no default here: each feature says who asked. */
@@ -29,6 +30,16 @@ interface FeatureContext {
   askDetailed: Ask<Awaited<ReturnType<LspBridge['askDetailed']>>>;
 }
 
+/**
+ * Gives the files `locations` point at a model. Those it could not read are left out, with a note,
+ * unless `keepUnread`: going to a definition goes through the opener and needs no preview.
+ */
+type WithPreviews = (
+  locations: Place[],
+  token: monaco.CancellationToken,
+  keepUnread: boolean
+) => Promise<Place[]>;
+
 function featureContext(
   ctx: EditorContext,
   bridge: LspBridge,
@@ -51,4 +62,4 @@ function featureContext(
 }
 
 export { featureContext };
-export type { FeatureContext };
+export type { FeatureContext, WithPreviews };
