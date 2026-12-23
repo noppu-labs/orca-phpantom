@@ -1,4 +1,6 @@
+import { dirname, join } from 'node:path';
 import { mock } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { assert, test } from 'orca/testing';
 
@@ -10,8 +12,9 @@ import { OpenFiles } from '../../../../src/services/lsp/open-files.ts';
 import type { PoolEntry } from '../../../../src/services/lsp/server-pool.ts';
 import type { PhpantomServer } from '../../../../src/services/lsp/server.ts';
 import { Outbox } from '../../../../src/services/outbox.ts';
+import { at, diagnosticsFor, openWhole, setup, sleep, until } from '../../../helpers/worker.ts';
 
-function setup() {
+function setupEvents() {
   const postsList: { event: string; payload: any; panel: string }[] = [];
   const outbox = new Outbox(
     (event, payload, options) => {
@@ -70,7 +73,7 @@ function setup() {
 test('diagnostics reach every document of that file, and only those', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const world = setup();
+    const world = setupEvents();
     const one = world.addDoc('d1', 'panel-1', 'file:///a/A.php');
     const two = world.addDoc('d2', 'panel-2', 'file:///a/A.php');
     const other = world.addDoc('d3', 'panel-3', 'file:///a/B.php');
@@ -97,7 +100,7 @@ test('diagnostics reach every document of that file, and only those', () => {
 test('a refresh is posted once per panel', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const world = setup();
+    const world = setupEvents();
     world.addDoc('d1', 'panel-1', 'file:///a/A.php');
     world.addDoc('d2', 'panel-1', 'file:///a/A.php');
     world.addDoc('d3', 'panel-2', 'file:///a/A.php');
@@ -181,4 +184,25 @@ test('an exit forgets each document, then tells its editor', () => {
     { docId: 'd1', message: 'PHPantom stopped: boom', state: 'error' },
     { docId: 'd2', message: 'PHPantom stopped: boom', state: 'error' },
   ]);
+});
+
+test('posts diagnostics only for attached documents', async () => {
+  const { worker, posts, started } = await setup({ files: { 'a/A.php': '<?php BAD\n' } });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php BAD\n',
+  });
+  await until(() => diagnosticsFor(posts, 'd1').length === 1);
+  const post = diagnosticsFor(posts, 'd1')[0];
+  assert.equal(post.panel, 'panel-1');
+  assert.equal(post.payload.diagnostics.length, 1);
+  assert.equal(post.payload.truncated, 0);
+  const other = pathToFileURL(join(dirname(fileURLToPath(status.uri)), 'Other.php')).href;
+  started[0].events.diagnostics(other, [
+    { range: { start: at(0, 0), end: at(0, 1) }, message: 'elsewhere', severity: 1 },
+  ]);
+  await sleep(300);
+  assert.equal(posts.filter((p) => p.event === 'phpantom.diagnostics').length, 1);
 });
