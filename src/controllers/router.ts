@@ -1,7 +1,4 @@
 // The worker's switchboard: editors send `phpantom.*` requests, the router finds the file each document is, runs one PHPantom per composer root, forwards LSP traffic, and posts diagnostics and status back to the editors.
-import { stat } from 'node:fs/promises';
-import { isAbsolute, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import type { PluginRequests } from 'orca';
 
@@ -23,17 +20,14 @@ import { GitLocator } from '../services/git-locator.ts';
 import type { WorkerHost } from '../services/host.ts';
 import { Lifecycle } from '../services/lifecycle.ts';
 import { DocumentLocator } from '../services/locate/document-locator.ts';
-import { workspaceFor, type WorkspaceRow } from '../services/locate/workspaces.ts';
 import { ServerPool } from '../services/lsp/server-pool.ts';
 import { PhpantomServer, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
-import { readPeekFiles } from '../services/peek-files.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
-import { messageOf } from '../utils/errors.ts';
-import { isFileUri, sameUri } from '../utils/uri.ts';
 import { DocumentsController } from './documents.ts';
 import { LspRequestsController } from './lsp-requests.ts';
+import { NavigationController } from './navigation.ts';
 
 type RouterHost = WorkerHost;
 
@@ -62,14 +56,8 @@ const LEASE_MINUTES = 3;
 const LEASE_MS = LEASE_MINUTES * MS_PER_MINUTE;
 const SWEEP_MS = 15_000;
 
-function inside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-}
-
 class Router {
   public readonly session: string;
-  private readonly host: RouterHost;
   private readonly createServer: (
     executable: string,
     root: string,
@@ -88,13 +76,13 @@ class Router {
   private readonly attachments: Attachments;
   private readonly documents: DocumentsController;
   private readonly requests: LspRequestsController;
+  private readonly navigation: NavigationController;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
   private readonly leases: Leases;
   private readonly lifecycle: Lifecycle;
 
   public constructor(host: RouterHost, options: RouterOptions = {}) {
-    this.host = host;
     this.createServer =
       options.createServer ??
       ((executable, root, events) => new PhpantomServer({ events, executable, root }));
@@ -185,6 +173,16 @@ class Router {
       registry: this.registry,
     });
     this.requests = new LspRequestsController({ registry: this.registry });
+    this.navigation = new NavigationController({
+      listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
+      log: (message) => {
+        host.log(message);
+      },
+      openEditor: async (workspaceId, path) => host.openEditor(workspaceId, path),
+      posts: this.posts,
+      registry: this.registry,
+      reveals: this.reveals,
+    });
     this.lifecycle = new Lifecycle({
       attachments: this.attachments,
       binaryProvider: this.binaryProvider,
@@ -223,50 +221,9 @@ class Router {
     return this.documents.close(input);
   }
 
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async navigate(input: Input<'phpantom.navigate'>): Promise<Output<'phpantom.navigate'>> {
-    const doc = this.registry.attached(input.docId, input.session);
-    if (!doc) {
-      return { opened: false, reason: 'failed' };
-    }
-    if (!isFileUri(input.uri)) {
-      return { opened: false, reason: 'not-a-file' };
-    }
-    let path: string;
-    try {
-      path = fileURLToPath(input.uri);
-    } catch {
-      return { opened: false, reason: 'not-a-file' };
-    }
-    let row: WorkspaceRow | null = inside(doc.workspace.path, path) ? doc.workspace : null;
-    if (!row) {
-      try {
-        row = workspaceFor(path, await this.host.listWorkspaces());
-      } catch (error) {
-        this.host.log(`navigate: could not list workspaces: ${messageOf(error)}`);
-        return { opened: false, reason: 'failed' };
-      }
-    }
-    if (!row) {
-      return { opened: false, reason: 'outside-workspace' };
-    }
-    // Why check here: editor.open opens a missing file without complaint.
-    const info = await stat(path).catch(() => null);
-    if (info?.isFile() !== true) {
-      return { opened: false, reason: 'failed' };
-    }
-    this.reveals.add(path, input.range);
-    for (const other of this.registry.all()) {
-      if (other.docId !== doc.docId && sameUri(other.uri, input.uri)) {
-        this.posts.reveal({ docId: other.docId, panel: other.panel }, input.range);
-      }
-    }
-    try {
-      await this.host.openEditor(row.id, relative(row.path, path).split(sep).join('/'));
-    } catch (error) {
-      this.host.log(`navigate: editor.open failed: ${messageOf(error)}`);
-      return { opened: false, reason: 'failed' };
-    }
-    return { opened: true };
+    return this.navigation.navigate(input);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
@@ -301,11 +258,9 @@ class Router {
     return answer === null || fitsAnswer(answer) ? answer : null;
   }
 
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {
-    if (!this.registry.attached(input.docId, input.session)) {
-      return { files: [], omitted: input.uris.length };
-    }
-    return readPeekFiles(input.uris);
+    return this.navigation.peek(input);
   }
 
   /** Stops every server; open editors are told `restarting` and re-attach, which starts them again. */
