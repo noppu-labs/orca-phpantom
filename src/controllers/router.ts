@@ -487,8 +487,9 @@ class Router {
         if (!info.isFile()) {
           continue;
         }
+        // Why go on: a smaller file after this one may still fit.
         if (total + info.size > PEEK_MAX_BYTES) {
-          break;
+          continue;
         }
         text = await readFile(path, 'utf8');
       } catch {
@@ -497,7 +498,7 @@ class Router {
       // Why the JSON size too: quotes and line breaks grow when the answer is encoded.
       const size = bytes(text);
       if (total + size > PEEK_MAX_BYTES) {
-        break;
+        continue;
       }
       total += size;
       files.push({ text, uri });

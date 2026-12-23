@@ -52,7 +52,7 @@ Impact: medium. Likelihood: low.
 
 The file search walks only local workspaces and does not enter symlinked folders. It reads only files whose name is of the tab's language: PHP's and Drupal's PHP extensions, `.blade.php`, and since 0.6.0 `.twig`; the same checks apply to each. A document attaches only to a file inside a local workspace, and its Composer root stays inside that workspace. `phpantom.navigate` refuses a URI that is not `file:`, that names no existing file, or that lies outside every local workspace, and it asks Orca to open a workspace-relative path.
 
-What remains: `navigate` does not resolve symlinks, so a link inside a workspace can lead to a file outside it. `phpantom.peek` reads any `file:` URI the frame sends with no workspace check, so script running in a frame can read any file the user can. Those URIs also come from PHPantom's answers: definition and reference locations, and the places a code lens links to. Peek reads only regular files, at most 25, and checks a file's size before reading it, stopping at 600 KiB in all, so a device, a FIFO or a huge file is never read.
+What remains: `navigate` does not resolve symlinks, so a link inside a workspace can lead to a file outside it. `phpantom.peek` reads any `file:` URI the frame sends with no workspace check, so script running in a frame can read any file the user can. Those URIs also come from PHPantom's answers: definition and reference locations, and the places a code lens links to. Peek reads only regular files, returns at most 25 files and 600 KiB in all, and checks a file's size before reading it, so a device, a FIFO or a huge file is never read.
 
 ### 5. The bundled Monaco and its DOMPurify advisories
 
