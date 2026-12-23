@@ -12,7 +12,7 @@ import { diagnosticsOf } from './diagnostics/provider.ts';
 import { registerFormatting } from './formatting/provider.ts';
 import { registerHover } from './hover/provider.ts';
 import { registerInlayHints } from './inlay-hints/provider.ts';
-import { featureContext } from './lsp/feature.ts';
+import { featureContext, type WithPreviews } from './lsp/feature.ts';
 import { disposeAll } from './lsp/shared.ts';
 import type { NoteOutlineCut } from './lsp/symbols.ts';
 import { installOpener } from './navigation/opener.ts';
@@ -22,6 +22,10 @@ import { registerOutline } from './outline/provider.ts';
 import { registerRename } from './rename/provider.ts';
 import { registerSemanticTokens } from './semantic-tokens/provider.ts';
 import { registerSignatureHelp } from './signature-help/provider.ts';
+
+/** Stands in when the previews failed to register: going to a place needs none, but a list then shows no text of other files. */
+// oxlint-disable-next-line typescript/require-await -- the type asks for a promise, and there is nothing to wait for
+const withoutPreviews: WithPreviews = async (places) => places;
 
 /** `capabilities` are those of the server just attached: call this again for each new one, and dispose the last. */
 function registerLanguageFeatures(
@@ -47,15 +51,15 @@ function registerLanguageFeatures(
   register('semantic tokens', () => registerSemanticTokens(feature));
   register('inlay hints', () => registerInlayHints(feature));
   register('outline', () => registerOutline(feature, noteOutlineCut));
-  // One unit: a lens that lists places shows them in the same peek as navigation, with the same previews.
-  register('navigation and code lenses', () => {
+  // Shared: a lens that lists places shows them in the same peek as navigation.
+  let withPreviews = withoutPreviews;
+  register('peek previews', () => {
     const previews = peekPreviews(feature);
-    return disposeAll([
-      previews,
-      registerCodeLenses(feature, previews.withPreviews),
-      registerNavigation(feature, previews.withPreviews),
-    ]);
+    ({ withPreviews } = previews);
+    return previews;
   });
+  register('code lenses', () => registerCodeLenses(feature, withPreviews));
+  register('navigation', () => registerNavigation(feature, withPreviews));
   register('formatting', () => registerFormatting(feature));
   register('rename', () => registerRename(feature));
   register('code actions', () => registerCodeActions(feature, () => diagnosticsOf(ctx.model)));

@@ -12,10 +12,10 @@ test('splitWorkspaceEdit separates this document from other files', () => {
   const edit = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
   const split = splitWorkspaceEdit(
     {
-      changes: { 'file:///a': [{ range: edit, newText: 'x' }] },
-      documentChanges: [
-        { textDocument: { uri: 'file:///b' }, edits: [{ range: edit, newText: 'y' }] },
-      ],
+      changes: {
+        'file:///a': [{ range: edit, newText: 'x' }],
+        'file:///b': [{ range: edit, newText: 'y' }],
+      },
     },
     'file:///a'
   );
@@ -29,6 +29,46 @@ test('splitWorkspaceEdit separates this document from other files', () => {
 });
 
 const origin = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+
+// Why: half the edits would leave the old name in some places and the new one in others.
+test('edits for one file are taken together, whichever way its URI is spelled', () => {
+  const edit = (newText: string) => ({ range: origin, newText });
+  const split = splitWorkspaceEdit(
+    {
+      changes: {
+        'file:///w/A%20b.php': [edit('one')],
+        'file:///w/A b.php': [edit('two')],
+        'file:///w/C%20d.php': [edit('three')],
+        'file:///w/C d.php': [edit('four')],
+      },
+    },
+    'file:///w/A%20b.php'
+  );
+  assert.deepEqual(
+    split.own.map(({ text }) => text),
+    ['one', 'two']
+  );
+  assert.equal(split.otherFiles, 1);
+});
+
+// LSP: a client that supports `documentChanges` prefers them over `changes`. Taking both would make each edit twice.
+test('an edit sent both ways is made once', () => {
+  const edits = [{ range: origin, newText: 'x' }];
+  const split = splitWorkspaceEdit(
+    {
+      changes: { 'file:///a': edits },
+      documentChanges: [{ textDocument: { uri: 'file:///a' }, edits }],
+    },
+    'file:///a'
+  );
+  assert.equal(split.own.length, 1);
+  assert.equal(split.otherFiles, 0);
+});
+
+test('an empty documentChanges does not hide the changes beside it', () => {
+  const changes = { 'file:///a': [{ range: origin, newText: 'x' }] };
+  assert.equal(splitWorkspaceEdit({ changes, documentChanges: [] }, 'file:///a').own.length, 1);
+});
 
 test('splitWorkspaceEdit keeps nothing for the document when its key is empty', () => {
   const edit = { range: origin, newText: 'x' };
@@ -73,6 +113,7 @@ test('an edit with one malformed part is no edit', () => {
     { documentChanges: [inA, null] },
     { documentChanges: [inA, { ...inA, edits: [{ range: origin }] }] },
     { documentChanges: [inA, { textDocument: {}, edits: [] }] },
+    { documentChanges: [inA, { textDocument: null, edits: [] }] },
     { documentChanges: [inA, { edits: [good] }] },
     { documentChanges: [inA, { kind: 'move' }] },
   ]) {

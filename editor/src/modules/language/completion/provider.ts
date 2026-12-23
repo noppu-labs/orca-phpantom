@@ -102,7 +102,7 @@ function registerCompletion(feature: FeatureContext): Disposable {
       ? async (suggestion, token) => {
           const raw = serverItems.get(suggestion);
           if (!raw) return suggestion;
-          // Why user, not passive: Monaco also resolves here when the item is accepted, and applies the edits that come with it.
+          // Why user, not passive: Monaco also resolves here when the item is accepted, and then applies the edits of the answer if the item came with none.
           // Silent: it resolves every item that gets focus, too.
           const resolved = await ask('completionItem/resolve', raw, token, {
             kind: 'user',

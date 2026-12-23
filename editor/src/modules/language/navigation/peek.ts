@@ -40,48 +40,55 @@ const moreResultsNote = (count: number): string =>
     ? '1 more result is in a file not shown here.'
     : `${count} more results are in files not shown here.`;
 
+interface Preview extends Disposable {
+  show: (text: string) => void;
+}
+
 /** The models made for previews, at most `limit` of them; the least recently used goes first. */
 class PeekModels {
-  private readonly create: (uri: string, text: string) => Disposable;
+  private readonly create: (uri: string, text: string) => Preview;
+  private readonly keyOf: (uri: string) => string;
   private readonly limit: number;
   /** In use order, oldest first. */
-  private readonly models = new Map<string, Disposable>();
+  private readonly models = new Map<string, Preview>();
+  private disposed = false;
 
-  public constructor(create: (uri: string, text: string) => Disposable, limit = PEEK_MODEL_LIMIT) {
+  /** `keyOf` gives the URI as Monaco spells it: PHPantom spells some differently, and Monaco finds a model by its own spelling. */
+  public constructor(
+    create: (uri: string, text: string) => Preview,
+    keyOf: (uri: string) => string,
+    limit = PEEK_MODEL_LIMIT
+  ) {
     this.create = create;
+    this.keyOf = keyOf;
     this.limit = limit;
   }
 
+  /** Gives each file a model that shows its text as just read. */
   public ensure(files: { uri: string; text: string }[]): void {
-    for (const file of files) {
-      if (this.models.has(file.uri)) {
-        this.touch([file.uri]);
-        continue;
-      }
-      this.models.set(file.uri, this.create(file.uri, file.text));
+    // Why: an answer can come after a re-attach, and nothing would dispose a model made then or keep it read-only.
+    if (this.disposed) return;
+    for (const { uri, text } of files) {
+      const key = this.keyOf(uri);
+      const model = this.models.get(key);
+      model?.show(text);
+      // Why delete first: a map keeps the place of a key that is set again, and this one is now the most recent.
+      this.models.delete(key);
+      this.models.set(key, model ?? this.create(uri, text));
     }
-    for (const [uri, model] of this.models) {
+    for (const [key, model] of this.models) {
       if (this.models.size <= this.limit) break;
-      this.models.delete(uri);
+      this.models.delete(key);
       model.dispose();
     }
   }
 
-  /** Marks models an answer uses again as recent, so making the others does not drop them. */
-  public touch(uris: string[]): void {
-    for (const uri of uris) {
-      const model = this.models.get(uri);
-      if (!model) continue;
-      this.models.delete(uri);
-      this.models.set(uri, model);
-    }
-  }
-
   public has(uri: string): boolean {
-    return this.models.has(uri);
+    return this.models.has(this.keyOf(uri));
   }
 
   public dispose(): void {
+    this.disposed = true;
     const models = [...this.models.values()];
     this.models.clear();
     for (const model of models) model.dispose();
@@ -108,12 +115,25 @@ function languageOfUri(uri: string): string {
 function peekPreviews(feature: FeatureContext): Disposable & { withPreviews: WithPreviews } {
   const { bridge, ctx } = feature;
   const { monaco } = ctx;
-  const peekModels = new PeekModels((uri, text) => {
+  const create = (uri: string, text: string): Preview => {
     const resource = monaco.Uri.parse(uri);
     // Why check: Monaco throws on a second model for one URI; one made elsewhere is not ours to dispose.
-    if (monaco.editor.getModel(resource)) return { dispose: noop };
-    return monaco.editor.createModel(text, languageOfUri(uri), resource);
-  });
+    if (monaco.editor.getModel(resource)) return { dispose: noop, show: noop };
+    const model = monaco.editor.createModel(text, languageOfUri(uri), resource);
+    // Why not the model's own text: Monaco leaves out a byte order mark and evens out line endings, so it can differ from an unchanged file's.
+    let current = text;
+    return {
+      dispose: () => {
+        model.dispose();
+      },
+      show: (latest) => {
+        if (latest === current) return;
+        current = latest;
+        model.setValue(latest);
+      },
+    };
+  };
+  const peekModels = new PeekModels(create, (uri) => monaco.Uri.parse(uri).toString());
   const registered = disposeAll([
     peekModels,
     // Peek models stand for files on disk that nothing here saves: an editor showing one (the peek's preview) is read-only, so nobody types into a copy that goes nowhere.
@@ -134,8 +154,10 @@ function peekPreviews(feature: FeatureContext): Disposable & { withPreviews: Wit
     const files = [...new Set(locations.map((location) => location.uri))].filter((uri) =>
       isFileUri(uri)
     );
-    peekModels.touch(files);
-    const wanted = files.filter((uri) => !monaco.editor.getModel(monaco.Uri.parse(uri)));
+    // Why the ones that have a preview too: the file may have changed since, and its old text would put the places on the wrong lines.
+    const wanted = files.filter(
+      (uri) => peekModels.has(uri) || !monaco.editor.getModel(monaco.Uri.parse(uri))
+    );
     if (wanted.length === 0) return locations;
     const answer = await withSignal(token, async (signal) =>
       bridge.peek(peekBatch(wanted), signal)

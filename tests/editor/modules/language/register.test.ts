@@ -5,7 +5,7 @@ import { showDiagnostics } from '../../../../editor/src/modules/language/diagnos
 import { registerLanguageFeatures } from '../../../../editor/src/modules/language/register.ts';
 import { FALSY, fakeBridge, fakeContext, position, token } from '../../../helpers/fake-monaco.ts';
 
-// Each registers its provider when it is truthy, except that semantic tokens also need a legend.
+// Each registers its provider when it is truthy, except that semantic tokens also need a legend and `full`.
 const CAPABILITIES = [
   'codeActionProvider',
   'completionProvider',
@@ -89,6 +89,105 @@ test('a feature that fails to register leaves the others working', (t) => {
     error.mock.calls.map(({ arguments: [message] }) => message),
     ['PHPantom hover failed to register']
   );
+});
+
+test('navigation, code lenses and the previews they share fail apart', async (t) => {
+  const error = t.mock.method(console, 'error', () => {});
+  const names = (refused: string): string[] => {
+    const { ctx, registrations } = fakeContext('php', refused);
+    registerLanguageFeatures(ctx, fakeBridge().bridge, EVERYTHING, () => {});
+    return registrations.map(({ name }) => name);
+  };
+  assert.ok(names('registerCodeLensProvider').includes('registerReferenceProvider'));
+  assert.ok(names('registerDefinitionProvider').includes('registerCodeLensProvider'));
+  const { ctx, model, provider, registrations } = fakeContext();
+  Object.assign(ctx.monaco.editor, {
+    onDidCreateEditor: () => {
+      throw new Error('refused');
+    },
+  });
+  const { bridge } = fakeBridge({
+    'textDocument/references': [{ range: RANGE, uri: 'file:///w/B.php' }],
+  });
+  registerLanguageFeatures(ctx, bridge, EVERYTHING, () => {});
+  assert.equal(registrations.length, PROVIDERS.length);
+  const places = await provider('registerReferenceProvider').provideReferences(
+    model,
+    position,
+    { includeDeclaration: true },
+    token
+  );
+  assert.equal(places.length, 1);
+  assert.deepEqual(
+    error.mock.calls.map(({ arguments: [message] }) => message),
+    [
+      'PHPantom code lenses failed to register',
+      'PHPantom navigation failed to register',
+      'PHPantom peek previews failed to register',
+    ]
+  );
+});
+
+test('a lens that lists places has previews of their files', async () => {
+  const { ctx } = fakeContext();
+  let open: (...values: unknown[]) => void = () => {};
+  Object.assign(ctx.monaco.editor, {
+    registerCommand: (_id: string, handler: typeof open) => {
+      open = handler;
+      return { dispose: () => {} };
+    },
+  });
+  Object.assign(ctx.monaco, {
+    CancellationTokenSource: class {
+      public token = token;
+    },
+  });
+  const { bridge } = fakeBridge();
+  const uris = ['file:///w/B.php', 'file:///w/C.php'];
+  const read: string[] = [];
+  Object.assign(bridge, {
+    peek: async (asked: string[]) => {
+      read.push(...asked);
+      return { files: asked.map((uri) => ({ text: '<?php', uri })) };
+    },
+  });
+  const listed = new Promise<void>((resolve) => {
+    Object.assign(ctx, {
+      commandRunner: () => async () => {
+        resolve();
+      },
+    });
+  });
+  Object.assign(ctx.editor, { focus: () => {} });
+  registerLanguageFeatures(ctx, bridge, EVERYTHING, () => {});
+  const range = { endColumn: 1, endLineNumber: 1, startColumn: 1, startLineNumber: 1 };
+  open(
+    {},
+    position,
+    uris.map((uri) => ({ range, uri })),
+    0
+  );
+  await listed;
+  assert.deepEqual(read, uris);
+});
+
+// Why: Monaco asks for every PHP model, a preview's included, and PHPantom would answer for the open file.
+test('no provider answers for a model that is not the open file', async () => {
+  const { asked, registrations } = registerAll({
+    ...EVERYTHING,
+    renameProvider: { prepareProvider: true },
+  });
+  const other = { getLanguageId: () => 'php', uri: { toString: () => 'file:///w/B.php' } };
+  let calls = 0;
+  for (const { provider } of registrations) {
+    for (const [name, ask] of Object.entries<any>(provider)) {
+      if (!/^provide|^resolveRenameLocation$/u.test(name)) continue;
+      calls += 1;
+      await ask.call(provider, other, position, token, token, token);
+    }
+  }
+  assert.ok(calls >= PROVIDERS.length);
+  assert.deepEqual(asked, []);
 });
 
 test('disposing takes every provider, the peek models and the new-editor listener away', async () => {
@@ -205,7 +304,7 @@ test('Twig registers only the providers PHPantom answers there, and adds the dot
   ]);
 });
 
-// Who asked decides what the bridge does while Orca holds calls back: a user's request waits, a passive one is dropped, and a background one is dropped and asked again later.
+// Who asked decides what the bridge does while Orca holds calls back: a user's request waits, and a passive or background one is dropped. The bridge asks for semantic tokens, inlay hints and code lenses again later.
 test('each request says who asked, and formatting may take longer', async () => {
   const { model, provider, asked } = registerAll(
     {

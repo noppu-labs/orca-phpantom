@@ -21,3 +21,19 @@ test('going to a definition that found nothing shows no note about cut results',
     []
   );
 });
+
+test('a search for references includes the declaration only when Monaco asks for it', async () => {
+  const { asked, provider, model } = setup({ referencesProvider: true });
+  for (const includeDeclaration of [true, false]) {
+    await provider('registerReferenceProvider').provideReferences(
+      model,
+      position,
+      { includeDeclaration },
+      token
+    );
+  }
+  assert.deepEqual(
+    asked.map(({ params }) => params.context),
+    [{ includeDeclaration: true }, { includeDeclaration: false }]
+  );
+});

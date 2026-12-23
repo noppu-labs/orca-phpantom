@@ -2,8 +2,8 @@
 // Workspace edits: what they change in the open document, and how many other files they reach.
 
 import { isRecord } from '../../../../../src/utils/json.ts';
-import { sameUri } from '../../../../../src/utils/uri.ts';
-import { isListOf, isString, optional } from './checks.ts';
+import { uriKey } from '../../../../../src/utils/uri.ts';
+import { isAbsent, isListOf, isString, optional } from './checks.ts';
 import type { MonacoRange } from './positions.ts';
 import { isTextEditList, toMonacoEdit, type LspTextEdit } from './text-edits.ts';
 
@@ -48,32 +48,46 @@ const isWorkspaceEdit = (value: unknown): value is LspWorkspaceEdit =>
 const parseWorkspaceEdit = (value: unknown): LspWorkspaceEdit | null =>
   isWorkspaceEdit(value) ? value : null;
 
+/**
+ * The edits of each file by its `uriKey`, since a server may spell one file's URI two ways, and how many
+ * files are created, renamed or deleted. LSP has two forms for an edit, `documentChanges` and `changes`,
+ * and prefers the first where both are there.
+ */
+function editsByFile({ changes, documentChanges }: LspWorkspaceEdit): {
+  byFile: Map<string, LspTextEdit[]>;
+  fileOperations: number;
+} {
+  const byFile = new Map<string, LspTextEdit[]>();
+  const add = (uri: string, edits: LspTextEdit[]): void => {
+    const key = uriKey(uri);
+    byFile.set(key, [...(byFile.get(key) ?? []), ...edits]);
+  };
+  let fileOperations = 0;
+  if (isAbsent(documentChanges) || documentChanges.length === 0) {
+    for (const [uri, edits] of Object.entries(changes ?? {})) add(uri, edits);
+    return { byFile, fileOperations };
+  }
+  for (const change of documentChanges) {
+    if ('textDocument' in change) add(change.textDocument.uri, change.edits);
+    else fileOperations += 1;
+  }
+  return { byFile, fileOperations };
+}
+
 /** Splits a workspace edit into edits for the open document and the number of other files it touches. */
 function splitWorkspaceEdit(
   edit: LspWorkspaceEdit,
   documentUri: string
 ): { own: { range: MonacoRange; text: string }[]; otherFiles: number } {
-  const byUri = new Map<string, LspTextEdit[]>();
-  let fileOperations = 0;
-  for (const [uri, edits] of Object.entries(edit.changes ?? {})) {
-    byUri.set(uri, [...(byUri.get(uri) ?? []), ...edits]);
-  }
-  for (const change of edit.documentChanges ?? []) {
+  const { byFile, fileOperations } = editsByFile(edit);
+  const ownKey = uriKey(documentUri);
+  const own = documentUri === '' ? [] : (byFile.get(ownKey) ?? []);
+  byFile.delete(ownKey);
+  return {
     // A file created, renamed or deleted is another file, whatever its name.
-    if (!('textDocument' in change)) {
-      fileOperations += 1;
-      continue;
-    }
-    byUri.set(change.textDocument.uri, [
-      ...(byUri.get(change.textDocument.uri) ?? []),
-      ...change.edits,
-    ]);
-  }
-  const ownKey = [...byUri.keys()].find((uri) => sameUri(uri, documentUri));
-  const own = ownKey === undefined || ownKey === '' ? [] : (byUri.get(ownKey) ?? []);
-  const otherFiles =
-    [...byUri.keys()].filter((uri) => !sameUri(uri, documentUri)).length + fileOperations;
-  return { otherFiles, own: own.map((textEdit) => toMonacoEdit(textEdit)) };
+    otherFiles: byFile.size + fileOperations,
+    own: own.map((textEdit) => toMonacoEdit(textEdit)),
+  };
 }
 
 export { EDIT_NOTE, parseWorkspaceEdit, splitWorkspaceEdit };

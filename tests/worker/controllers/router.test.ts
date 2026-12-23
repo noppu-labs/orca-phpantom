@@ -869,12 +869,14 @@ test('peek reads files in order and counts the rest', async () => {
   assert.deepEqual(peek.files[3], { uri: uris[3], text: '<?php // 3\n' });
 });
 
-test('peek reads only regular files, and stops before a file past the limit without reading it', async () => {
+test('peek reads only regular files, and passes over one that does not fit', async () => {
   const { worker, docs } = await setup({
     files: {
       'a/A.php': '<?php // ok\n',
       'a/B.php': '<?php // b\n',
       'a/Big.php': 'x'.repeat(700 * 1024),
+      // Fits as a file, and not in the answer, where each quote takes two bytes.
+      'a/Quotes.php': '"'.repeat(400 * 1024),
     },
   });
   const status = await openWhole(worker, {
@@ -890,7 +892,11 @@ test('peek reads only regular files, and stops before a file past the limit with
     execFileSync('mkfifo', [join(folder, 'pipe.php')]);
     uris.push(pathToFileURL(join(folder, 'pipe.php')).href);
   }
-  uris.push(pathToFileURL(docs['a/B.php']).href, pathToFileURL(docs['a/Big.php']).href);
+  uris.push(
+    pathToFileURL(docs['a/Big.php']).href,
+    pathToFileURL(docs['a/Quotes.php']).href,
+    pathToFileURL(docs['a/B.php']).href
+  );
   const peek = await worker.request('phpantom.peek', {
     docId: 'd1',
     session: status.session,
