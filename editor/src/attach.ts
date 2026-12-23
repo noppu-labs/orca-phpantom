@@ -1,19 +1,22 @@
 // The Monaco side of the bridge: the model as a DocumentSource, and what the person sees (markers, reveals, notes, the language features) from what the worker says.
 
 import type { AttachStatus } from '../../src/protocol.ts';
-import type { EditorContext } from './editor.ts';
 import { LspBridge, type DocumentSource } from './modules/bridge/bridge.ts';
 import { installAuthorLens } from './modules/git/author-lens.ts';
 import type { AuthorState } from './modules/git/author-rows.ts';
+import { watchAuthorLens } from './modules/git/author-setting.ts';
 import { installGitGutter } from './modules/git/git-gutter.ts';
+import { watchCodeLenses } from './modules/language/code-lenses/setting.ts';
 import { showDiagnostics } from './modules/language/diagnostics/provider.ts';
 import { registerEditingProviders } from './modules/language/editing.ts';
 import { fromLspRange, toLspContentChange } from './modules/language/lsp/lsp-convert.ts';
 import { installOpener } from './modules/language/navigation/navigation.ts';
+import { outlineCutNote } from './modules/language/outline/outline-note.ts';
 import { registerReadingProviders } from './modules/language/reading.ts';
+import type { EditorContext } from './platform/monaco/editor-context.ts';
 import { lineDiff } from './platform/monaco/monaco.ts';
-import { clearNote, showNote } from './platform/monaco/notes.ts';
-import { frameHost, watchAuthorLens, watchCodeLenses } from './platform/orca/frame-host.ts';
+import { frameHost } from './platform/orca/frame-host.ts';
+import { clearNote, showNote } from './platform/page/notes.ts';
 
 // oxlint-disable-next-line import/no-unassigned-import -- esbuild bundles the author rows' styles with the editor.
 import './modules/git/author-lens.css';
@@ -87,11 +90,13 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
   const { editor, docId } = ctx;
   const bridge = new LspBridge(frameHost(), modelSource(ctx), { docId });
   showDiagnostics(ctx, bridge);
+  // One for the frame: the outline provider and the author rows both ask for the outline.
+  const noteOutlineCut = outlineCutNote();
   // Why off first: the setting is read after the editor exists, and a tab whose owner turned lenses off must not show them until then.
   editor.updateOptions({ codeLens: false });
   const lensSetting = watchCodeLenses((wanted) => {
     editor.updateOptions({ codeLens: wanted });
-  });
+  }, orca.settings);
   // Registered anew on each attach: a new server can say it supports something else.
   const providers: { dispose: () => void }[] = [];
   const unregister = (): void => {
@@ -124,7 +129,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
       ? watchAuthorLens((state) => {
           authorState = state;
           authors?.setState(state);
-        })
+        }, orca.settings)
       : null;
   const showAuthors = (uri: string): void => {
     if (ctx.language !== 'php') return;
@@ -134,7 +139,7 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
     }
     dropAuthors();
     try {
-      authors = { uri, ...installAuthorLens(ctx, bridge) };
+      authors = { uri, ...installAuthorLens(ctx, bridge, noteOutlineCut) };
       if (authorState) authors.setState(authorState);
     } catch (error) {
       // oxlint-disable-next-line eslint/no-console -- last resort for an author lens that failed to install: Orca copies a frame's console errors into orca plugin logs
@@ -157,7 +162,9 @@ function attachLanguageServer(ctx: EditorContext): LspBridge {
       }
     }
     showAuthors(status.uri);
-    register('language features', () => registerReadingProviders(ctx, bridge, status.capabilities));
+    register('language features', () =>
+      registerReadingProviders(ctx, bridge, status.capabilities, noteOutlineCut)
+    );
     register('navigation and edits', () =>
       registerEditingProviders(ctx, bridge, status.capabilities)
     );

@@ -3,7 +3,7 @@
 // Only what the server says it supports is registered, for the model's own language, and only this editor's model is answered.
 
 import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
-import type { EditorContext } from '../../editor.ts';
+import type { EditorContext } from '../../platform/monaco/editor-context.ts';
 import type { monaco } from '../../platform/monaco/monaco.ts';
 import type { LspBridge, RequestKind } from '../bridge/bridge.ts';
 import {
@@ -43,7 +43,6 @@ import {
   type Disposable,
   type Model,
 } from './lsp/shared.ts';
-import { noteOutlineCut } from './outline/outline-note.ts';
 
 const atCursor = (position: monaco.Position): { position: LspPosition } => ({
   position: toLspPosition(position),
@@ -54,7 +53,8 @@ const edits = (list: LspTextEdit[]): monaco.languages.TextEdit[] =>
 function registerReadingProviders(
   ctx: EditorContext,
   bridge: LspBridge,
-  capabilities: Record<string, unknown>
+  capabilities: Record<string, unknown>,
+  noteOutlineCut: (dropped: number) => void
 ): Disposable {
   const { monaco, model } = ctx;
   const language = model.getLanguageId();

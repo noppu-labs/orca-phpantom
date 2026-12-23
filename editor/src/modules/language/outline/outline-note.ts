@@ -1,6 +1,6 @@
 // The note that says an outline came back cut, so a method missing from it, or missing its author row, is not read as absent.
 
-import { clearNote, showNote } from '../../../platform/monaco/notes.ts';
+import { clearNote, showNote } from '../../../platform/page/notes.ts';
 
 const OUTLINE_NOTE = 'outline-cut';
 
@@ -31,14 +31,15 @@ function outlineCutNotifier(
   };
 }
 
-/** The frame's one notifier: the outline provider and the author lens both report to it. */
-const noteOutlineCut = outlineCutNotifier(
-  (text) => {
-    showNote('info', text, OUTLINE_NOTE);
-  },
-  () => {
-    clearNote(OUTLINE_NOTE);
-  }
-);
+/** The notifier over the page's notes. A frame needs one, shared by all who ask for the outline: it holds the count last shown. */
+const outlineCutNote = (): ((dropped: number) => void) =>
+  outlineCutNotifier(
+    (text) => {
+      showNote('info', text, OUTLINE_NOTE);
+    },
+    () => {
+      clearNote(OUTLINE_NOTE);
+    }
+  );
 
-export { noteOutlineCut, outlineCutNotifier, outlineCutText };
+export { outlineCutNote, outlineCutNotifier, outlineCutText };

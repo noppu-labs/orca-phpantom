@@ -14,6 +14,7 @@ import {
   BACKOFF_TICKS,
   MISSES_BEFORE_BACKOFF,
 } from '../../../../editor/src/modules/git/git-gutter.ts';
+import { outlineCutNote } from '../../../../editor/src/modules/language/outline/outline-note.ts';
 import { STALE_VERSION } from '../../../../src/constants/blame.ts';
 import type { GitBlame } from '../../../../src/protocol.ts';
 import { withNotes } from '../../../helpers/notes.ts';
@@ -336,7 +337,7 @@ function lens(
       return result === null ? null : { result, truncated: options.truncated ?? 0 };
     },
   };
-  const installed = installAuthorLens(ctx as never, bridge, page as never);
+  const installed = installAuthorLens(ctx as never, bridge, outlineCutNote(), page as never);
   if (options.start !== false) installed.setState({ mode: 'lines', on: true });
   return {
     ...fixture,
