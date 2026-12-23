@@ -4,39 +4,17 @@
 
 import type { Disposable } from 'orca';
 
-import { isRecord, isTruthy } from '../../../../src/utils/json.ts';
 import type { EditorContext } from '../../platform/monaco/editor-context.ts';
-import type { monaco } from '../../platform/monaco/monaco.ts';
-import type { LspBridge, RequestKind } from '../bridge/bridge.ts';
-import {
-  completionDetails,
-  completionItems,
-  completionKindName,
-  completionTriggers,
-  toCompletionLabel,
-  type LspCompletionItem,
-} from './completion/convert.ts';
+import type { LspBridge } from '../bridge/bridge.ts';
+import { registerCompletion } from './completion/provider.ts';
 import { registerHover } from './hover/provider.ts';
 import { registerInlayHints } from './inlay-hints/provider.ts';
 import { featureContext } from './lsp/feature.ts';
-import { markdownValue } from './lsp/markdown.ts';
-import { fromLspRange, atCursor } from './lsp/positions.ts';
-import {
-  canceled,
-  capability,
-  disposeAll,
-  listOrUndefined,
-  withSignal,
-  type Model,
-} from './lsp/shared.ts';
+import { disposeAll } from './lsp/shared.ts';
 import type { NoteOutlineCut } from './lsp/symbols.ts';
-import { toMonacoEdit, type LspTextEdit } from './lsp/text-edits.ts';
 import { registerOutline } from './outline/provider.ts';
 import { registerSemanticTokens } from './semantic-tokens/provider.ts';
 import { registerSignatureHelp } from './signature-help/provider.ts';
-
-const edits = (list: LspTextEdit[]): monaco.languages.TextEdit[] =>
-  list.map((edit) => toMonacoEdit(edit));
 
 function registerReadingProviders(
   ctx: EditorContext,
@@ -45,121 +23,14 @@ function registerReadingProviders(
   noteOutlineCut: NoteOutlineCut
 ): Disposable {
   const feature = featureContext(ctx, bridge, capabilities);
-  const { monaco, model } = ctx;
-  const language = model.getLanguageId();
-  const registered: Disposable[] = [];
-  const ours = (candidate: Model): boolean => candidate === model;
-  const ask = async (
-    method: string,
-    params: object,
-    token: monaco.CancellationToken,
-    kind: RequestKind,
-    silent = false
-  ): Promise<unknown> =>
-    withSignal(token, async (signal) => bridge.ask(method, params, signal, { kind, silent }));
-
-  // --- completion ---
-  if (isTruthy(capabilities.completionProvider)) {
-    // The server's own item for each suggestion shown: resolving it needs exactly what the server sent.
-    const serverItems = new WeakMap<object, LspCompletionItem>();
-    registered.push(
-      monaco.languages.registerCompletionItemProvider(language, {
-        async provideCompletionItems(textModel, position, context, token) {
-          if (!ours(textModel)) return { suggestions: [] };
-          const result = await ask(
-            'textDocument/completion',
-            {
-              ...atCursor(position),
-              // Monaco counts trigger kinds from 0, LSP from 1, in the same order.
-              context: {
-                triggerKind: context.triggerKind + 1,
-                ...(context.triggerCharacter === undefined || context.triggerCharacter === ''
-                  ? {}
-                  : { triggerCharacter: context.triggerCharacter }),
-              },
-            },
-            token,
-            // Why passive even for "invoked" (0): Monaco reports quick suggestions while typing that way too.
-            'passive'
-          );
-          const items = completionItems(result);
-          const word = textModel.getWordUntilPosition(position);
-          const fallback = new monaco.Range(
-            position.lineNumber,
-            word.startColumn,
-            position.lineNumber,
-            word.endColumn
-          );
-          return {
-            incomplete: isRecord(result) && Boolean(result.isIncomplete),
-            suggestions: items.map((item) => {
-              const edit = item.textEdit;
-              let range: monaco.languages.CompletionItem['range'] = fallback;
-              if (edit) {
-                range = edit.range
-                  ? fromLspRange(edit.range)
-                  : { insert: fromLspRange(edit.insert), replace: fromLspRange(edit.replace) };
-              }
-              const suggestion: monaco.languages.CompletionItem = {
-                additionalTextEdits: item.additionalTextEdits
-                  ? edits(item.additionalTextEdits)
-                  : undefined,
-                commitCharacters: item.commitCharacters,
-                detail: item.detail,
-                documentation: markdownValue(item.documentation),
-                filterText: item.filterText,
-                insertText: edit?.newText ?? item.insertText ?? item.label,
-                insertTextRules:
-                  item.insertTextFormat === 2
-                    ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet
-                    : undefined,
-                kind: monaco.languages.CompletionItemKind[completionKindName(item.kind)],
-                label: toCompletionLabel(item),
-                preselect: item.preselect,
-                range,
-                sortText: item.sortText,
-                tags:
-                  isTruthy(item.deprecated) || item.tags?.includes(1) === true
-                    ? [monaco.languages.CompletionItemTag.Deprecated]
-                    : undefined,
-              };
-              serverItems.set(suggestion, item);
-              return suggestion;
-            }),
-          };
-        },
-        // Why: PHPantom sends the `use` import that goes with a class from another namespace only here.
-        resolveCompletionItem: isTruthy(
-          capability(capabilities, 'completionProvider', 'resolveProvider')
-        )
-          ? async (suggestion, token) => {
-              const raw = serverItems.get(suggestion);
-              if (!raw) return suggestion;
-              // Why user, not passive: Monaco also resolves here when the item is accepted, and a dropped answer would lose the import.
-              // Silent: it resolves every item that gets focus, too.
-              const resolved = await ask('completionItem/resolve', raw, token, 'user', true);
-              // Monaco resolves an item once; one with no answer must say so to be resolved again later.
-              if (resolved === null) throw canceled();
-              return { ...suggestion, ...completionDetails(resolved) };
-            }
-          : undefined,
-        triggerCharacters: completionTriggers(
-          language,
-          listOrUndefined(capability(capabilities, 'completionProvider', 'triggerCharacters'))
-        ),
-      })
-    );
-  }
-
-  registered.push(
+  return disposeAll([
+    registerCompletion(feature),
     registerHover(feature),
     registerSignatureHelp(feature),
     registerSemanticTokens(feature),
     registerInlayHints(feature),
-    registerOutline(feature, noteOutlineCut)
-  );
-
-  return disposeAll(registered);
+    registerOutline(feature, noteOutlineCut),
+  ]);
 }
 
 export { registerReadingProviders };
