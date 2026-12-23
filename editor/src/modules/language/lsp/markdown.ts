@@ -17,11 +17,14 @@ type LspText = MarkedString | MarkedString[] | Markup;
 const isMarkedString = (value: unknown): value is MarkedString =>
   isString(value) || (isRecord(value) && isString(value.language) && isString(value.value));
 
-const isMarkup = (value: unknown): value is LspText => {
-  if (isMarkedString(value)) return true;
-  if (!isRecord(value)) return isListOf(value, isMarkedString);
-  return !('language' in value) && isString(value.value) && optional(value.kind, isString);
-};
+const isMarkupContent = (value: unknown): value is Markup =>
+  isRecord(value) &&
+  !('language' in value) &&
+  isString(value.value) &&
+  optional(value.kind, isString);
+
+const isMarkup = (value: unknown): value is LspText =>
+  isMarkedString(value) || isMarkupContent(value) || isListOf(value, isMarkedString);
 
 /** Hover and documentation text of any LSP shape as Markdown. */
 function toMarkdown(contents: LspText | undefined | null): string[] {
@@ -52,5 +55,5 @@ function markdownValue(contents: LspText | undefined | null): { value: string } 
   return text ? { value: text } : undefined;
 }
 
-export { isMarkup, toMarkdown, markdownValue };
+export { isMarkup, isMarkupContent, toMarkdown, markdownValue };
 export type { LspText, MarkedString, Markup };

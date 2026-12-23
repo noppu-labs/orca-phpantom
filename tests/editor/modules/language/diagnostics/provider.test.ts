@@ -77,3 +77,11 @@ test('markers go when PHPantom stops being ready', () => {
   assert.deepEqual(markers.at(-1), { list: [], owner: 'phpantom' });
   assert.deepEqual(kept(), []);
 });
+
+test('one malformed diagnostic does not hide the others', () => {
+  const { kept, markers, publish } = setup();
+  const good = { message: 'm', range };
+  publish([good, null, { message: 'no range' }]);
+  assert.equal(markers.at(-1)?.list.length, 1);
+  assert.deepEqual(kept(), [good]);
+});

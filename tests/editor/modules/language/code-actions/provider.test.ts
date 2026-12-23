@@ -58,3 +58,23 @@ test('a code action a server marks preferred with a truthy non-boolean is prefer
   );
   assert.deepEqual(list.actions, [{ title: 'a', isPreferred: true }]);
 });
+
+test('a request sends back the same diagnostic objects PHPantom published', async () => {
+  const diagnostic = {
+    data: { id: 7 },
+    message: 'Unused import',
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } },
+  };
+  const { provider, model, asked } = registerFeature(
+    (feature) => registerCodeActions(feature, () => [diagnostic]),
+    { codeActionProvider: true }
+  );
+  const range = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 };
+  await provider('registerCodeActionProvider').provideCodeActions(
+    model,
+    range,
+    { trigger: 1 },
+    token
+  );
+  assert.equal(asked[0]?.params.context.diagnostics[0], diagnostic);
+});

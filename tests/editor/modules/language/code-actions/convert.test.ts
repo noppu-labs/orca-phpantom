@@ -157,7 +157,7 @@ test('truthy non-boolean flags a server sends count as set', () => {
     label: 'x',
     paddingLeft: 1,
     paddingRight: 'yes',
-  } as never);
+  });
   assert.equal(hint.paddingLeft, true);
   assert.equal(hint.paddingRight, true);
 });
