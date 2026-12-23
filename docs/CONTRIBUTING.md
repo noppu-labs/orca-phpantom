@@ -50,7 +50,7 @@ Fix a lint finding rather than silence it. When a rule can't apply to one line, 
 
 ## Property tests and fuzzing
 
-Frame parsing, archive extraction, text chunking, Orca's size measure and URI keys have [fast-check](https://fast-check.dev) properties in `tests/property/*.property.ts`. Each file imports fast-check from `tests/property/setup.ts`, which also holds the shared text generator. `npm test` does not run them; they run under `node --test`.
+Frame parsing, archive extraction, text chunking, merging, Orca's size measure and URI keys have [fast-check](https://fast-check.dev) properties in `tests/property/*.property.ts`. Each file imports fast-check from `tests/property/setup.ts`, which also holds the shared text generator. `npm test` does not run them; they run under `node --test`.
 
 `npm run test:property` runs each property 100 times, fast-check's default. `npm run fuzz` runs them 1,000 times (`FC_NUM_RUNS` overrides the count). The `fuzz` workflow runs 1,000 on every pull request and push to `main`, and 10,000 every Monday.
 
