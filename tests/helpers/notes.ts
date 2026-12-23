@@ -1,4 +1,4 @@
-// A stand-in for the page that editor/src/notes.ts writes to, for tests that run under Node.
+// A stand-in for the page that editor/src/platform/monaco/notes.ts writes to, for tests that run under Node.
 
 /** Runs `body` with just enough of a DOM for notes.ts, and returns the notes' text it left on the page. */
 async function withNotes(body: () => Promise<void>): Promise<string[]> {

@@ -13,8 +13,8 @@ import type { LspBridge } from './bridge.ts';
 import type { EditorContext } from './editor.ts';
 import { BACKOFF_TICKS, MISSES_BEFORE_BACKOFF } from './git-gutter.ts';
 import { outlineSymbols, type LspSymbol } from './lsp-convert.ts';
-import type { monaco } from './monaco.ts';
 import { noteOutlineCut } from './outline-note.ts';
+import type { monaco } from './platform/monaco/monaco.ts';
 
 const AUTHOR_REFRESH_MS = 10_000;
 /** The poll waits until the model has been still this long, so it does not blame text mid-word. */

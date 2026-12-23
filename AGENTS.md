@@ -78,8 +78,6 @@ editor/
 ├── src/
 │   ├── main.ts                # bundle entry: startEditor, then attachLanguageServer
 │   ├── editor.ts              # Monaco in the frame, bound to Orca's document session, theme and font
-│   ├── monaco.ts              # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
-│   ├── editor.worker.ts       # Monaco's editor worker entry
 │   ├── attach.ts              # connects the Monaco model to the bridge: markers, reveals, notes, providers, gutter, author rows
 │   ├── author-rows.ts         # authorRows, rowLabel, rowTooltip, AuthorState: one author row per outline symbol from the blame
 │   ├── author-lens.ts         # installAuthorLens: the author rows as view zones above the code lenses (PHP only)
@@ -88,7 +86,6 @@ editor/
 │   ├── bridge.ts              # LspBridge: attach in chunks, stream changes, forward requests, re-attach, pings
 │   ├── git-gutter.ts          # installGitGutter: change marks in the margin from Monaco's diff against HEAD
 │   ├── git-gutter.css         # the margin marks' colours and shapes
-│   ├── frame-host.ts          # Orca's frame API as a BridgeHost; watchCodeLenses and watchAuthorLens follow the settings
 │   ├── sync.ts                # bindDocument: Monaco <-> Orca document session; flushWhenHidden
 │   ├── model-view.ts          # applies Orca's outside writes to the Monaco model
 │   ├── merge.ts               # mergeText: three-way line merge for an outside write over local edits
@@ -96,12 +93,20 @@ editor/
 │   ├── split.ts               # chunkText and splitChanges under Orca's 64 KiB request limit
 │   ├── pacer.ts               # Pacer: this tab's share of Orca's 120 frame calls per 10 s
 │   ├── navigation.ts          # opening other files, read-only peek models
-│   ├── labels.ts              # Monaco's label service: lists the open document under its file's name, not its model's
 │   ├── lsp-convert.ts         # pure LSP <-> Monaco conversions
-│   ├── blade.ts               # the Blade Monarch grammar over Monaco's HTML grammar
-│   ├── theme.ts               # dark and light themes with the semantic token rules
-│   ├── notes.ts               # short notes over the editor
 │   ├── outline-note.ts        # noteOutlineCut: the note that says how many symbols the worker cut from an outline
+│   ├── platform/
+│   │   ├── monaco/
+│   │   │   ├── monaco.ts           # imports monaco-editor for the editor (the worker entry imports its own); registers PHP, HTML, Twig and Blade; commandRunner runs a Monaco command that takes several arguments
+│   │   │   ├── editor.worker.ts    # Monaco's editor worker entry
+│   │   │   ├── monaco-modules.d.ts # types for Monaco's HTML language definition and its command service id
+│   │   │   ├── labels.ts           # Monaco's label service: lists the open document under its file's name, not its model's
+│   │   │   ├── theme.ts            # dark and light themes with the semantic token rules
+│   │   │   ├── notes.ts            # short notes over the editor
+│   │   │   └── languages/
+│   │   │       └── blade.ts        # the Blade Monarch grammar over Monaco's HTML grammar
+│   │   └── orca/
+│   │       └── frame-host.ts       # Orca's frame API as a BridgeHost; watchCodeLenses and watchAuthorLens follow the settings
 │   ├── providers/
 │   │   ├── shared.ts          # what the providers share: types, cancellation, disposal
 │   │   ├── diagnostics.ts     # PHPantom's diagnostics as Monaco markers
@@ -109,8 +114,7 @@ editor/
 │   │   ├── editing.ts         # definitions, references, formatting, rename, code actions
 │   │   └── lenses.ts          # code lenses: a lens that lists places as a link, any other as text
 │   ├── vendor/diff3.mjs       # copy of node-diff3 3.2.1, typed by diff3.d.mts (see THIRD_PARTY_NOTICES.md)
-│   ├── env.d.ts               # the __PHPANTOM_LANGUAGE__ global the pages set
-│   └── monaco-modules.d.ts    # types for Monaco's HTML language definition and its command service id
+│   └── env.d.ts               # the __PHPANTOM_LANGUAGE__ global the pages set
 └── dist/                      # build output, committed
 syntaxes/
 ├── blade.configuration.json   # Blade comment, brackets and auto-closing pairs for Orca's own editor, written by hand
@@ -140,7 +144,8 @@ Where new code goes:
 - `controllers/` handle panel requests and commands and delegate to services. `services/` hold the logic and stay testable without Orca.
 - `utils/` and `constants/` are pure and shared with the editor; keep them free of Node-only imports.
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
-- Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/monaco.ts` and `editor/src/editor.worker.ts` import `monaco-editor`.
+- Editor code that can run without Monaco stays free of it (`bridge.ts`, `lsp-convert.ts`, `split.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`.
+- `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme, languages and notes, `orca/` for Orca's frame API.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 
 ## Rules

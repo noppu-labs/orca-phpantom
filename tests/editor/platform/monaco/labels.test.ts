@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing';
 
-import { ModelLabels, type LabelUri } from '../../editor/src/labels.ts';
+import { ModelLabels, type LabelUri } from '../../../../editor/src/platform/monaco/labels.ts';
 
 /** A URI with the members labels read; `fsPath` as Monaco gives it on macOS and Linux. */
 function uri(scheme: string, authority: string, path: string): LabelUri {
