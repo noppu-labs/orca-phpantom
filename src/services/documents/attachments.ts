@@ -2,7 +2,6 @@ import { pathToFileURL } from 'node:url';
 
 import type { AttachStatus } from '../../protocol.ts';
 import type { DocumentLocator, OpenInput } from '../locate/document-locator.ts';
-import { sendFull } from '../lsp/open-files.ts';
 import type { ServerPool } from '../lsp/server-pool.ts';
 import type { PendingReveals } from '../reveals.ts';
 import { AttachedDocument } from './attached-document.ts';
@@ -111,8 +110,7 @@ class Attachments {
     }
     const { entry, server } = started;
     const uri = pathToFileURL(path).href;
-    const file = entry.files.hold(server, uri, text, input.language);
-    file.holders.add(input.docId);
+    const file = entry.files.join(server, input.docId, { language: input.language, text, uri });
     this.registry.add(
       new AttachedDocument({
         docId: input.docId,
@@ -143,24 +141,17 @@ class Attachments {
   }
 
   private detach(doc: AttachedDocument): void {
-    const { entry, file } = doc;
-    file.holders.delete(doc.docId);
-    const remaining = [...file.holders]
+    const { entry } = doc;
+    // Why resend: PHPantom holds whatever the leaving document sent last.
+    // The one heard from most recently is the tab on screen; the others are frames Orca replaced that hold on until their lease ends.
+    // One waiting for its resync has a copy that is not its editor's text, and sends the whole text soon anyway.
+    const fresh = entry.files
+      .leave(doc.server, doc.docId, doc.file.uri)
       .map((docId) => this.registry.get(docId))
-      .filter((other) => other !== undefined);
-    if (remaining.length > 0) {
-      // Why resend: PHPantom holds whatever the leaving document sent last.
-      // The one heard from most recently is the tab on screen; the others are frames Orca replaced that hold on until their lease ends.
-      // One waiting for its resync has a copy that is not its editor's text, and sends the whole text soon anyway.
-      const fresh = remaining.filter((other) => !other.needsResync);
-      fresh.sort((left, right) => right.lastSeen - left.lastSeen);
-      const [current] = fresh;
-      if (current !== undefined) {
-        sendFull(doc.server, file, current.mirror.text);
-      }
-    } else {
-      entry.files.release(doc.server, file);
-    }
+      .filter((other) => other !== undefined)
+      .filter((other) => !other.needsResync);
+    fresh.sort((left, right) => right.lastSeen - left.lastSeen);
+    fresh.at(0)?.sendText();
     this.registry.forget(doc.docId);
     this.pool.release(entry, doc.docId);
   }

@@ -41,8 +41,7 @@ function setupEvents() {
     state: { phase: 'ready' },
   };
   const addDoc = (docId: string, panel: string, uri: string) => {
-    const file = files.hold(server, uri, 'text', 'php');
-    file.holders.add(docId);
+    const file = files.join(server, docId, { language: 'php', text: 'text', uri });
     const doc = new AttachedDocument({
       docId,
       entry,
@@ -166,7 +165,11 @@ test('an exit forgets each document, then tells its editor', () => {
     ['d1', 'panel-1'],
     ['d2', 'panel-2'],
   ]) {
-    const file = files.hold(server, `file:///a/${docId}.php`, 'text', 'php');
+    const file = files.join(server, docId, {
+      language: 'php',
+      text: 'text',
+      uri: `file:///a/${docId}.php`,
+    });
     registry.add(
       new AttachedDocument({
         docId,

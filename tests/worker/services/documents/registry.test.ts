@@ -20,7 +20,7 @@ function setup() {
     notify: () => undefined,
   } as unknown as PhpantomServer;
   const files = new OpenFiles();
-  const file = files.hold(server, 'file:///a/A.php', 'text', 'php');
+  const file = files.join(server, 'd1', { language: 'php', text: 'text', uri: 'file:///a/A.php' });
   const entry: PoolEntry = {
     crashed: false,
     docs: new Set(['d1']),

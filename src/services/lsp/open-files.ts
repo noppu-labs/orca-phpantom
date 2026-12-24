@@ -5,7 +5,8 @@ import type { PhpantomServer } from './server.ts';
 /** One file as PHPantom knows it, and the documents attached to it. */
 interface SharedFile {
   uri: string;
-  holders: Set<string>;
+  /** Changed only by `OpenFiles`, which closes the file when the last one leaves. */
+  holders: ReadonlySet<string>;
   /** The text PHPantom holds now. Each holder's edits are computed against its own copy, so they are
    *  forwarded only when that copy is this text. */
   text: string;
@@ -13,6 +14,11 @@ interface SharedFile {
   version: number;
   /** What PHPantom last published for it: a document joining with the same text gets nothing newer. */
   diagnostics: unknown[] | null;
+}
+
+/** A shared file as `OpenFiles` itself sees it. */
+interface HeldFile extends SharedFile {
+  holders: Set<string>;
 }
 
 /** Forwards an edit made against `file.text`; `after` is the text it gives. */
@@ -38,12 +44,17 @@ function sendFull(server: PhpantomServer, file: SharedFile, text: string): void 
   sendChange(server, file, [{ text }], text);
 }
 
+/** PHPantom's open files: each opens with its first document and closes with its last. */
 class OpenFiles {
-  /** Open files by `uriKey`: two documents of one file share a single didOpen. */
-  private readonly files = new Map<string, SharedFile>();
+  /** By `uriKey`: two documents of one file share a single didOpen. */
+  private readonly files = new Map<string, HeldFile>();
 
-  /** The server's copy of a file, opened in PHPantom unless another document holds it already. */
-  public hold(server: PhpantomServer, uri: string, text: string, language: Language): SharedFile {
+  /** Gives a document the server's copy of its file, opened in PHPantom unless another document holds it already. */
+  public join(
+    server: PhpantomServer,
+    docId: string,
+    { uri, text, language }: { uri: string; text: string; language: Language }
+  ): SharedFile {
     const key = uriKey(uri);
     let file = this.files.get(key);
     if (file) {
@@ -56,6 +67,7 @@ class OpenFiles {
         textDocument: { languageId: language, text, uri, version: 1 },
       });
     }
+    file.holders.add(docId);
     return file;
   }
 
@@ -63,9 +75,19 @@ class OpenFiles {
     return this.files.get(uriKey(uri));
   }
 
-  public release(server: PhpantomServer, file: SharedFile): void {
-    this.files.delete(uriKey(file.uri));
-    server.notify('textDocument/didClose', { textDocument: { uri: file.uri } });
+  /** Takes a document off its file, closes the file when that was the last one, and answers who still holds it. */
+  public leave(server: PhpantomServer, docId: string, uri: string): string[] {
+    const key = uriKey(uri);
+    const file = this.files.get(key);
+    if (!file) {
+      return [];
+    }
+    file.holders.delete(docId);
+    if (file.holders.size === 0) {
+      this.files.delete(key);
+      server.notify('textDocument/didClose', { textDocument: { uri: file.uri } });
+    }
+    return [...file.holders];
   }
 
   public clear(): void {

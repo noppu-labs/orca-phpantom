@@ -33,8 +33,7 @@ function recordingServer(): {
 function setupDoc(text = 'one', panel = 'panel-1') {
   const { notified, server } = recordingServer();
   const files = new OpenFiles();
-  const file = files.hold(server, 'file:///a/A.php', text, 'php');
-  file.holders.add('d1');
+  const file = files.join(server, 'd1', { language: 'php', text, uri: 'file:///a/A.php' });
   const workspace: WorkspaceRow = {
     branch: 'main',
     hostId: 'local',
@@ -88,9 +87,9 @@ test('versions only rise, across a resync', () => {
 });
 
 test('an edit made on another tab’s text goes as the whole text', () => {
-  const { doc, file, notified } = setupDoc();
-  file.holders.add('d2');
-  file.text = 'other tab';
+  const { doc, file, files, notified, server } = setupDoc();
+  files.join(server, 'd2', { language: 'php', text: 'other tab', uri: file.uri });
+  notified.length = 0;
   assert.deepEqual(doc.change({ changes: [insert(0, 'X')], length: 4, version: 2 }), { ok: true });
   const change = notified.find((entry) => entry.method === 'textDocument/didChange');
   assert.deepEqual(change?.params.contentChanges, [{ text: 'Xone' }]);
