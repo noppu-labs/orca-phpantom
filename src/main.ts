@@ -23,6 +23,7 @@ import { DocumentLocator } from './services/locate/document-locator.ts';
 import type { WorkspaceRow } from './services/locate/workspaces.ts';
 import { ServerPool } from './services/lsp/server-pool.ts';
 import { PhpantomServer, type ServerEvents } from './services/lsp/server.ts';
+import { Navigator } from './services/navigator.ts';
 import { Outbox } from './services/outbox.ts';
 import { PendingReveals } from './services/reveals.ts';
 import { StatusReporter, type StatusSnapshot } from './services/status-reporter.ts';
@@ -147,7 +148,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
   const documents = new DocumentsController({ attachments, registry });
   const requests = new LspRequestsController({ registry });
   const git = new GitController({ gitLocator, registry });
-  const navigation = new NavigationController({
+  const navigator = new Navigator({
     listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
     log,
     openEditor: async (workspaceId, path) => host.openEditor(workspaceId, path),
@@ -155,6 +156,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     registry,
     reveals,
   });
+  const navigation = new NavigationController({ navigator, registry });
   const lifecycle = new Lifecycle({
     attachments,
     binaryProvider,
