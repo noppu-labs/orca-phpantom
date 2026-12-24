@@ -43,7 +43,7 @@ src/
 │   │   ├── colour.ts          # writes the global .phpantom.toml for full colouring after a download
 │   │   └── provider.ts        # BinaryProvider: the binary lookup, its failure cache and download state
 │   ├── documents/
-│   │   ├── attached-document.ts # AttachedDocument: a document's mirror, version, resync rules and text sends
+│   │   ├── attached-document.ts # AttachedDocument: a document's mirror, version, resync rules, text sends and requests to PHPantom
 │   │   ├── attachments.ts     # Attachments: opening in chunks and lanes, close, detach and expire
 │   │   ├── editor-posts.ts    # EditorPosts: every post to an editor, sole owner of the outbox
 │   │   ├── lanes.ts           # DocumentLanes: one promise chain per document
@@ -65,6 +65,7 @@ src/
 │   │   ├── tree-watch.ts      # watchTree: one native recursive watch on macOS and Windows, a watch per followed folder elsewhere
 │   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
+│   ├── document-git.ts        # DocumentGit: the baseline and the blame of an attached document
 │   ├── fit-answer.ts          # fitAnswer, fitsAnswer, cutLensPlaces: answers cut to Orca's limits
 │   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
 │   ├── git-blame.ts           # gitBlame: the live text blamed against HEAD, filter drivers and textconv kept from running
@@ -74,11 +75,13 @@ src/
 │   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
 │   ├── host.ts                # WorkerHost: the Orca methods the worker and services take
 │   ├── lifecycle.ts           # Lifecycle: restart and dispose in order
+│   ├── navigator.ts           # Navigator: opens a file in an Orca tab and shows the range asked for
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── outline-cut.ts         # cutOutline: an outline too big or too deep for Orca cut to its leading symbols in the order PHPantom lists them, parents kept; countSymbols, outlineDepth
 │   ├── peek-files.ts          # readPeekFiles: reads regular files up to 600 KiB
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
 │   ├── status-reporter.ts     # StatusReporter: throttled status bar updates
+│   ├── status-summary.ts      # StatusSummary: what the status command says
 │   └── status.ts              # aggregate and renderStatus for the status bar item
 ├── utils/                     # pure, also imported by the editor bundle
 │   ├── errors.ts              # messageOf: an error's message, else its text
@@ -196,8 +199,8 @@ Other top-level files: `docs/` (`CONTRIBUTING.md`, `UPGRADE.md`, `ARCHITECTURE.m
 
 Where new code goes:
 
-- `src/main.ts` only wires the worker to Orca; `createWorker` is where the services meet. Logic belongs in `controllers/` or `services/`.
-- A request goes to the controller of its group in `controllers/`. `controllers/` hold no state and delegate to services. `services/` hold the logic and stay testable without Orca.
+- `src/main.ts` only wires the worker to Orca; `createWorker` is where the services meet. Logic belongs in `services/`.
+- A request goes to the controller of its group in `controllers/`. A controller only delegates: it finds the document or calls a service, and gives back the answer. It holds no state and no rules. `services/` hold the logic and stay testable without Orca.
 - `utils/` and `constants/` are pure and shared with the editor; keep them free of Node-only imports.
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
 - Editor code that can run without Monaco stays free of it (`bridge.ts`, `split.ts`, every `convert.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`, besides the types in `monaco-modules.d.ts`.

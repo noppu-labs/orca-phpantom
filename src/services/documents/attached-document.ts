@@ -13,7 +13,7 @@ type ChangeInput = Pick<
   'changes' | 'length' | 'version'
 >;
 
-type RequestInput = PluginRequests['phpantom.request']['input'];
+type RequestParams = PluginRequests['phpantom.request']['input']['params'];
 
 interface AttachedDocumentInit {
   docId: string;
@@ -105,7 +105,7 @@ class AttachedDocument {
   /** Asks PHPantom about this document's text; the answer comes back cut to what Orca takes. */
   public async request(
     method: string,
-    input: RequestInput['params'],
+    input: RequestParams,
     signal: AbortSignal
   ): Promise<PluginRequests['phpantom.request']['output']> {
     if (this.needsResync) {
