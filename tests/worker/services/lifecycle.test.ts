@@ -13,7 +13,7 @@ import {
   until,
 } from '../../helpers/worker.ts';
 
-test('restartAll tells open documents and detaches them', async () => {
+test('a restart tells open documents and detaches them', async () => {
   const { worker, app, posts, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
   const status = await openPhp(worker, 'd1', '<?php // ok\n');
   assert.match(await app.commands.restart(), /stopped 1 server/u);
@@ -38,7 +38,7 @@ test('restartAll tells open documents and detaches them', async () => {
   assert.equal(started.length, 2);
 });
 
-test('restartAll forgets the Git lookup, so the next request looks again', async () => {
+test('a restart forgets the Git lookup, so the next request looks again', async () => {
   let probes = 0;
   const { worker, app, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
@@ -85,7 +85,8 @@ test('a restart forgets where navigation was going', async () => {
   );
   await app.commands.restart();
   const second = await openPhp(worker, 'd2', yText, { panel: 'panel-2' });
-  assert.equal(second.reveal, undefined);
+  // The reveal was the only way to that file: the walk skips vendor.
+  assert.deepEqual(second, { state: 'single-file', reason: 'no-file' });
 });
 
 test('a restart counts only the servers that were running', async () => {
@@ -217,4 +218,65 @@ test('restart leaves half-sent opens alone', async () => {
   await app.commands.restart();
   const answer = await sendChunk(worker, 'd1', { index: 1, chunk: text.slice(5), last: true });
   assert.equal(answer.state, 'ready');
+});
+
+test('a file opened again while a restart waits for the servers stays attached', async () => {
+  const text = '<?php // ok\n';
+  const hold = gate();
+  let stops = 0;
+  const { worker, app, started } = await setup({
+    files: { 'a/A.php': text },
+    server: (serverOptions) => {
+      const server = new RecordingServer(serverOptions);
+      const stop = server.stop.bind(server);
+      server.stop = async () => {
+        stops += 1;
+        await hold.opened();
+        await stop();
+      };
+      return server;
+    },
+  });
+  await openPhp(worker, 'd1', text);
+  const restarting = app.commands.restart();
+  await until(() => stops === 1);
+  const again = await openPhp(worker, 'd1', text);
+  assert.equal(again.state, 'ready');
+  hold.open();
+  await restarting;
+  assert.deepEqual(await worker.request('phpantom.ping', { docId: 'd1', session: again.session }), {
+    ok: true,
+  });
+  assert.match(app.commands.status(), /ready, 1 open document\(s\)/u);
+  assert.equal(started.length, 2);
+  assert.equal(started[1].server.alive, true);
+});
+
+test('after dispose, a lookup that fails and a late sweep change nothing and say nothing', async () => {
+  let clock = 1_000_000;
+  const lookup = gate();
+  const hold = gate();
+  const { worker, app, statuses, logs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    now: () => clock,
+    resolve: async () => {
+      lookup.open();
+      await hold.opened();
+      return { ok: false, message: 'too late' };
+    },
+    sweepMs: 60_000,
+  });
+  const opening = openPhp(worker, 'd1', '<?php // ok\n');
+  await lookup.opened();
+  await app.dispose();
+  const shown = statuses.length;
+  hold.open();
+  assert.equal((await opening).state, 'error');
+  const logged = logs.length;
+  clock += 3_600_000;
+  await app.leases.sweep();
+  assert.equal(logs.length, logged);
+  // Longer than the second between two status bar updates.
+  await sleep(1100);
+  assert.equal(statuses.length, shown);
 });

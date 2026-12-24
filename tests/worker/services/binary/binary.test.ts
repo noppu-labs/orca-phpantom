@@ -664,3 +664,31 @@ test('a lookup begun before a settings change is not the one shown', async () =>
   assert.ok(!logs.some((line) => line.includes('Using PHPantom')));
   assert.ok(!app.commands.status().includes('1.1.0'));
 });
+
+test('a lookup that works clears the last error, and forgetting an error reports the change', async () => {
+  let clock = 1_000_000;
+  let works = false;
+  let changes = 0;
+  const provider = new BinaryProvider({
+    resolve: async () =>
+      works
+        ? { ok: true, path: 'phpantom_lsp', version: '1.1.0', source: 'path' }
+        : { ok: false, message: 'not yet' },
+    settings: providerSettings,
+    log: () => undefined,
+    now: () => clock,
+    onChange: () => {
+      changes += 1;
+    },
+  });
+  await provider.get();
+  assert.equal(provider.snapshot().error, 'not yet');
+  provider.forget();
+  assert.equal(provider.snapshot().error, null);
+  assert.equal(changes, 1);
+  await provider.get();
+  works = true;
+  clock += 121_000;
+  assert.equal((await provider.get()).ok, true);
+  assert.equal(provider.snapshot().error, null);
+});

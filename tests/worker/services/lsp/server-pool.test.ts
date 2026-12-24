@@ -4,6 +4,7 @@ import { assert, test } from 'orca/testing';
 
 import { ServerPool, type ServerEventSink } from '../../../../src/services/lsp/server-pool.ts';
 import type { PhpantomServer } from '../../../../src/services/lsp/server.ts';
+import { gate } from '../../../helpers/gate.ts';
 import {
   at,
   diagnosticsFor,
@@ -14,7 +15,9 @@ import {
   until,
 } from '../../../helpers/worker.ts';
 
-function setupPool(options: { stopError?: (root: string) => boolean } = {}) {
+function setupPool(
+  options: { stopError?: (root: string) => boolean; beforeStop?: () => Promise<void> } = {}
+) {
   const started: { root: string; server: PhpantomServer; attempted: boolean }[] = [];
   const logs: string[] = [];
   const sink: ServerEventSink = {
@@ -46,6 +49,7 @@ function setupPool(options: { stopError?: (root: string) => boolean } = {}) {
         },
         async stop() {
           record.attempted = true;
+          await options.beforeStop?.();
           if (options.stopError?.(root) ?? false) {
             throw new Error('stuck');
           }
@@ -120,7 +124,13 @@ test('a root held again is not stopped', async () => {
     }
     pool.hold(result.entry, 'd1');
     pool.release(result.entry, 'd1');
+    mock.timers.tick(20);
     pool.hold(result.entry, 'd2');
+    pool.release(result.entry, 'd2');
+    // The 30 ms of the first release are over; those of the second are not.
+    mock.timers.tick(20);
+    assert.equal(result.server.alive, true);
+    pool.hold(result.entry, 'd3');
     mock.timers.tick(1000);
     assert.ok(pool.entries().includes(result.entry));
     assert.equal(result.server.alive, true);
@@ -305,4 +315,46 @@ test('a server that cannot start counts as a crash', async () => {
   assert.equal(started.length, 4);
   assert.equal(answer.state, 'error');
   assert.match(answer.message, /stopped 4 times/u);
+});
+
+test('a root opened again during its idle stop gets a new server, which stays in the pool', async () => {
+  const hold = gate();
+  const { pool, started } = setupPool({ beforeStop: async () => hold.opened() });
+  const first = await pool.serverFor('/a');
+  if ('error' in first) {
+    throw new Error('expected a server');
+  }
+  pool.hold(first.entry, 'd1');
+  pool.release(first.entry, 'd1');
+  await until(() => started[0].attempted);
+  const second = await pool.serverFor('/a');
+  if ('error' in second) {
+    throw new Error('expected a server');
+  }
+  hold.open();
+  await until(() => !started[0].server.alive);
+  await sleep(10);
+  assert.deepEqual(pool.entries(), [second.entry]);
+  await pool.dispose();
+  assert.equal(started.length, 2);
+  assert.ok(started.every(({ server }) => !server.alive));
+});
+
+test('no server starts once the pool is being disposed', async () => {
+  const hold = gate();
+  const { pool, started } = setupPool({ beforeStop: async () => hold.opened() });
+  await pool.serverFor('/a');
+  const disposing = pool.dispose();
+  assert.deepEqual(await pool.serverFor('/b'), { error: 'PHPantom was stopped' });
+  hold.open();
+  await disposing;
+  assert.equal(started.length, 1);
+});
+
+test('without a setting, a server outlives its last document for a while', async () => {
+  const { worker, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  await openPhp(worker, 'd1', '<?php // ok\n');
+  assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
+  await sleep(200);
+  assert.equal(started[0].server.alive, true);
 });

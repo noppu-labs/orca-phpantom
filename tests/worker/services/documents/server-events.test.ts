@@ -104,7 +104,15 @@ test('a refresh is posted once per panel', () => {
     world.addDoc('d1', 'panel-1', 'file:///a/A.php');
     world.addDoc('d2', 'panel-1', 'file:///a/A.php');
     world.addDoc('d3', 'panel-2', 'file:///a/A.php');
+    let asked = 0;
+    const refresh = world.posts.refresh.bind(world.posts);
+    // Why count here: posts merges two refreshes of one panel, which would hide a second.
+    world.posts.refresh = (panel, kind) => {
+      asked += 1;
+      refresh(panel, kind);
+    };
     world.sink.refresh(world.entry, 'codeLens');
+    assert.equal(asked, 2);
     mock.timers.tick(10);
     const posts = world.postsList.filter((post) => post.event === 'phpantom.refresh');
     assert.equal(posts.length, 2);

@@ -97,7 +97,7 @@ test('a file outside every workspace is single-file', async () => {
   }
 });
 
-test('the 51st path pushes out the oldest', async () => {
+test('the 51st path pushes out the oldest, and only that one', async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-locator-')));
   try {
     const textFor = (index: number) => `<?php // file ${index}\n`;
@@ -124,6 +124,7 @@ test('the 51st path pushes out the oldest', async () => {
       assert.equal(result.found, true, `F${index} was found`);
     }
     pending = [];
+    assert.equal((await locator.locate(openInput('ws-a'), textFor(1))).found, true);
     assert.deepEqual(await locator.locate(openInput('ws-a'), textFor(0)), {
       found: false,
       status: { reason: 'no-file', state: 'single-file' },

@@ -61,6 +61,7 @@ test('after dispose nothing is sent, waiting updates included', () => {
     reporter.dispose();
     mock.timers.tick(1000);
     reporter.update();
+    mock.timers.tick(1000);
     assert.equal(sent.length, 1);
   } finally {
     mock.timers.reset();
@@ -151,4 +152,16 @@ test('the same status is sent once', async () => {
   for (let index = 1; index < statuses.length; index++) {
     assert.notDeepEqual(statuses[index], statuses[index - 1]);
   }
+});
+
+test('progress, a crash and a restart each reach the status bar', async () => {
+  const { worker, app, statuses, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  await openPhp(worker, 'd1', '<?php // ok\n');
+  await until(() => statuses.at(-1)?.icon === 'check');
+  started[0].events.progress({ phase: 'indexing', percent: 40 });
+  await until(() => statuses.at(-1)?.text.includes('40') === true);
+  started[0].events.exit('boom');
+  await until(() => statuses.at(-1)?.icon === 'error');
+  await app.commands.restart();
+  await until(() => statuses.at(-1)?.icon === 'code');
 });

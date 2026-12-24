@@ -58,3 +58,18 @@ test('refreshes of several kinds go out as one post', async () => {
   assert.equal(refreshes.length, 1);
   assert.deepEqual(refreshes[0].payload, { kinds: ['codeLens', 'semanticTokens'] });
 });
+
+test('two documents of one panel each get their status and their reveal', () => {
+  const outbox = new Outbox(() => undefined, { delayMs: 10_000 });
+  const editor = new EditorPosts(outbox);
+  const range = { end: { character: 0, line: 0 }, start: { character: 0, line: 0 } };
+  for (const docId of ['d1', 'd2']) {
+    editor.status({ docId, panel: 'panel-1' }, { state: 'restarting' });
+    editor.reveal({ docId, panel: 'panel-1' }, range);
+  }
+  for (const docId of ['d1', 'd2']) {
+    assert.deepEqual(outbox.queued(`status:${docId}`), { docId, state: 'restarting' });
+    assert.deepEqual(outbox.queued(`reveal:${docId}`), { docId, range });
+  }
+  editor.dispose();
+});

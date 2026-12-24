@@ -308,3 +308,20 @@ test('each chunk of an open renews the lease', async () => {
   await app.leases.sweep();
   assert.match(app.commands.status(), /1 open document\(s\)/u);
 });
+
+test('without a setting, a document outlives several missed pings and is released in the end', async () => {
+  let clock = 1_000_000;
+  const { worker, app } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    now: () => clock,
+    sweepMs: 1e9,
+  });
+  await openPhp(worker, 'd1', '<?php // ok\n');
+  // The editor pings every 20 s.
+  clock += 100_000;
+  await app.leases.sweep();
+  assert.match(app.commands.status(), /1 open document\(s\)/u);
+  clock += 100_000;
+  await app.leases.sweep();
+  assert.match(app.commands.status(), /0 open document\(s\)/u);
+});

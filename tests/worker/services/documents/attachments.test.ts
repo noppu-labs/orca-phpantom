@@ -8,6 +8,7 @@ import {
   diagnosticsFor,
   insert,
   openPhp,
+  RecordingServer,
   remove,
   sendChunk,
   serverText,
@@ -234,7 +235,7 @@ test('a resync moves the document to its new panel', async () => {
   assert.equal(post.panel, 'panel-2');
 });
 
-test('a vendor file is found while it is open, and for the next 50 files', async () => {
+test('a vendor file is found while it is open, and after it closes until 50 others were opened', async () => {
   const yText = '<?php\nclass Y {}\n';
   const files: Record<string, string> = {
     'a/composer.json': '{}',
@@ -260,16 +261,7 @@ test('a vendor file is found while it is open, and for the next 50 files', async
   assert.equal(first.state, 'ready');
   assert.equal(first.uri, target);
   const openFile = (docId: string, index: number) =>
-    worker.request('phpantom.open', {
-      docId,
-      language: 'php',
-      workspaceId: 'ws-a',
-      branch: null,
-      displayName: null,
-      index: 0,
-      chunk: `<?php // file ${index}\n`,
-      last: true,
-    });
+    openPhp(worker, docId, `<?php // file ${index}\n`);
   for (let i = 0; i < 50; i++) {
     assert.equal((await openFile(`f${i}`, i)).state, 'ready');
   }
@@ -279,6 +271,12 @@ test('a vendor file is found while it is open, and for the next 50 files', async
   for (const docId of ['d1', 'd2']) {
     assert.deepEqual(await worker.request('phpantom.close', { docId }), { ok: true });
   }
+  for (let i = 0; i < 49; i++) {
+    assert.equal((await openFile(`f${i}`, i)).state, 'ready');
+  }
+  const kept = await openPhp(worker, 'd1', yText);
+  assert.equal(kept.uri, target);
+  assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
   for (let i = 0; i < 50; i++) {
     assert.equal((await openFile(`f${i}`, i)).state, 'ready');
   }
@@ -399,4 +397,40 @@ test('a departing holder sends nothing when every other holder waits for its res
   const before = changes();
   assert.deepEqual(await worker.request('phpantom.close', { docId: 'f1' }), { ok: true });
   assert.equal(changes(), before);
+});
+
+test('a server that cannot start leaves the reveal for the next try', async () => {
+  const yText = '<?php\nclass Y {}\n';
+  let broken = false;
+  const { worker, app, docs, started } = await setup({
+    files: { 'a/A.php': '<?php // ok\n', 'b/composer.json': '{}', 'b/Y.php': yText },
+    server: (serverOptions) => {
+      const server = new RecordingServer(serverOptions);
+      if (broken) {
+        server.start = async () => {
+          throw new Error('no such luck');
+        };
+      }
+      return server;
+    },
+  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
+  const range = { start: at(1, 6), end: at(1, 7) };
+  assert.deepEqual(
+    await worker.request('phpantom.navigate', {
+      docId: 'd1',
+      session: status.session,
+      uri: pathToFileURL(docs['b/Y.php']).href,
+      range,
+    }),
+    { opened: true }
+  );
+  broken = true;
+  assert.equal((await openPhp(worker, 'd2', yText)).state, 'error');
+  assert.match(app.commands.status(), /could not start: no such luck/u);
+  broken = false;
+  const second = await openPhp(worker, 'd2', yText);
+  assert.equal(second.state, 'ready');
+  assert.deepEqual(second.reveal, range);
+  assert.equal(started.length, 3);
 });
