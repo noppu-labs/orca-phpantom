@@ -10,6 +10,7 @@ import { LspRequestsController } from './controllers/lsp-requests.ts';
 import { NavigationController } from './controllers/navigation.ts';
 import { BinaryProvider } from './services/binary/provider.ts';
 import { resolveBinary } from './services/binary/resolve.ts';
+import { DocumentGit } from './services/document-git.ts';
 import { Attachments } from './services/documents/attachments.ts';
 import { EditorPosts } from './services/documents/editor-posts.ts';
 import { DocumentLanes } from './services/documents/lanes.ts';
@@ -147,7 +148,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
   });
   const documents = new DocumentsController({ attachments, registry });
   const requests = new LspRequestsController({ registry });
-  const git = new GitController({ gitLocator, registry });
+  const git = new GitController({ documentGit: new DocumentGit({ gitLocator, registry }) });
   const navigator = new Navigator({
     listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
     log,
