@@ -25,7 +25,7 @@ Node 24.3 or newer runs `scripts/build-editor.ts` directly. `@types/node` stays 
 ```
 orca-plugin.json               # manifest: main src/main.ts, the php, blade and twig editors, the Blade syntax and its helpers, settings, commands, status bar item, listing images
 src/
-├── main.ts                    # worker entry: createWorker builds the services and controllers, registers the phpantom.* handlers, commands and the settings listener
+├── main.ts                    # worker entry: createWorker builds the services and controllers; activate registers the phpantom.* handlers, commands and the settings listener
 ├── protocol.ts                # the editor <-> worker requests and events (declare module 'orca'), types only
 ├── controllers/
 │   ├── commands.ts            # CommandsController: status, restart
@@ -66,7 +66,7 @@ src/
 │   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
 │   ├── document-git.ts        # DocumentGit: the baseline and the blame of an attached document
-│   ├── fit-answer.ts          # fitAnswer, fitsAnswer, cutLensPlaces: answers cut to Orca's limits
+│   ├── fit-answer.ts          # fitAnswer, fitsAnswer: answers cut to Orca's limits
 │   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
 │   ├── git-blame.ts           # gitBlame: the live text blamed against HEAD, filter drivers and textconv kept from running
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
@@ -185,7 +185,7 @@ tests/
 ├── worker/                    # mirrors src/ (tests/worker/services/lsp/server.test.ts tests src/services/lsp/server.ts)
 ├── editor/                    # mirrors editor/src/
 ├── property/                  # *.property.ts fast-check properties; setup.ts applies FC_NUM_RUNS
-├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-monaco.ts (a stand-in editor and bridge for the language providers), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle)
+├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-monaco.ts (a stand-in editor and bridge for the language providers), fake-source.ts, gate.ts (holds a step up until the test lets it go on), monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle), worker.ts (a worker behind a fake host and language server)
 ├── fixtures/fake-server.mjs   # a tiny language server for the server and worker tests
 ├── scripts/                   # tests for the pure parts of scripts/
 ├── import-rules.test.ts       # lint refuses a planted import against the layers, in each layer, and allows the right ones

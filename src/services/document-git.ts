@@ -1,14 +1,10 @@
-import type { PluginRequests } from 'orca';
-
+import type { RequestInput, RequestOutput } from '../protocol.ts';
 import type { AttachedDocument } from './documents/attached-document.ts';
 import type { DocumentRegistry } from './documents/registry.ts';
 import { fitsAnswer } from './fit-answer.ts';
 import { gitBaseline } from './git-baseline.ts';
 import { gitBlame } from './git-blame.ts';
 import type { GitLocator } from './git-locator.ts';
-
-type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
-type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
 
 interface DocumentGitOptions {
   registry: DocumentRegistry;
@@ -26,15 +22,17 @@ class DocumentGit {
   }
 
   public async baseline(
-    input: Input<'phpantom.gitBaseline'>
-  ): Promise<Output<'phpantom.gitBaseline'>> {
+    input: RequestInput<'phpantom.gitBaseline'>
+  ): Promise<RequestOutput<'phpantom.gitBaseline'>> {
     const doc = this.registry.attached(input.docId, input.session);
     if (!doc) return { detached: true };
     const git = await this.gitLocator.path();
     return git === null ? null : gitBaseline(git, doc.path, input.previous);
   }
 
-  public async blame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
+  public async blame(
+    input: RequestInput<'phpantom.gitBlame'>
+  ): Promise<RequestOutput<'phpantom.gitBlame'>> {
     // A copy that failed its length check is not the editor's text: detached keeps the rows and asks in full next time.
     const current = (): AttachedDocument | null => {
       const doc = this.registry.attached(input.docId, input.session);

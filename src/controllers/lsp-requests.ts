@@ -1,9 +1,5 @@
-import type { PluginRequests } from 'orca';
-
+import type { RequestInput, RequestOutput } from '../protocol.ts';
 import type { DocumentRegistry } from '../services/documents/registry.ts';
-
-type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
-type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
 
 interface LspRequestsControllerOptions {
   registry: DocumentRegistry;
@@ -17,9 +13,9 @@ class LspRequestsController {
   }
 
   public async request(
-    input: Input<'phpantom.request'>,
+    input: RequestInput<'phpantom.request'>,
     signal: AbortSignal
-  ): Promise<Output<'phpantom.request'>> {
+  ): Promise<RequestOutput<'phpantom.request'>> {
     const doc = this.registry.attached(input.docId, input.session);
     return doc ? doc.request(input.method, input.params, signal) : { detached: true };
   }

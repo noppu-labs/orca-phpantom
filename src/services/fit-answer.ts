@@ -118,4 +118,4 @@ function fitAnswer(method: string, result: unknown): PluginRequests['phpantom.re
   return { error: 'too_large' };
 }
 
-export { ANSWER_LIMIT, CUTTABLE_LISTS, cutLensPlaces, fitAnswer, fitsAnswer };
+export { fitAnswer, fitsAnswer };

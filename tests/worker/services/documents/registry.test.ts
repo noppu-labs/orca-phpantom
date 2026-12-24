@@ -38,7 +38,6 @@ function setup() {
     file,
     panel: 'panel-1',
     path: '/a/A.php',
-    root: '/a',
     server,
     text: 'text',
     uri: 'file:///a/A.php',

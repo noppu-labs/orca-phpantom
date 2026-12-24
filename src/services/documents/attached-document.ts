@@ -20,13 +20,11 @@ interface AttachedDocumentInit {
   panel: string;
   uri: string;
   path: string;
-  root: string;
   workspace: WorkspaceRow;
   entry: PoolEntry;
   server: PhpantomServer;
   file: SharedFile;
   text: string;
-  lastSeen?: number;
 }
 
 class AttachedDocument {
@@ -34,7 +32,6 @@ class AttachedDocument {
   public panel: string;
   public readonly uri: string;
   public readonly path: string;
-  public readonly root: string;
   public readonly workspace: WorkspaceRow;
   public readonly entry: PoolEntry;
   /** The server it attached to, which may no longer be `entry.server`. */
@@ -45,7 +42,7 @@ class AttachedDocument {
   public mirror: DocumentMirror;
   public needsResync: boolean;
   public diagnostics: number;
-  /** When its editor was last heard from; see `leaseMs`. */
+  /** When its editor was last heard from; the registry sets it. See `leaseMs`. */
   public lastSeen: number;
 
   public constructor(init: AttachedDocumentInit) {
@@ -53,7 +50,6 @@ class AttachedDocument {
     this.panel = init.panel;
     this.uri = init.uri;
     this.path = init.path;
-    this.root = init.root;
     this.workspace = init.workspace;
     this.entry = init.entry;
     this.server = init.server;
@@ -62,7 +58,7 @@ class AttachedDocument {
     this.mirror = new DocumentMirror(init.text);
     this.needsResync = false;
     this.diagnostics = init.file.diagnostics?.length ?? 0;
-    this.lastSeen = init.lastSeen ?? 0;
+    this.lastSeen = 0;
   }
 
   public change(input: ChangeInput): { ok: true } | { resync: true } {
@@ -97,7 +93,7 @@ class AttachedDocument {
     this.panel = panel;
   }
 
-  /** Sets PHPantom's copy of this document's file to this document's mirror text. */
+  /** Gives PHPantom this document's text, unless it has it already. */
   public sendText(): void {
     sendFull(this.server, this.file, this.mirror.text);
   }

@@ -1,6 +1,8 @@
 // The editor <-> worker contract, declared once. Types only: the editor imports this file as a relative path to
 // `src/protocol.ts`, and the worker reads the same declarations.
 
+import type { PluginRequests } from 'orca';
+
 interface LspPosition {
   line: number;
   character: number;
@@ -110,6 +112,9 @@ declare module 'orca' {
   }
 }
 
+type RequestInput<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
+type RequestOutput<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
+
 export type {
   LspPosition,
   LspRange,
@@ -118,4 +123,6 @@ export type {
   AttachStatus,
   GitBaseline,
   GitBlame,
+  RequestInput,
+  RequestOutput,
 };

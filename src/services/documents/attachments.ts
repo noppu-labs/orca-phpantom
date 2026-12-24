@@ -71,6 +71,7 @@ class Attachments {
     });
   }
 
+  /** Releases a quiet document as `close` would. Call it in the document's lane, where an open in flight has finished. */
   public expire(doc: AttachedDocument): void {
     this.chunks.delete(doc.docId);
     this.detach(doc);
@@ -118,7 +119,6 @@ class Attachments {
         file,
         panel,
         path,
-        root,
         server,
         text,
         uri,

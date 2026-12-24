@@ -3,7 +3,6 @@ import { isRecord } from '../../utils/json.ts';
 import type { RefreshKind } from '../lsp/server.ts';
 import type { Outbox } from '../outbox.ts';
 
-/** A document as posts see it. */
 interface PostDocument {
   docId: string;
   panel: string;

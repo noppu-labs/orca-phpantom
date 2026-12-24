@@ -1,11 +1,7 @@
-import type { PluginRequests } from 'orca';
-
+import type { RequestInput, RequestOutput } from '../protocol.ts';
 import type { DocumentRegistry } from '../services/documents/registry.ts';
 import type { Navigator } from '../services/navigator.ts';
 import { readPeekFiles } from '../services/peek-files.ts';
-
-type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
-type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
 
 interface NavigationControllerOptions {
   registry: DocumentRegistry;
@@ -21,14 +17,16 @@ class NavigationController {
     this.navigator = navigator;
   }
 
-  public async navigate(input: Input<'phpantom.navigate'>): Promise<Output<'phpantom.navigate'>> {
+  public async navigate(
+    input: RequestInput<'phpantom.navigate'>
+  ): Promise<RequestOutput<'phpantom.navigate'>> {
     const doc = this.registry.attached(input.docId, input.session);
     return doc
       ? this.navigator.open(doc, input.uri, input.range)
       : { opened: false, reason: 'failed' };
   }
 
-  public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {
+  public async peek(input: RequestInput<'phpantom.peek'>): Promise<RequestOutput<'phpantom.peek'>> {
     return this.registry.attached(input.docId, input.session)
       ? readPeekFiles(input.uris)
       : { files: [], omitted: input.uris.length };

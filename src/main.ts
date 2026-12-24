@@ -22,8 +22,8 @@ import type { WorkerHost } from './services/host.ts';
 import { Lifecycle } from './services/lifecycle.ts';
 import { DocumentLocator } from './services/locate/document-locator.ts';
 import type { WorkspaceRow } from './services/locate/workspaces.ts';
-import { ServerPool } from './services/lsp/server-pool.ts';
-import { PhpantomServer, type ServerEvents } from './services/lsp/server.ts';
+import { ServerPool, type ServerPoolOptions } from './services/lsp/server-pool.ts';
+import { PhpantomServer } from './services/lsp/server.ts';
 import { Navigator } from './services/navigator.ts';
 import { Outbox } from './services/outbox.ts';
 import { PendingReveals } from './services/reveals.ts';
@@ -43,11 +43,11 @@ const SWEEP_MS = 15_000;
 
 interface WorkerOptions {
   resolve?: typeof resolveBinary;
-  createServer?: (executable: string, root: string, events: ServerEvents) => PhpantomServer;
+  createServer?: ServerPoolOptions['createServer'];
   /** Where Git is; tests replace it. Defaults to a lookup in the absolute PATH folders and the usual ones. */
   findGit?: () => Promise<string | null>;
   idleMs?: number;
-  /** A document not heard from (open, change, request, navigate, peek, ping) for this long is released. */
+  /** A document not heard from (open, change, request, navigate, peek, gitBaseline, gitBlame, ping) for this long is released. */
   leaseMs?: number;
   /** How often to look for such documents. */
   sweepMs?: number;
@@ -118,10 +118,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     return {
       downloading: binary.downloading,
       error: binary.error,
-      resolved:
-        binary.resolved === null
-          ? null
-          : { source: binary.resolved.source, version: binary.resolved.version },
+      resolved: binary.resolved,
       servers: serverPool.entries().map((entry) => entry.state),
     };
   }

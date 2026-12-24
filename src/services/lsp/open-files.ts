@@ -58,7 +58,6 @@ class OpenFiles {
     const key = uriKey(uri);
     let file = this.files.get(key);
     if (file) {
-      // Another document already holds this file: PHPantom gets this one's text, not a second didOpen.
       sendFull(server, file, text);
     } else {
       file = { diagnostics: null, holders: new Set(), text, uri, version: 1 };
