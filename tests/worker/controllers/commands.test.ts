@@ -1,14 +1,7 @@
 import { assert, test } from 'orca/testing';
 
-import { openWhole, setup } from '../../helpers/worker.ts';
-
-function deferred(): { promise: Promise<void>; open: () => void } {
-  let open: () => void = () => undefined;
-  const promise = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { open, promise };
-}
+import { gate } from '../../helpers/gate.ts';
+import { openPhp, setup } from '../../helpers/worker.ts';
 
 test('a failed binary lookup is kept for two minutes, and forgotten when the settings change', async () => {
   let clock = 1_000_000;
@@ -21,8 +14,7 @@ test('a failed binary lookup is kept for two minutes, and forgotten when the set
       return { ok: false, message: 'the download failed' };
     },
   });
-  const open = () =>
-    openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text: '<?php // ok\n' });
+  const open = () => openPhp(worker, 'd1', '<?php // ok\n');
   assert.deepEqual(await open(), { state: 'error', message: 'the download failed' });
   // Tabs retry on showing and on typing: none of that downloads again.
   assert.deepEqual(await open(), { state: 'error', message: 'the download failed' });
@@ -41,25 +33,20 @@ test('a failed binary lookup is kept for two minutes, and forgotten when the set
 });
 
 test('a lookup begun before a settings change is not the one shown', async () => {
-  const lookup = deferred();
-  const gate = deferred();
+  const lookup = gate();
+  const hold = gate();
   const { worker, app, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
     resolve: async () => {
       lookup.open();
-      await gate.promise;
+      await hold.opened();
       return { ok: true, path: 'phpantom_lsp', version: '1.1.0', source: 'path' };
     },
   });
-  const opening = openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
-  await lookup.promise;
+  const opening = openPhp(worker, 'd1', '<?php // ok\n');
+  await lookup.opened();
   app.binary.forget();
-  gate.open();
+  hold.open();
   const status = await opening;
   assert.equal(status.state, 'ready');
   assert.ok(!logs.some((line) => line.includes('Using PHPantom')));

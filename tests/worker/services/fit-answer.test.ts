@@ -3,7 +3,7 @@ import { assert, test } from 'orca/testing';
 import { MAX_OUTLINE_DEPTH } from '../../../src/constants/outline.ts';
 import { fitAnswer } from '../../../src/services/fit-answer.ts';
 import { ORCA_MAX_OBJECTS, orcaSize } from '../../../src/utils/size.ts';
-import { at, openWhole, setup } from '../../helpers/worker.ts';
+import { at, openPhp, setup } from '../../helpers/worker.ts';
 
 test('an answer that fits is passed on as it is', () => {
   const result = { contents: { kind: 'markdown', value: 'ok' } };
@@ -40,24 +40,14 @@ test('an answer that cannot be cut is refused', () => {
 /** A worker with one PHP document open, and a way to send the fake server a request for it. */
 async function oneOpenDocument(): Promise<(method: string, params?: object) => Promise<any>> {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   return async (method, params = {}) =>
     worker.request('phpantom.request', { docId: 'd1', session: status.session, method, params });
 }
 
 test('truncates an oversized completion list', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const answer = await worker.request('phpantom.request', {
     docId: 'd1',
     session: status.session,
@@ -73,12 +63,7 @@ test('truncates an oversized completion list', async () => {
 
 test('cuts an oversized list of locations to what Orca accepts, and says how many were cut', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const answer = await worker.request('phpantom.request', {
     docId: 'd1',
     session: status.session,
@@ -131,12 +116,7 @@ test('cuts an outline that is one class with thousands of methods inside the cla
 
 test('cuts an oversized list of code lenses to the leading ones Orca accepts', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const answer = await worker.request('phpantom.request', {
     docId: 'd1',
     session: status.session,
@@ -152,12 +132,7 @@ test('cuts an oversized list of code lenses to the leading ones Orca accepts', a
 
 test('cuts the places of a resolved code lens to what Orca accepts, keeps its title, and says how many were cut', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const lens = {
     range: { start: at(0, 0), end: at(0, 0) },
     data: { kind: 'phpReferences' },
@@ -182,12 +157,7 @@ test('cuts the places of a resolved code lens to what Orca accepts, keeps its ti
 
 test('cuts oversized semantic tokens at a whole token, keeping the leading colouring', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const answer = await worker.request('phpantom.request', {
     docId: 'd1',
     session: status.session,
@@ -206,12 +176,7 @@ test('cuts oversized semantic tokens at a whole token, keeping the leading colou
 
 test('an oversized edit is refused, never cut', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const answer = await worker.request('phpantom.request', {
     docId: 'd1',
     session: status.session,

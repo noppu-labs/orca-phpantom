@@ -3,16 +3,11 @@ import { pathToFileURL } from 'node:url';
 
 import { assert, test } from 'orca/testing';
 
-import { at, openWhole, setup } from '../../helpers/worker.ts';
+import { at, openPhp, openWhole, setup } from '../../helpers/worker.ts';
 
 test('a gap in versions asks for a resync', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const change = { range: { start: at(0, 0), end: at(0, 0) }, text: 'x' };
   assert.deepEqual(
     await worker.request('phpantom.change', {
@@ -38,12 +33,7 @@ test('a focused workspace missing from the cached list is looked up again', asyn
       return options?.fresh === true ? [a, b] : [a];
     },
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-new',
-    text,
-  });
+  const status = await openPhp(worker, 'd1', text, { workspaceId: 'ws-new' });
   assert.equal(status.state, 'ready');
   assert.equal(status.uri, pathToFileURL(docs['b/A.php']).href);
   assert.deepEqual(fresh, [false, true]);
@@ -51,12 +41,7 @@ test('a focused workspace missing from the cached list is looked up again', asyn
 
 test('a length mismatch asks for a resync', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const change = { range: { start: at(0, 0), end: at(0, 0) }, text: 'x' };
   assert.deepEqual(
     await worker.request('phpantom.change', {
@@ -72,12 +57,7 @@ test('a length mismatch asks for a resync', async () => {
 
 test('a new worker session makes old documents detached', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   assert.notEqual(status.session, 'an-older-session');
   assert.deepEqual(
     await worker.request('phpantom.request', {
@@ -122,29 +102,19 @@ test('a remote focused workspace is never attached', async () => {
       { id: 'ws-a', name: 'a', branch: 'main', path: join(dir, 'a'), hostId: 'local' },
     ],
   });
-  assert.deepEqual(
-    await openWhole(worker, {
-      docId: 'd1',
-      language: 'php',
-      workspaceId: 'ws-r',
-      text: '<?php // ok\n',
-    }),
-    { state: 'remote', host: 'ssh:box' }
-  );
+  assert.deepEqual(await openPhp(worker, 'd1', '<?php // ok\n', { workspaceId: 'ws-r' }), {
+    state: 'remote',
+    host: 'ssh:box',
+  });
   assert.equal(started.length, 0);
 });
 
 test('a file found nowhere is single-file', async () => {
   const { worker, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  assert.deepEqual(
-    await openWhole(worker, {
-      docId: 'd1',
-      language: 'php',
-      workspaceId: 'ws-a',
-      text: '<?php // nowhere at all\n',
-    }),
-    { state: 'single-file', reason: 'no-file' }
-  );
+  assert.deepEqual(await openPhp(worker, 'd1', '<?php // nowhere at all\n'), {
+    state: 'single-file',
+    reason: 'no-file',
+  });
   assert.equal(started.length, 0);
 });
 
@@ -158,8 +128,8 @@ test('documents of one composer root share one server, and Blade and Twig open a
     },
   });
   const [one, two, three, four] = await Promise.all([
-    openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text: '<?php // a\n' }),
-    openWhole(worker, { docId: 'd2', language: 'php', workspaceId: 'ws-a', text: '<?php // b\n' }),
+    openPhp(worker, 'd1', '<?php // a\n'),
+    openPhp(worker, 'd2', '<?php // b\n'),
     openWhole(worker, {
       docId: 'd3',
       language: 'blade',
@@ -201,12 +171,7 @@ test('documents of one composer root share one server, and Blade and Twig open a
 
 test('a ping under a stale session or for an unknown document answers detached', async () => {
   const { worker } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   assert.deepEqual(
     await worker.request('phpantom.ping', { docId: 'd1', session: 'an-older-session' }),
     { detached: true }

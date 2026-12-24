@@ -12,7 +12,7 @@ import { OpenFiles } from '../../../../src/services/lsp/open-files.ts';
 import type { PoolEntry } from '../../../../src/services/lsp/server-pool.ts';
 import type { PhpantomServer } from '../../../../src/services/lsp/server.ts';
 import { Outbox } from '../../../../src/services/outbox.ts';
-import { at, diagnosticsFor, openWhole, setup, sleep, until } from '../../../helpers/worker.ts';
+import { at, diagnosticsFor, openPhp, setup, sleep, until } from '../../../helpers/worker.ts';
 
 function setupEvents() {
   const postsList: { event: string; payload: any; panel: string }[] = [];
@@ -188,12 +188,7 @@ test('an exit forgets each document, then tells its editor', () => {
 
 test('posts diagnostics only for attached documents', async () => {
   const { worker, posts, started } = await setup({ files: { 'a/A.php': '<?php BAD\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php BAD\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php BAD\n');
   await until(() => diagnosticsFor(posts, 'd1').length === 1);
   const post = diagnosticsFor(posts, 'd1')[0];
   assert.equal(post.panel, 'panel-1');

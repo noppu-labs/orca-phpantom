@@ -11,7 +11,7 @@ import type { PhpantomServer } from '../../../../src/services/lsp/server.ts';
 import {
   at,
   insert,
-  openWhole,
+  openPhp,
   RecordingServer,
   setup,
   twoHolders,
@@ -145,12 +145,7 @@ test('a request from a document waiting for its resync is refused, not answered 
 test('a request cut off by a crash answers detached', async () => {
   const text = '<?php // ok\n';
   const { worker } = await setup({ files: { 'a/A.php': text } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text,
-  });
+  const status = await openPhp(worker, 'd1', text);
   const changing = worker.request('phpantom.change', {
     docId: 'd1',
     session: status.session,
@@ -181,12 +176,7 @@ test('PHPantom gets the document URI in textDocument requests only, and the sign
       return server;
     },
   });
-  const { session, uri } = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const { session, uri } = await openPhp(worker, 'd1', '<?php // ok\n');
   const { signal } = new AbortController();
   const position = at(0, 0);
   for (const [method, params] of [

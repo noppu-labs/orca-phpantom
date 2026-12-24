@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { assert, test } from 'orca/testing';
 
 import { findGit, gitCandidates } from '../../../src/services/git-executable.ts';
-import { at, openWhole, setup } from '../../helpers/worker.ts';
+import { at, openPhp, openWhole, setup } from '../../helpers/worker.ts';
 
 // The fake Gits' answer to ls-tree: a regular blob at the asked name.
 const LS_TREE = `printf '100644 blob ${'b'.repeat(40)}\\tA.php\\0'`;
@@ -31,12 +31,7 @@ test('gitBaseline logs once and answers null when Git is missing', async () => {
       return null;
     },
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const ask = () => app.git.gitBaseline({ docId: 'd1', session: status.session, previous: null });
   assert.equal(await ask(), null);
   assert.equal(await ask(), null);
@@ -49,12 +44,7 @@ test('gitBlame answers detached for a stale session or an unknown document', asy
     files: { 'a/A.php': '<?php // ok\n' },
     findGit: async () => null,
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   assert.deepEqual(await app.git.gitBlame({ docId: 'd1', session: 'old', previous: null }), {
     detached: true,
   });
@@ -79,12 +69,7 @@ test('a blame Git cannot finish rejects the gitBlame request', async () => {
       files: { 'a/A.php': '<?php // ok\n' },
       findGit: async () => git,
     });
-    const status = await openWhole(worker, {
-      docId: 'd1',
-      language: 'php',
-      workspaceId: 'ws-a',
-      text: '<?php // ok\n',
-    });
+    const status = await openPhp(worker, 'd1', '<?php // ok\n');
     await assert.rejects(
       app.git.gitBlame({ docId: 'd1', session: status.session, previous: null })
     );
@@ -145,12 +130,7 @@ test('gitBlame answers detached, without running Git, for a document waiting for
       return null;
     },
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   // A wrong length: the worker's copy is no longer the editor's text.
   assert.deepEqual(
     await worker.request('phpantom.change', {
@@ -182,8 +162,7 @@ test('gitBlame answers detached when the document detaches or needs a resync dur
       files: { 'a/A.php': '<?php // ok\n' },
       findGit: async () => lookup,
     });
-    const open = async (docId: string) =>
-      openWhole(worker, { docId, language: 'php', workspaceId: 'ws-a', text: '<?php // ok\n' });
+    const open = async (docId: string) => openPhp(worker, docId, '<?php // ok\n');
     const first = await open('d1');
     const second = await open('d2');
     const resynced = app.git.gitBlame({ docId: 'd1', session: first.session, previous: null });
@@ -229,12 +208,7 @@ test('gitBlame answers null when the answer would not fit in an Orca answer', as
       files: { 'a/A.php': text },
       findGit: async () => git,
     });
-    const status = await openWhole(worker, {
-      docId: 'd1',
-      language: 'php',
-      workspaceId: 'ws-a',
-      text,
-    });
+    const status = await openPhp(worker, 'd1', text);
     assert.equal(
       await app.git.gitBlame({ docId: 'd1', session: status.session, previous: null }),
       null
@@ -253,12 +227,7 @@ test('gitBlame shares the single missing-Git log with gitBaseline', async () => 
       return null;
     },
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const input = { docId: 'd1', session: status.session, previous: null };
   assert.equal(await app.git.gitBaseline(input), null);
   assert.equal(await app.git.gitBlame(input), null);
@@ -273,12 +242,7 @@ test('a rejecting Git lookup answers null and logs once', async () => {
       throw new Error('lookup failed');
     },
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const ask = () => app.git.gitBaseline({ docId: 'd1', session: status.session, previous: null });
   assert.equal(await ask(), null);
   assert.equal(await ask(), null);
@@ -294,12 +258,7 @@ test('gitBaseline answers detached for a stale session or an unknown document', 
       return null;
     },
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   assert.deepEqual(await app.git.gitBaseline({ docId: 'd1', session: 'old', previous: 'a' }), {
     detached: true,
   });
@@ -340,12 +299,7 @@ test('gitBaseline answers the committed text of an attached document', async () 
   run('init', '-q');
   run('add', '--', 'A.php');
   run('commit', '-qm', 'first');
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text,
-  });
+  const status = await openPhp(worker, 'd1', text);
   assert.equal(status.state, 'ready');
   assert.ok(docs['a/A.php']);
   const answer = await app.git.gitBaseline({

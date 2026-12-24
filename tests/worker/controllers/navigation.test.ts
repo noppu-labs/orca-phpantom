@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 import { assert, test } from 'orca/testing';
 
-import { openWhole, setup } from '../../helpers/worker.ts';
+import { openPhp, setup } from '../../helpers/worker.ts';
 
 test('peek reads files in order and counts the rest', async () => {
   const files: Record<string, string> = { 'a/A.php': '<?php // ok\n' };
@@ -12,12 +12,7 @@ test('peek reads files in order and counts the rest', async () => {
     files[`a/p/F${i}.php`] = `<?php // ${i}\n`;
   }
   const { worker, docs } = await setup({ files });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const uris = Array.from({ length: 30 }, (_, i) => pathToFileURL(docs[`a/p/F${i}.php`]).href);
   const peek = await worker.request('phpantom.peek', {
     docId: 'd1',
@@ -39,12 +34,7 @@ test('peek reads only regular files, and passes over one that does not fit', asy
       'a/Quotes.php': '"'.repeat(400 * 1024),
     },
   });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const folder = dirname(docs['a/A.php']);
   const uris = [pathToFileURL(folder).href];
   // Why a FIFO: reading one waits for a writer forever, so an unchecked read would hang this request.
