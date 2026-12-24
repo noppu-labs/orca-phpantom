@@ -691,4 +691,7 @@ test('a lookup that works clears the last error, and forgetting an error reports
   clock += 121_000;
   assert.equal((await provider.get()).ok, true);
   assert.equal(provider.snapshot().error, null);
+  assert.equal(provider.snapshot().resolved?.version, '1.1.0');
+  provider.forget();
+  assert.equal(provider.snapshot().resolved, null);
 });
