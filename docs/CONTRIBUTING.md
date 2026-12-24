@@ -79,7 +79,7 @@ src/                  # the worker Orca runs (manifest main: src/main.ts)
 │   ├── locate/       # finding which file on disk an editor holds, its workspace, and remembered paths
 │   ├── lsp/          # the PHPantom child process, its pool, open files, JSON-RPC framing, the document mirror
 │   └── fit-answer.ts, git-baseline.ts, git-blame.ts, git-executable.ts, git-head.ts, git-locator.ts, git-run.ts, host.ts, lifecycle.ts, outbox.ts, outline-cut.ts, peek-files.ts, reveals.ts, status-reporter.ts, status.ts
-├── utils/            # errors.ts, json.ts, language.ts, size.ts, uri.ts: pure helpers the editor also imports
+├── utils/            # json.ts, language.ts, size.ts, uri.ts: pure helpers the editor also imports; errors.ts: the text of an error
 └── constants/        # blame.ts, characters.ts, languages.ts, orca-measure.ts, outline.ts, units.ts: fixed values, no imports
 editor/
 ├── pages/            # blade.html, php.html, twig.html: the manifest's editor entries

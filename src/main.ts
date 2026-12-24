@@ -66,6 +66,9 @@ interface Worker {
 
 function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
   const now = options.now ?? Date.now;
+  const log = (message: string): void => {
+    host.log(message);
+  };
   const posts = new EditorPosts(
     new Outbox((event, payload, postOptions) => {
       host.post(event, payload, postOptions);
@@ -79,18 +82,14 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     pendingPaths: () => reveals.paths(),
   });
   const statusReporter = new StatusReporter({
-    log: (message) => {
-      host.log(message);
-    },
+    log,
     send: (update) => {
       host.status(update);
     },
     snapshot,
   });
   const binaryProvider = new BinaryProvider({
-    log: (message) => {
-      host.log(message);
-    },
+    log,
     now: () => now(),
     onChange: () => {
       statusReporter.update();
@@ -105,9 +104,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     binary: async () => binaryProvider.get(),
     createServer,
     idleMs: options.idleMs ?? IDLE_MS,
-    log: (message) => {
-      host.log(message);
-    },
+    log,
     onChange: () => {
       statusReporter.update();
     },
@@ -127,9 +124,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
   }
   const gitLocator = new GitLocator({
     ...(options.findGit === undefined ? {} : { find: options.findGit }),
-    log: (message) => {
-      host.log(message);
-    },
+    log,
   });
   const lanes = new DocumentLanes();
   const attachments = new Attachments({
@@ -144,9 +139,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     attachments,
     lanes,
     leaseMs: options.leaseMs ?? LEASE_MS,
-    log: (message) => {
-      host.log(message);
-    },
+    log,
     now: () => now(),
     registry,
     sweepMs: options.sweepMs ?? SWEEP_MS,
@@ -156,9 +149,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
   const git = new GitController({ gitLocator, registry });
   const navigation = new NavigationController({
     listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
-    log: (message) => {
-      host.log(message);
-    },
+    log,
     openEditor: async (workspaceId, path) => host.openEditor(workspaceId, path),
     posts,
     registry,

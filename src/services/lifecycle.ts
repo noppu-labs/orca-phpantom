@@ -56,7 +56,6 @@ class Lifecycle {
   /** Stops every server; open editors are told `restarting` and re-attach, which starts them again. */
   public async restart(): Promise<number> {
     const entries = this.serverPool.entries();
-    // oxlint-disable-next-line unicorn/no-useless-spread -- iterates a copy, as before, so the loop never depends on how a Map iterator behaves while forget() deletes from it
     for (const doc of this.registry.all()) {
       this.registry.forget(doc.docId);
       this.posts.status({ docId: doc.docId, panel: doc.panel }, { state: 'restarting' });
