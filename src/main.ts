@@ -28,6 +28,7 @@ import { Navigator } from './services/navigator.ts';
 import { Outbox } from './services/outbox.ts';
 import { PendingReveals } from './services/reveals.ts';
 import { StatusReporter, type StatusSnapshot } from './services/status-reporter.ts';
+import { StatusSummary } from './services/status-summary.ts';
 import { aggregate, renderStatus, type StatusBarUpdate } from './services/status.ts';
 
 // Why a short cache: every open lists the workspaces, and a few seconds old is fresh enough.
@@ -169,7 +170,8 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     serverPool,
     statusReporter,
   });
-  const commands = new CommandsController({ binaryProvider, lifecycle, registry, serverPool });
+  const statusSummary = new StatusSummary({ binaryProvider, registry, serverPool });
+  const commands = new CommandsController({ lifecycle, statusSummary });
   return {
     binary: binaryProvider,
     commands,
