@@ -156,6 +156,46 @@
       }
     },
     {
+      "files": ["src/controllers/**", "src/services/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+main(\\.[jt]s)?$",
+                "message": "main.ts builds the services and controllers; nothing below imports it. Pass in what this file needs."
+              },
+              {
+                "regex": "^(\\.\\./)+controllers/",
+                "message": "Controllers only delegate, so a service never imports one. Put what this file needs in services/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/utils/**", "src/constants/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(main(\\.[jt]s)?$|controllers/|services/)",
+                "message": "utils/ and constants/ are pure and shared with the editor: they import nothing from the worker's layers."
+              },
+              {
+                "regex": "^node:",
+                "message": "The editor bundle reads utils/ and constants/, and has no Node."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["editor/src/**"],
       "excludeFiles": [
         "editor/src/platform/monaco/monaco.ts",

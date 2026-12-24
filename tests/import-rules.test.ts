@@ -14,8 +14,8 @@ interface Diagnostic {
   labels: { span: { line: number } }[];
 }
 
-/** The imports lint refuses, as `file: import`, when each file under editor/src holds only these imports. */
-function refused(files: Record<string, string[]>): Set<string> {
+/** The imports lint refuses, as `file: import`, when each file under `source` holds only these imports. */
+function refused(files: Record<string, string[]>, source = 'editor/src'): Set<string> {
   const folder = mkdtempSync(join(tmpdir(), 'import-rules-'));
   try {
     const config = JSON.parse(readFileSync(join(root, '.oxlintrc.json'), 'utf8')) as object;
@@ -25,7 +25,7 @@ function refused(files: Record<string, string[]>): Set<string> {
       JSON.stringify({ ...config, options: { typeAware: false } })
     );
     for (const [file, imports] of Object.entries(files)) {
-      const path = join(folder, 'editor/src', file);
+      const path = join(folder, source, file);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, imports.map((from) => `import '${from}';\n`).join(''));
     }
@@ -39,7 +39,7 @@ function refused(files: Record<string, string[]>): Set<string> {
       diagnostics
         .filter(({ code }) => code === 'eslint(no-restricted-imports)')
         .map(({ filename, labels }) => {
-          const file = filename.replaceAll('\\', '/').replace('editor/src/', '');
+          const file = filename.replaceAll('\\', '/').replace(`${source}/`, '');
           return `${file}: ${files[file][labels[0].span.line - 1]}`;
         })
     );
@@ -97,6 +97,24 @@ test('lint allows the imports the layers are built from', () => {
     'platform/monaco/monaco.ts': ['monaco-editor/editor', './labels.ts'],
   };
   assert.deepEqual(refused(good), new Set());
+});
+
+test("lint keeps the worker's layers pointing down", () => {
+  const bad = {
+    'constants/units.ts': ['../services/status.ts', 'node:path'],
+    'controllers/git.ts': ['../main.ts'],
+    'services/lifecycle.ts': ['../main.ts', '../controllers/commands.ts'],
+    'services/documents/registry.ts': ['../../main.js', '../../controllers/documents.ts'],
+    'utils/uri.ts': ['../main.ts', '../controllers/git.ts', '../services/status.ts', 'node:url'],
+  };
+  assert.deepEqual(refused(bad, 'src'), listed(bad));
+  const good = {
+    'controllers/git.ts': ['../protocol.ts', '../services/document-git.ts'],
+    'main.ts': ['./controllers/git.ts', './services/lifecycle.ts'],
+    'services/documents/registry.ts': ['node:crypto', './editor-posts.ts', '../../utils/uri.ts'],
+    'utils/language.ts': ['../constants/languages.ts', '../protocol.ts'],
+  };
+  assert.deepEqual(refused(good, 'src'), new Set());
 });
 
 // Why: the rule names each feature, because oxlint has no pattern for "any folder but lsp/". A feature added without its name there could be imported by the others.
