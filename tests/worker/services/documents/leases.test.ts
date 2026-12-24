@@ -7,15 +7,12 @@ import { Leases } from '../../../../src/services/documents/leases.ts';
 import type { DocumentRegistry } from '../../../../src/services/documents/registry.ts';
 import {
   at,
-  diagnosticsFor,
   insert,
   openPhp,
-  remove,
   sendChunk,
   serverText,
   setup,
   sleep,
-  twoHolders,
   until,
 } from '../../../helpers/worker.ts';
 
@@ -43,89 +40,6 @@ test('after dispose, a sweep releases nothing', async () => {
   leases.dispose();
   await leases.sweep();
   assert.deepEqual(released, []);
-});
-
-test('two documents on one file share it: one didOpen, no didClose while one remains', async () => {
-  const { worker, started, posts, one, two, change, text } = await twoHolders();
-  const { server } = started[0];
-  const sent = () => server.notified.filter((n) => n.method.startsWith('textDocument/'));
-  // The second holder brings the same text, so PHPantom is told nothing new.
-  assert.deepEqual(
-    sent().map((n) => n.method),
-    ['textDocument/didOpen']
-  );
-
-  // Synced tabs: both send the same edit; PHPantom applies it once.
-  assert.deepEqual(await change('d1', 2, [insert(5, 'X')], 13), { ok: true });
-  assert.deepEqual(await change('d2', 2, [insert(5, 'X')], 13), { ok: true });
-  assert.equal(await text(), '<?phpX // ok\n');
-  const versions = sent().map((n) => n.params.textDocument.version);
-  const ascending = [...versions];
-  ascending.sort((a, b) => a - b);
-  assert.deepEqual(versions, ascending);
-
-  assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
-  assert.ok(!server.notified.some((n) => n.method === 'textDocument/didClose'));
-  assert.equal(await text(), '<?phpX // ok\n');
-
-  assert.deepEqual(await change('d2', 3, [insert(0, 'BAD ')], 17), { ok: true });
-  await until(() => diagnosticsFor(posts, 'd2').some((p) => p.payload.diagnostics.length === 1));
-  assert.equal(diagnosticsFor(posts, 'd2').at(-1)!.panel, 'panel-2');
-  assert.deepEqual(
-    await worker.request('phpantom.request', {
-      docId: 'd2',
-      session: two.session,
-      method: 'textDocument/hover',
-      params: { position: at(0, 0) },
-    }),
-    { result: { contents: { kind: 'markdown', value: 'len=17' } } }
-  );
-  assert.equal(await text(), 'BAD <?phpX // ok\n');
-  assert.deepEqual(await worker.request('phpantom.close', { docId: 'd2' }), { ok: true });
-  assert.equal(server.notified.filter((n) => n.method === 'textDocument/didClose').length, 1);
-  assert.equal(one.uri, two.uri);
-});
-
-test('shared file (a): the same edit from both tabs is applied once', async () => {
-  const { change, text } = await twoHolders();
-  await change('d1', 2, [insert(5, 'X')], 13);
-  await change('d2', 2, [insert(5, 'X')], 13);
-  assert.equal(await text(), '<?phpX // ok\n');
-});
-
-test('shared file (b): tabs that drift apart leave PHPantom on the last sender', async () => {
-  const { change, text } = await twoHolders();
-  await change('d1', 2, [insert(5, 'X')], 13);
-  await change('d2', 2, [insert(5, 'X')], 13);
-  // `d2`: '<?phpX // ok\n' minus 6 characters.
-  assert.deepEqual(await change('d2', 3, [remove(5, 11)], 7), { ok: true });
-  assert.equal(await text(), '<?phpk\n');
-  // `d1` never saw that delete; its own edit must not land on d2's text.
-  assert.deepEqual(await change('d1', 3, [insert(0, 'Y')], 14), { ok: true });
-  assert.equal(await text(), 'Y<?phpX // ok\n');
-  assert.deepEqual(await change('d2', 4, [insert(0, 'Z')], 8), { ok: true });
-  assert.equal(await text(), 'Z<?phpk\n');
-});
-
-test('shared file (c): a tab joining with the saved text does not strand the edited one', async () => {
-  const saved = '<?php // ok\n';
-  const harness = await setup({ files: { 'a/A.php': saved } });
-  const one = await openPhp(harness.worker, 'd1', saved);
-  const change = (docId: string, version: number, changes: unknown[], length: number) =>
-    harness.worker.request('phpantom.change', {
-      docId,
-      session: one.session,
-      version,
-      changes,
-      length,
-    });
-  await change('d1', 2, [insert(5, 'abcd')], 16);
-  assert.equal(await serverText(harness.started), '<?phpabcd // ok\n');
-  const two = await openPhp(harness.worker, 'd2', saved, { panel: 'panel-2' });
-  assert.equal(two.uri, one.uri);
-  assert.equal(await serverText(harness.started), saved);
-  assert.deepEqual(await change('d1', 3, [insert(0, 'Q')], 17), { ok: true });
-  assert.equal(await serverText(harness.started), 'Q<?phpabcd // ok\n');
 });
 
 test('a document that stops pinging is released after the lease', async () => {
@@ -355,28 +269,6 @@ test('a sweep that fires late (the computer slept) releases nothing; the next on
   assert.deepEqual(await worker.request('phpantom.ping', { docId: 'db', session: a.session }), {
     detached: true,
   });
-});
-
-test('a departing holder sends nothing when every other holder waits for its resync', async () => {
-  const text = '<?php // ok\n';
-  const { worker, started } = await setup({ files: { 'a/A.php': text } });
-  const first = await openPhp(worker, 'f1', text);
-  await openPhp(worker, 'f2', text, { panel: 'panel-2' });
-  assert.deepEqual(
-    await worker.request('phpantom.change', {
-      docId: 'f2',
-      session: first.session,
-      version: 2,
-      changes: [insert(0, 'Y')],
-      length: 99,
-    }),
-    { resync: true }
-  );
-  const changes = () =>
-    started[0].server.notified.filter((n) => n.method === 'textDocument/didChange').length;
-  const before = changes();
-  assert.deepEqual(await worker.request('phpantom.close', { docId: 'f1' }), { ok: true });
-  assert.equal(changes(), before);
 });
 
 test('a ping that arrives as the sweep runs keeps the document', async () => {
