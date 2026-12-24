@@ -1,6 +1,8 @@
+import { join } from 'node:path';
+
 import { assert, test } from 'orca/testing';
 
-import { openWhole, setup, sleep } from '../../helpers/worker.ts';
+import { openWhole, setup, sleep, until } from '../../helpers/worker.ts';
 
 function deferred(): { promise: Promise<void>; open: () => void } {
   let open: () => void = () => undefined;
@@ -113,4 +115,35 @@ test('a lookup begun before a settings change is not the one shown', async () =>
   assert.equal(status.state, 'ready');
   assert.ok(!logs.some((line) => line.includes('Using PHPantom')));
   assert.ok(!app.commands.status().includes('1.1.0'));
+});
+
+test('the status command names the binary, each server and each open document', async () => {
+  const { worker, app, dir, docs } = await setup({
+    files: { 'a/A.php': '<?php // BAD\n', 'b/B.php': '<?php // b\n' },
+  });
+  assert.equal(app.commands.status(), 'PHPantom: no PHP files open.');
+  await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // BAD\n',
+  });
+  await openWhole(worker, {
+    docId: 'd2',
+    language: 'php',
+    workspaceId: 'ws-b',
+    text: '<?php // b\n',
+    panel: 'panel-2',
+  });
+  await until(() => app.commands.status().includes(' 1 diagnostic(s)'));
+  assert.equal(
+    app.commands.status(),
+    [
+      'PHPantom 1.1.0 (from PATH): phpantom_lsp',
+      `${join(dir, 'a')}: ready, 1 open document(s)`,
+      `  ${docs['a/A.php']}: 1 diagnostic(s)`,
+      `${join(dir, 'b')}: ready, 1 open document(s)`,
+      `  ${docs['b/B.php']}: 0 diagnostic(s)`,
+    ].join('\n')
+  );
 });

@@ -64,6 +64,8 @@ async function setup(
     resolve?: (options: ResolveOptions) => Promise<Resolution>;
     findGit?: () => Promise<string | null>;
     server?: (options: PhpantomServerOptions) => RecordingServer;
+    /** Runs while `editor.open` is still waiting for its answer. */
+    whileOpening?: () => Promise<void>;
   } = {}
 ) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-worker-')));
@@ -88,6 +90,7 @@ async function setup(
     listWorkspaces: async (listOptions) => (options.list ? options.list(dir, listOptions) : rows),
     openEditor: async (workspaceId, path) => {
       opened.push({ workspaceId, path });
+      await options.whileOpening?.();
     },
     post: (event, payload, postOptions) => {
       posts.push({ event, payload, panel: postOptions.panel });

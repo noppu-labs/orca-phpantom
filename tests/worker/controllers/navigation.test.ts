@@ -223,3 +223,66 @@ test('navigate to a missing file or to a folder fails', async () => {
     );
   }
 });
+
+test('a tab that opens before editor.open answers still gets the reveal', async () => {
+  const yText = '<?php\nclass Y {}\n';
+  const range: LspRange = { start: at(1, 6), end: at(1, 7) };
+  let openTarget: () => Promise<void> = async () => undefined;
+  const { worker, docs } = await setup({
+    files: { 'a/A.php': '<?php // ok\n', 'a/Y.php': yText },
+    whileOpening: async () => openTarget(),
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  let target: any;
+  openTarget = async () => {
+    target = await openWhole(worker, {
+      docId: 'd2',
+      language: 'php',
+      workspaceId: 'ws-a',
+      text: yText,
+      panel: 'panel-2',
+    });
+  };
+  assert.deepEqual(
+    await worker.request('phpantom.navigate', {
+      docId: 'd1',
+      session: status.session,
+      uri: pathToFileURL(docs['a/Y.php']).href,
+      range,
+    }),
+    { opened: true }
+  );
+  assert.equal(target.state, 'ready');
+  assert.deepEqual(target.reveal, range);
+});
+
+test("a file in the document's own workspace opens there, even when a workspace inside it holds it too", async () => {
+  const { worker, docs, opened } = await setup({
+    files: { 'a/A.php': '<?php // ok\n', 'a/inner/B.php': '<?php // b\n' },
+    rows: (dir) => [
+      { id: 'ws-a', name: 'a', branch: 'main', path: join(dir, 'a'), hostId: 'local' },
+      { id: 'ws-in', name: 'in', branch: 'feat', path: join(dir, 'a', 'inner'), hostId: 'local' },
+    ],
+  });
+  const status = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  assert.deepEqual(
+    await worker.request('phpantom.navigate', {
+      docId: 'd1',
+      session: status.session,
+      uri: pathToFileURL(docs['a/inner/B.php']).href,
+      range: { start: at(0, 0), end: at(0, 0) },
+    }),
+    { opened: true }
+  );
+  assert.deepEqual(opened, [{ workspaceId: 'ws-a', path: 'inner/B.php' }]);
+});

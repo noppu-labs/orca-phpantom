@@ -355,4 +355,9 @@ test('gitBaseline answers the committed text of an attached document', async () 
   });
   assert.ok(answer !== null && !('detached' in answer));
   assert.equal(answer.text, text);
+  // The editor holds that text already, so only its id comes back.
+  assert.deepEqual(
+    await app.git.gitBaseline({ docId: 'd1', session: status.session, previous: answer.id }),
+    { id: answer.id }
+  );
 });

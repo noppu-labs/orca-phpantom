@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing';
 
-import { at, insert, openWhole, setup, twoHolders } from '../../helpers/worker.ts';
+import { at, insert, openWhole, RecordingServer, setup, twoHolders } from '../../helpers/worker.ts';
 
 test("a request first gives PHPantom the asking document's text", async () => {
   const { worker, one, change, text } = await twoHolders();
@@ -58,4 +58,43 @@ test('a request cut off by a crash answers detached', async () => {
   });
   assert.deepEqual(await changing, { ok: true });
   assert.deepEqual(await hover, { detached: true });
+});
+
+test('PHPantom gets the document URI in textDocument requests only, and the signal in every one', async () => {
+  const asked: { method: string; params: unknown; signal: AbortSignal | undefined }[] = [];
+  const { app, worker } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+    server: (serverOptions) => {
+      const server = new RecordingServer(serverOptions);
+      server.request = async (method, params, signal) => {
+        asked.push({ method, params, signal });
+        return null;
+      };
+      return server;
+    },
+  });
+  const { session, uri } = await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  const { signal } = new AbortController();
+  const position = at(0, 0);
+  for (const [method, params] of [
+    ['textDocument/hover', { position }],
+    ['codeLens/resolve', { data: 1 }],
+  ] as const) {
+    assert.deepEqual(await app.requests.request({ docId: 'd1', session, method, params }, signal), {
+      result: null,
+    });
+  }
+  assert.deepEqual(
+    asked.map(({ method, params }) => ({ method, params })),
+    [
+      { method: 'textDocument/hover', params: { position, textDocument: { uri } } },
+      { method: 'codeLens/resolve', params: { data: 1 } },
+    ]
+  );
+  assert.ok(asked.every((request) => request.signal === signal));
 });
