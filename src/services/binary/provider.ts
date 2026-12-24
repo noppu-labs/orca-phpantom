@@ -71,8 +71,12 @@ class BinaryProvider {
         }
       });
     }
-    const resolution = await this.resolution;
-    this.resolveError = resolution.ok ? null : resolution.message;
+    const lookup = this.resolution;
+    const resolution = await lookup;
+    // Why check: a settings change or a restart may have dropped this lookup, and its error is not about the one in use.
+    if (this.resolution === lookup) {
+      this.resolveError = resolution.ok ? null : resolution.message;
+    }
     return resolution;
   }
 

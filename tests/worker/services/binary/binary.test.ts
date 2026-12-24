@@ -46,6 +46,7 @@ import {
   zip,
 } from '../../../helpers/archives.ts';
 import { gate } from '../../../helpers/gate.ts';
+import { turn } from '../../../helpers/turn.ts';
 import { openPhp, setup } from '../../../helpers/worker.ts';
 
 async function withServer(body: Buffer, run: (url: string) => Promise<void>): Promise<void> {
@@ -694,4 +695,30 @@ test('a lookup that works clears the last error, and forgetting an error reports
   assert.equal(provider.snapshot().resolved?.version, '1.1.0');
   provider.forget();
   assert.equal(provider.snapshot().resolved, null);
+});
+
+test('a lookup dropped by a settings change leaves no error over the one that works', async () => {
+  const hold = gate();
+  let lookups = 0;
+  const provider = new BinaryProvider({
+    resolve: async () => {
+      lookups += 1;
+      if (lookups > 1) {
+        return { ok: true, path: 'phpantom_lsp', version: '1.1.0', source: 'path' };
+      }
+      await hold.opened();
+      return { ok: false, message: 'no binary' };
+    },
+    settings: providerSettings,
+    log: () => undefined,
+    now: () => 1_000_000,
+    onChange: () => undefined,
+  });
+  const dropped = provider.get();
+  await turn();
+  provider.forget();
+  assert.equal((await provider.get()).ok, true);
+  hold.open();
+  assert.deepEqual(await dropped, { ok: false, message: 'no binary' });
+  assert.equal(provider.snapshot().error, null);
 });
