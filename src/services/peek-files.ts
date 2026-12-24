@@ -22,9 +22,9 @@ async function readPeekFiles(uris: string[]): Promise<PluginRequests['phpantom.p
     if (!isFileUri(uri)) {
       continue;
     }
-    const path = fileURLToPath(uri);
     let text: string;
     try {
+      const path = fileURLToPath(uri);
       // Why stat first: the URIs come from the frame and from PHPantom's answers; a FIFO or a device would never finish reading, and a huge file is refused unread.
       const info = await stat(path);
       if (!info.isFile()) {
