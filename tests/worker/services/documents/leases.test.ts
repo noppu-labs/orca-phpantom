@@ -290,8 +290,8 @@ test('two holders on one file: the one that expires leaves the file open for the
   assert.equal(started[0].server.alive, true);
 });
 
-test("three holders: the first expiring hands PHPantom the most recently seen text, not a dead frame's", async () => {
-  // Orca mounts a new frame (docId) on each tab show; the old ones go quiet and hold the file until their lease ends.
+/** Frames f1, f2 and f3 on one file, opened in that order; f2 typed an X before f3 opened with it. */
+async function threeHolders() {
   let clock = 1_000_000;
   // Lines enough for a frame with unsaved edits to be placed by likeness.
   const saved = '<?php\nclass A {\n  function f() {}\n}\n';
@@ -333,79 +333,42 @@ test("three holders: the first expiring hands PHPantom the most recently seen te
     text: `X${saved}`,
     panel: 'panel-3',
   });
-  assert.deepEqual(
-    await worker.request('phpantom.change', {
-      docId: 'f3',
-      session: f1.session,
-      version: 2,
-      changes: [insert(0, 'Y')],
-      length: saved.length + 2,
-    }),
-    { ok: true }
-  );
+  return {
+    app,
+    saved,
+    started,
+    /** Types a Y in f3, which says its text is then `length` long. */
+    typeInLast: (length: number) =>
+      worker.request('phpantom.change', {
+        docId: 'f3',
+        session: f1.session,
+        version: 2,
+        changes: [insert(0, 'Y')],
+        length,
+      }),
+    /** Sweeps with f1 last seen 61 s ago, f2 51 s and f3 31 s: only f1 is past its lease. */
+    sweepFirst: async () => {
+      clock += 31_000;
+      await app.leases.sweep();
+    },
+  };
+}
+
+test("three holders: the first expiring hands PHPantom the most recently seen text, not a dead frame's", async () => {
+  // Orca mounts a new frame (docId) on each tab show; the old ones go quiet and hold the file until their lease ends.
+  const { app, saved, started, typeInLast, sweepFirst } = await threeHolders();
+  assert.deepEqual(await typeInLast(saved.length + 2), { ok: true });
   assert.equal(await serverText(started), `YX${saved}`);
-  // `f1` last seen 61 s ago, f2 51 s, f3 31 s: only f1 is past its lease.
-  clock += 31_000;
-  await app.leases.sweep();
+  await sweepFirst();
   assert.match(app.commands.status(), /2 open document\(s\)/u);
   assert.equal(await serverText(started), `YX${saved}`);
 });
 
 test('a departing holder skips a holder waiting for its resync', async () => {
-  let clock = 1_000_000;
-  // Lines enough for a frame with unsaved edits to be placed by likeness.
-  const saved = '<?php\nclass A {\n  function f() {}\n}\n';
-  const { worker, app, started } = await setup({
-    files: { 'a/A.php': saved, 'a/composer.json': '{}' },
-    leaseMs: 60_000,
-    sweepMs: 1e9,
-    now: () => clock,
-  });
-  const f1 = await openWhole(worker, {
-    docId: 'f1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: saved,
-  });
-  clock += 10_000;
-  await openWhole(worker, {
-    docId: 'f2',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: saved,
-    panel: 'panel-2',
-  });
-  assert.deepEqual(
-    await worker.request('phpantom.change', {
-      docId: 'f2',
-      session: f1.session,
-      version: 2,
-      changes: [insert(0, 'X')],
-      length: saved.length + 1,
-    }),
-    { ok: true }
-  );
-  clock += 20_000;
-  await openWhole(worker, {
-    docId: 'f3',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: `X${saved}`,
-    panel: 'panel-3',
-  });
+  const { app, saved, started, typeInLast, sweepFirst } = await threeHolders();
   // `f3`'s copy breaks (a wrong length) just before f1 leaves: its mirror is not the editor's text.
-  assert.deepEqual(
-    await worker.request('phpantom.change', {
-      docId: 'f3',
-      session: f1.session,
-      version: 2,
-      changes: [insert(0, 'Y')],
-      length: 99,
-    }),
-    { resync: true }
-  );
-  clock += 31_000;
-  await app.leases.sweep();
+  assert.deepEqual(await typeInLast(99), { resync: true });
+  await sweepFirst();
   assert.match(app.commands.status(), /2 open document\(s\)/u);
   assert.equal(await serverText(started), `X${saved}`);
 });
