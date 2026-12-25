@@ -5,33 +5,38 @@ import { assert, test } from 'orca/testing';
 import { StatusReporter, type StatusSnapshot } from '../../../src/services/status-reporter.ts';
 import type { StatusBarUpdate } from '../../../src/services/status.ts';
 
+/** A reporter over one starting server; `show` changes what it reads next. */
+function startingReporter() {
+  const sent: StatusBarUpdate[] = [];
+  let snapshot: StatusSnapshot = {
+    downloading: false,
+    error: null,
+    resolved: null,
+    servers: [{ phase: 'starting' }],
+  };
+  const reporter = new StatusReporter({
+    log: () => undefined,
+    send: (update) => {
+      sent.push(update);
+    },
+    snapshot: () => snapshot,
+  });
+  const show = (change: Partial<StatusSnapshot>) => {
+    snapshot = { ...snapshot, ...change };
+  };
+  return { reporter, sent, show };
+}
+
 test('the first update goes out at once, the next when the second ends', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const sent: StatusBarUpdate[] = [];
-    let snapshot: StatusSnapshot = {
-      downloading: false,
-      error: null,
-      resolved: null,
-      servers: [{ phase: 'starting' }],
-    };
-    const reporter = new StatusReporter({
-      log: () => undefined,
-      send: (update) => {
-        sent.push(update);
-      },
-      snapshot: () => snapshot,
-    });
+    const { reporter, sent, show } = startingReporter();
     reporter.update();
     assert.equal(sent.length, 1);
     assert.equal(sent[0].icon, 'refresh');
-    snapshot = { ...snapshot, servers: [{ phase: 'ready' }] };
+    show({ servers: [{ phase: 'ready' }] });
     reporter.update();
-    snapshot = {
-      ...snapshot,
-      resolved: { source: 'path', version: '1.1.0' },
-      servers: [{ phase: 'ready' }],
-    };
+    show({ resolved: { source: 'path', version: '1.1.0' } });
     reporter.update();
     assert.equal(sent.length, 1);
     mock.timers.tick(1000);
@@ -46,23 +51,10 @@ test('the first update goes out at once, the next when the second ends', () => {
 test('after dispose nothing is sent, waiting updates included', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const sent: StatusBarUpdate[] = [];
-    let snapshot: StatusSnapshot = {
-      downloading: false,
-      error: null,
-      resolved: null,
-      servers: [{ phase: 'starting' }],
-    };
-    const reporter = new StatusReporter({
-      log: () => undefined,
-      send: (update) => {
-        sent.push(update);
-      },
-      snapshot: () => snapshot,
-    });
+    const { reporter, sent, show } = startingReporter();
     reporter.update();
     assert.equal(sent.length, 1);
-    snapshot = { ...snapshot, servers: [{ phase: 'ready' }] };
+    show({ servers: [{ phase: 'ready' }] });
     reporter.update();
     reporter.dispose();
     mock.timers.tick(1000);
