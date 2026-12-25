@@ -25,6 +25,7 @@ import {
   readVersion,
   wellKnownDirs,
 } from '../../../../src/services/binary/find.ts';
+import { BinaryProvider } from '../../../../src/services/binary/provider.ts';
 import {
   assetFor,
   downloadUrl,
@@ -515,4 +516,105 @@ test('a download whose binary reports an empty version did not run', async () =>
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+const providerSettings = async () => ({ allowDownload: false, phpantomPath: '' });
+
+test('a failure is kept for two minutes, then looked up again', async () => {
+  let clock = 1_000_000;
+  let lookups = 0;
+  const logs: string[] = [];
+  const provider = new BinaryProvider({
+    resolve: async () => {
+      lookups += 1;
+      return { ok: false, message: 'the download failed' };
+    },
+    settings: providerSettings,
+    log: (message) => {
+      logs.push(message);
+    },
+    now: () => clock,
+    onChange: () => undefined,
+  });
+  assert.deepEqual(await provider.get(), { ok: false, message: 'the download failed' });
+  assert.equal(provider.snapshot().error, 'the download failed');
+  await provider.get();
+  assert.equal(lookups, 1);
+  clock += 119_000;
+  await provider.get();
+  assert.equal(lookups, 1);
+  clock += 2000;
+  await provider.get();
+  assert.equal(lookups, 2);
+  assert.equal(logs.filter((line) => line.includes('PHPantom is not available')).length, 2);
+});
+
+test('forget during a lookup: its result is not kept', async () => {
+  let release: () => void = () => undefined;
+  let started: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const lookup = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const logs: string[] = [];
+  const provider = new BinaryProvider({
+    resolve: async () => {
+      started();
+      await gate;
+      return { ok: true, path: 'phpantom_lsp', version: '1.1.0', source: 'path' };
+    },
+    settings: providerSettings,
+    log: (message) => {
+      logs.push(message);
+    },
+    now: () => 1_000_000,
+    onChange: () => undefined,
+  });
+  const pending = provider.get();
+  await lookup;
+  provider.forget();
+  release();
+  assert.equal((await pending).ok, true);
+  assert.equal(provider.snapshot().resolved, null);
+  assert.ok(!logs.some((line) => line.includes('Using PHPantom')));
+});
+
+test('settings that cannot be read are a failed lookup', async () => {
+  let lookups = 0;
+  const provider = new BinaryProvider({
+    resolve: async () => {
+      lookups += 1;
+      return { ok: true, path: 'phpantom_lsp', version: '1.1.0', source: 'path' };
+    },
+    settings: async () => {
+      throw new Error('no settings');
+    },
+    log: () => undefined,
+    now: () => 1_000_000,
+    onChange: () => undefined,
+  });
+  assert.deepEqual(await provider.get(), { ok: false, message: 'no settings' });
+  assert.equal(provider.snapshot().error, 'no settings');
+  assert.equal(lookups, 0);
+});
+
+test('downloading ends when the lookup throws', async () => {
+  let changes = 0;
+  const provider = new BinaryProvider({
+    resolve: async (options) => {
+      options.onDownload?.();
+      throw new Error('boom');
+    },
+    settings: providerSettings,
+    log: () => undefined,
+    now: () => 1_000_000,
+    onChange: () => {
+      changes += 1;
+    },
+  });
+  assert.deepEqual(await provider.get(), { ok: false, message: 'boom' });
+  assert.equal(provider.snapshot().downloading, false);
+  assert.ok(changes >= 2);
 });

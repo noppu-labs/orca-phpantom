@@ -5,6 +5,7 @@
 //
 // A document with unsaved edits equals no file.
 // Then the file it was opened from is the one that still shares most of its lines, as long as one file is clearly ahead of the rest.
+
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 

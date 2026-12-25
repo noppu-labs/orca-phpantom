@@ -1,5 +1,6 @@
-// The editor <-> worker contract, declared once. Types only: the editor imports this file as
-// `../../src/protocol.ts` and the worker reads the same declarations.
+// The editor <-> worker contract, declared once. Types only: the editor imports this file as a relative path to
+// `src/protocol.ts`, and the worker reads the same declarations.
+
 interface LspPosition {
   line: number;
   character: number;

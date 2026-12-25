@@ -1,5 +1,6 @@
 // Lists the files under a folder of the project, so that a folder moved in or out can be reported one file at a time.
 // PHPantom acts on a change to a file and ignores one to a folder, and a file watch reports a moved folder only by its own path.
+
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 

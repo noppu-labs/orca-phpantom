@@ -4,6 +4,7 @@
 // So once vendor/composer has been quiet for a moment, composer.json is reported changed as well, and the rescan reads the finished vendor.
 //
 // A folder moved or removed is reported by its path alone, and PHPantom only acts on files: so the files under the root are listed when the watch starts, a folder that goes away is reported as each listed file under it, and one that appears as each file in it.
+
 import { existsSync, lstatSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';

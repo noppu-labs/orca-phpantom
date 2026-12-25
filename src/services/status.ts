@@ -1,3 +1,5 @@
+import { SOURCE_WORDS } from './binary/resolve.ts';
+
 interface ServerState {
   phase: 'downloading' | 'starting' | 'indexing' | 'ready' | 'error';
   percent?: number;
@@ -22,13 +24,6 @@ interface StatusBarUpdate {
 }
 
 const URGENCY: ServerState['phase'][] = ['error', 'downloading', 'starting', 'indexing', 'ready'];
-
-const SOURCE_WORDS: Record<NonNullable<StatusState['source']>, string> = {
-  cache: 'cached',
-  download: 'downloaded',
-  path: 'from PATH',
-  setting: 'from settings',
-};
 
 /** Folds every running server into one state: the most urgent phase wins. */
 function aggregate(states: ServerState[]): StatusState {
