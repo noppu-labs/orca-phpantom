@@ -1,38 +1,37 @@
 // The worker's switchboard: editors send `phpantom.*` requests, the router finds the file each document is, runs one PHPantom per composer root, forwards LSP traffic, and posts diagnostics and status back to the editors.
-import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import type { PluginRequests } from 'orca';
 
-import { MS_PER_MINUTE, MS_PER_SECOND } from '../constants/units.ts';
+import { MS_PER_MINUTE } from '../constants/units.ts';
 import type { AttachStatus } from '../protocol.ts';
 import { BinaryProvider } from '../services/binary/provider.ts';
 import { resolveBinary, SOURCE_WORDS } from '../services/binary/resolve.ts';
+import type { AttachedDocument } from '../services/documents/attached-document.ts';
+import { Attachments } from '../services/documents/attachments.ts';
+import { EditorPosts } from '../services/documents/editor-posts.ts';
+import { DocumentLanes } from '../services/documents/lanes.ts';
+import { Leases } from '../services/documents/leases.ts';
+import { DocumentRegistry } from '../services/documents/registry.ts';
+import { serverEvents } from '../services/documents/server-events.ts';
 import { fitAnswer, fitsAnswer } from '../services/fit-answer.ts';
 import { gitBaseline } from '../services/git-baseline.ts';
 import { gitBlame } from '../services/git-blame.ts';
 import { GitLocator } from '../services/git-locator.ts';
 import type { WorkerHost } from '../services/host.ts';
-import { locateFile } from '../services/locate/locate.ts';
-import {
-  composerRoot,
-  isLocal,
-  resolveFocused,
-  workspaceFor,
-  type WorkspaceRow,
-} from '../services/locate/workspaces.ts';
-import { DocumentMirror } from '../services/lsp/mirror.ts';
-import { PhpantomServer, type RefreshKind, type ServerEvents } from '../services/lsp/server.ts';
+import { DocumentLocator } from '../services/locate/document-locator.ts';
+import { workspaceFor, type WorkspaceRow } from '../services/locate/workspaces.ts';
+import { sendFull } from '../services/lsp/open-files.ts';
+import { ServerPool } from '../services/lsp/server-pool.ts';
+import { PhpantomServer, type ServerEvents } from '../services/lsp/server.ts';
 import { Outbox } from '../services/outbox.ts';
 import { readPeekFiles } from '../services/peek-files.ts';
 import { PendingReveals } from '../services/reveals.ts';
 import { StatusReporter } from '../services/status-reporter.ts';
-import type { ServerState } from '../services/status.ts';
 import { messageOf } from '../utils/errors.ts';
-import { isRecord } from '../utils/json.ts';
-import { isFileUri, sameUri, uriKey } from '../utils/uri.ts';
+import { isFileUri, sameUri } from '../utils/uri.ts';
 
 type RouterHost = WorkerHost;
 
@@ -46,7 +45,6 @@ interface RouterOptions {
   leaseMs?: number;
   /** How often to look for such documents. */
   sweepMs?: number;
-  sessionId?: string;
   /** The clock for leases and the binary-failure cache; tests drive it. */
   now?: () => number;
 }
@@ -54,54 +52,6 @@ interface RouterOptions {
 type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
 type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
 
-interface Entry {
-  root: string;
-  server: PhpantomServer | null;
-  starting: Promise<PhpantomServer> | null;
-  state: ServerState;
-  docs: Set<string>;
-  /** Open files by `uriKey`: two documents of one file share a single didOpen. */
-  files: Map<string, SharedFile>;
-  /** When this root was restarted after a crash, for the 3-in-5-minutes budget. */
-  restarts: number[];
-  crashed: boolean;
-  idle: ReturnType<typeof setTimeout> | null;
-}
-
-/** One file as PHPantom knows it, and the documents attached to it. */
-interface SharedFile {
-  uri: string;
-  holders: Set<string>;
-  /** The text PHPantom holds now. Each holder's edits are computed against its own copy, so they are
-   *  forwarded only when that copy is this text. */
-  text: string;
-  /** What PHPantom is told; it only rises, so a resync never sends PHPantom an older version. */
-  version: number;
-  /** What PHPantom last published for it: a document joining with the same text gets nothing newer. */
-  diagnostics: unknown[] | null;
-}
-
-interface Doc {
-  docId: string;
-  panel: string;
-  uri: string;
-  path: string;
-  root: string;
-  workspace: WorkspaceRow;
-  entry: Entry;
-  server: PhpantomServer;
-  file: SharedFile;
-  /** The editor's version, which restarts at 1 on a resync. */
-  version: number;
-  mirror: DocumentMirror;
-  needsResync: boolean;
-  diagnostics: number;
-  /** When its editor was last heard from; see `leaseMs`. */
-  lastSeen: number;
-}
-
-// Files attached before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
-const REMEMBERED_FILES = 50;
 const IDLE_MINUTES = 10;
 const IDLE_MS = IDLE_MINUTES * MS_PER_MINUTE;
 // Why a lease: an editor frame that remounts (Orca does on every tab show) or dies never sends its close.
@@ -109,28 +59,10 @@ const IDLE_MS = IDLE_MINUTES * MS_PER_MINUTE;
 const LEASE_MINUTES = 3;
 const LEASE_MS = LEASE_MINUTES * MS_PER_MINUTE;
 const SWEEP_MS = 15_000;
-const RESTART_WINDOW_MINUTES = 5;
-const RESTART_WINDOW_MS = RESTART_WINDOW_MINUTES * MS_PER_MINUTE;
-const MAX_RESTARTS = 3;
 
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-}
-
-/** The branch and name an editor sent, which find its workspace when the id is not in the list; both or nothing. */
-function focusContext(
-  input: Input<'phpantom.open'>
-): { branch: string; displayName: string } | undefined {
-  return input.branch !== null && input.displayName !== null
-    ? { branch: input.branch, displayName: input.displayName }
-    : undefined;
-}
-
-/** The focused workspace first, then every other local one; an empty tier is left out. */
-function searchTiers(rows: WorkspaceRow[], focused: WorkspaceRow | null): string[][] {
-  const others = rows.filter((row) => row !== focused && isLocal(row)).map((row) => row.path);
-  return [focused ? [focused.path] : [], others].filter((tier) => tier.length > 0);
 }
 
 class Router {
@@ -144,22 +76,17 @@ class Router {
   /** Where Git is, looked up once per restart. */
   private readonly gitLocator: GitLocator;
   private readonly idleMs: number;
-  private readonly leaseMs: number;
   private readonly now: () => number;
-  private readonly sweepMs: number;
-  private readonly sweepTimer: ReturnType<typeof setInterval>;
-  private lastSweepAt: number;
-  private readonly outbox: Outbox;
+  private readonly posts: EditorPosts;
   private readonly reveals = new PendingReveals();
-  /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
-  private readonly remembered = new Set<string>();
-  private readonly pool = new Map<string, Entry>();
-  private readonly docs = new Map<string, Doc>();
-  private readonly chunks = new Map<string, string[]>();
-  private readonly lanes = new Map<string, Promise<void>>();
+  private readonly locator: DocumentLocator;
+  private readonly registry: DocumentRegistry;
+  private readonly serverPool: ServerPool;
+  private readonly lanes = new DocumentLanes();
+  private readonly attachments: Attachments;
   private readonly binaryProvider: BinaryProvider;
   private readonly statusReporter: StatusReporter;
-  private disposed = false;
+  private readonly leases: Leases;
 
   public constructor(host: RouterHost, options: RouterOptions = {}) {
     this.host = host;
@@ -173,12 +100,19 @@ class Router {
       },
     });
     this.idleMs = options.idleMs ?? IDLE_MS;
-    this.leaseMs = options.leaseMs ?? LEASE_MS;
     this.now = options.now ?? Date.now;
-    this.session = options.sessionId ?? randomUUID();
-    this.outbox = new Outbox((event, payload, postOptions) => {
-      host.post(event, payload, postOptions);
+    this.posts = new EditorPosts(
+      new Outbox((event, payload, postOptions) => {
+        host.post(event, payload, postOptions);
+      })
+    );
+    this.registry = new DocumentRegistry({ now: () => this.now(), posts: this.posts });
+    this.locator = new DocumentLocator({
+      listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
+      openPaths: () => this.registry.all().map((doc) => doc.path),
+      pendingPaths: () => this.reveals.paths(),
     });
+    this.session = this.registry.session;
     this.statusReporter = new StatusReporter({
       log: (message) => {
         host.log(message);
@@ -195,7 +129,7 @@ class Router {
             binary.resolved === null
               ? null
               : { source: binary.resolved.source, version: binary.resolved.version },
-          servers: [...this.pool.values()].map((entry) => entry.state),
+          servers: this.serverPool.entries().map((entry) => entry.state),
         };
       },
     });
@@ -210,75 +144,60 @@ class Router {
       resolve: options.resolve ?? resolveBinary,
       settings: async () => host.settings(),
     });
-    this.sweepMs = options.sweepMs ?? SWEEP_MS;
-    this.lastSweepAt = this.now();
-    this.sweepTimer = setInterval(() => {
-      void this.sweep();
-    }, this.sweepMs);
-    this.sweepTimer.unref?.();
+    this.serverPool = new ServerPool({
+      binary: async () => this.binaryProvider.get(),
+      createServer: this.createServer,
+      idleMs: this.idleMs,
+      log: (message) => {
+        host.log(message);
+      },
+      onChange: () => {
+        this.statusReporter.update();
+      },
+      sink: serverEvents(this.registry, this.posts),
+    });
+    this.attachments = new Attachments({
+      lanes: this.lanes,
+      locator: this.locator,
+      pool: this.serverPool,
+      posts: this.posts,
+      registry: this.registry,
+      reveals: this.reveals,
+    });
+    this.leases = new Leases({
+      attachments: this.attachments,
+      lanes: this.lanes,
+      leaseMs: options.leaseMs ?? LEASE_MS,
+      log: (message) => {
+        host.log(message);
+      },
+      now: () => this.now(),
+      registry: this.registry,
+      sweepMs: options.sweepMs ?? SWEEP_MS,
+    });
   }
 
   public async open(
     input: Input<'phpantom.open'>,
     caller: { panel: string }
   ): Promise<AttachStatus> {
-    if (input.index === 0) {
-      this.chunks.set(input.docId, []);
-    }
-    const parts = this.chunks.get(input.docId);
-    if (!parts || parts.length !== input.index) {
-      this.chunks.delete(input.docId);
-      return {
-        message: `chunk ${input.index} of ${input.docId} arrived out of order`,
-        state: 'error',
-      };
-    }
-    parts.push(input.chunk);
-    this.seen(input.docId);
-    if (!input.last) {
-      return { state: 'pending' };
-    }
-    this.chunks.delete(input.docId);
-    const text = parts.join('');
-    // Why one lane per document: a re-attach can arrive while the first open is still locating or starting.
-    return this.inLane(input.docId, async () => this.attach(input, text, caller.panel));
+    return this.attachments.open(input, caller.panel);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise and a throw from the mirror a rejection, which main.ts and the tests await
   public async change(input: Input<'phpantom.change'>): Promise<Output<'phpantom.change'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) {
       return { detached: true };
     }
-    if (doc.needsResync || input.version !== doc.version + 1) {
-      return { resync: true };
-    }
-    const before = doc.mirror.text;
-    doc.mirror.apply(input.changes);
-    if (doc.mirror.length !== input.length) {
-      doc.needsResync = true;
-      return { resync: true };
-    }
-    doc.version = input.version;
-    const { file } = doc;
-    const after = doc.mirror.text;
-    // Why no compare for a lone holder: nobody else moves PHPantom's copy, so it is this document's text.
-    // With several, `===` on the same string is a pointer check; lengths that differ fail at once.
-    if (file.holders.size === 1 || before === file.text) {
-      this.sendChange(doc.server, file, input.changes, after);
-    } else if (after !== file.text) {
-      // PHPantom holds another tab's text: this edit would land on the wrong text, so send the whole of it.
-      this.sendFull(doc.server, file, after);
-    }
-    // Otherwise the other tab already sent this same result.
-    return { ok: true };
+    return doc.change(input);
   }
 
   public async request(
     input: Input<'phpantom.request'>,
     signal: AbortSignal
   ): Promise<Output<'phpantom.request'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) {
       return { detached: true };
     }
@@ -288,7 +207,7 @@ class Router {
     }
     // Why: several documents can hold one file, and PHPantom holds whichever sent last.
     // Positions in the question, and edits in the answer, are this document's.
-    this.sendFull(doc.server, doc.file, doc.mirror.text);
+    sendFull(doc.server, doc.file, doc.mirror.text);
     const params = input.method.startsWith('textDocument/')
       ? { ...input.params, textDocument: { uri: doc.uri } }
       : input.params;
@@ -302,20 +221,13 @@ class Router {
     return fitAnswer(input.method, result);
   }
 
+  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async close(input: Input<'phpantom.close'>): Promise<Output<'phpantom.close'>> {
-    this.chunks.delete(input.docId);
-    // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
-    return this.inLane(input.docId, async () => {
-      const doc = this.docs.get(input.docId);
-      if (doc) {
-        this.detach(doc);
-      }
-      return { ok: true };
-    });
+    return this.attachments.close(input.docId);
   }
 
   public async navigate(input: Input<'phpantom.navigate'>): Promise<Output<'phpantom.navigate'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) {
       return { opened: false, reason: 'failed' };
     }
@@ -346,12 +258,9 @@ class Router {
       return { opened: false, reason: 'failed' };
     }
     this.reveals.add(path, input.range);
-    for (const other of this.docs.values()) {
+    for (const other of this.registry.all()) {
       if (other.docId !== doc.docId && sameUri(other.uri, input.uri)) {
-        this.outbox.send(other.panel, `reveal:${other.docId}`, 'phpantom.reveal', {
-          docId: other.docId,
-          range: input.range,
-        });
+        this.posts.reveal({ docId: other.docId, panel: other.panel }, input.range);
       }
     }
     try {
@@ -365,13 +274,13 @@ class Router {
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
   public async ping(input: Input<'phpantom.ping'>): Promise<Output<'phpantom.ping'>> {
-    return this.attached(input.docId, input.session) ? { ok: true } : { detached: true };
+    return this.registry.attached(input.docId, input.session) ? { ok: true } : { detached: true };
   }
 
   public async gitBaseline(
     input: Input<'phpantom.gitBaseline'>
   ): Promise<Output<'phpantom.gitBaseline'>> {
-    const doc = this.attached(input.docId, input.session);
+    const doc = this.registry.attached(input.docId, input.session);
     if (!doc) return { detached: true };
     const git = await this.gitLocator.path();
     return git === null ? null : gitBaseline(git, doc.path, input.previous);
@@ -379,8 +288,8 @@ class Router {
 
   public async gitBlame(input: Input<'phpantom.gitBlame'>): Promise<Output<'phpantom.gitBlame'>> {
     // A copy that failed its length check is not the editor's text: detached keeps the rows and asks in full next time.
-    const current = (): Doc | null => {
-      const doc = this.attached(input.docId, input.session);
+    const current = (): AttachedDocument | null => {
+      const doc = this.registry.attached(input.docId, input.session);
       return doc && !doc.needsResync ? doc : null;
     };
     if (!current()) return { detached: true };
@@ -396,7 +305,7 @@ class Router {
   }
 
   public async peek(input: Input<'phpantom.peek'>): Promise<Output<'phpantom.peek'>> {
-    if (!this.attached(input.docId, input.session)) {
+    if (!this.registry.attached(input.docId, input.session)) {
       return { files: [], omitted: input.uris.length };
     }
     return readPeekFiles(input.uris);
@@ -404,22 +313,19 @@ class Router {
 
   /** Stops every server; open editors are told `restarting` and re-attach, which starts them again. */
   public async restartAll(): Promise<string> {
-    const entries = [...this.pool.values()];
+    const entries = this.serverPool.entries();
     // oxlint-disable-next-line unicorn/no-useless-spread -- iterates a copy, as before, so the loop never depends on how a Map iterator behaves while forget() deletes from it
-    for (const doc of [...this.docs.values()]) {
-      this.forget(doc.docId);
-      this.outbox.send(doc.panel, `status:${doc.docId}`, 'phpantom.status', {
-        docId: doc.docId,
-        state: 'restarting',
-      });
+    for (const doc of this.registry.all()) {
+      this.registry.forget(doc.docId);
+      this.posts.status({ docId: doc.docId, panel: doc.panel }, { state: 'restarting' });
     }
-    this.docs.clear();
-    this.pool.clear();
+    this.registry.clear();
+    this.serverPool.empty();
     this.reveals.clear();
     this.binaryProvider.forget();
     // Why: someone who installed Git after seeing the log line expects a restart to look again.
     this.gitLocator.forget();
-    await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
+    await this.serverPool.stop(entries);
     this.statusReporter.update();
     const running = entries.filter((entry) => entry.state.phase !== 'error').length;
     return running === 0
@@ -443,12 +349,12 @@ class Router {
     if (error !== null) {
       lines.push(`PHPantom error: ${error}`);
     }
-    for (const entry of this.pool.values()) {
+    for (const entry of this.serverPool.entries()) {
       const { phase, percent, message } = entry.state;
       const detail = `${phase}${percent === undefined ? '' : ` ${percent}%`}${message === undefined || message === '' ? '' : ` (${message})`}`;
       lines.push(`${entry.root}: ${detail}, ${entry.docs.size} open document(s)`);
       for (const docId of entry.docs) {
-        const doc = this.docs.get(docId);
+        const doc = this.registry.get(docId);
         if (doc) {
           lines.push(`  ${doc.path}: ${doc.diagnostics} diagnostic(s)`);
         }
@@ -458,503 +364,16 @@ class Router {
   }
 
   public async dispose(): Promise<void> {
-    this.disposed = true;
-    clearInterval(this.sweepTimer);
+    this.leases.dispose();
     this.statusReporter.dispose();
-    this.outbox.dispose();
-    const entries = [...this.pool.values()];
-    this.pool.clear();
-    this.docs.clear();
-    this.chunks.clear();
-    await Promise.all(entries.map(async (entry) => this.stopEntry(entry)));
+    this.posts.dispose();
+    this.registry.clear();
+    this.attachments.clear();
+    await this.serverPool.dispose();
   }
 
-  private async attach(
-    input: Input<'phpantom.open'>,
-    text: string,
-    panel: string
-  ): Promise<AttachStatus> {
-    const known = this.docs.get(input.docId);
-    if (input.resync === true && known?.server.alive === true) {
-      known.mirror = new DocumentMirror(text);
-      known.version = 1;
-      known.needsResync = false;
-      known.panel = panel;
-      known.lastSeen = this.now();
-      this.sendFull(known.server, known.file, text);
-      return {
-        capabilities: known.server.capabilities,
-        session: this.session,
-        state: 'ready',
-        uri: known.uri,
-      };
-    }
-    if (known) {
-      // Re-attach (perhaps under another workspace): the old server must never post to this docId again.
-      this.detach(known);
-    }
-
-    let rows = await this.host.listWorkspaces();
-    if (input.workspaceId !== null && !rows.some((row) => row.id === input.workspaceId)) {
-      // Why ask again: a worktree made in the last few seconds is missing from the cached list, and without its row the file would attach to a sibling's copy (or a remote one to a local look-alike).
-      rows = await this.host.listWorkspaces({ fresh: true });
-    }
-    const context = focusContext(input);
-    const focused = resolveFocused(rows, input.workspaceId, context);
-    if (focused && !isLocal(focused)) {
-      return { host: focused.hostId ?? 'unknown', state: 'remote' };
-    }
-    const tiers = searchTiers(rows, focused);
-    const remembered = new Set([
-      ...this.remembered,
-      ...[...this.docs.values()].map((doc) => doc.path),
-    ]);
-    const located = await locateFile({
-      candidates: this.reveals.paths(),
-      content: text,
-      known: [...remembered],
-      language: input.language,
-      tiers,
-    });
-    if (located.status === 'none') {
-      return { reason: 'no-file', state: 'single-file' };
-    }
-    if (located.status === 'ambiguous') {
-      return { reason: 'ambiguous', state: 'single-file' };
-    }
-    const { path } = located;
-    // Why a lookup: a file found through a pending reveal comes back without its workspace.
-    const workspace =
-      rows.find((row) => row.path === located.root && isLocal(row)) ?? workspaceFor(path, rows);
-    if (!workspace) {
-      return { reason: 'no-file', state: 'single-file' };
-    }
-    const root = composerRoot(path, workspace.path);
-    this.remember(path);
-
-    const started = await this.serverFor(root);
-    if ('error' in started) {
-      return { message: started.error, state: 'error' };
-    }
-    const { entry, server } = started;
-    const uri = pathToFileURL(path).href;
-    const file = this.holdFile(entry, server, uri, text, input.language);
-    file.holders.add(input.docId);
-    this.docs.set(input.docId, {
-      diagnostics: file.diagnostics?.length ?? 0,
-      docId: input.docId,
-      entry,
-      file,
-      lastSeen: this.now(),
-      mirror: new DocumentMirror(text),
-      needsResync: false,
-      panel,
-      path,
-      root,
-      server,
-      uri,
-      version: 1,
-      workspace,
-    });
-    entry.docs.add(input.docId);
-    this.cancelIdle(entry);
-    if (file.diagnostics) {
-      this.outbox.send(panel, `diag:${input.docId}`, 'phpantom.diagnostics', {
-        diagnostics: file.diagnostics,
-        docId: input.docId,
-        truncated: 0,
-      });
-    }
-    const reveal = this.reveals.take(path);
-    return {
-      capabilities: server.capabilities,
-      session: this.session,
-      state: 'ready',
-      uri,
-      ...(located.approximate ? { approximate: true as const } : {}),
-      ...(reveal ? { reveal } : {}),
-    };
-  }
-
-  /** The pool's copy of a file, opened in PHPantom unless another document holds it already. */
-  private holdFile(
-    entry: Entry,
-    server: PhpantomServer,
-    uri: string,
-    text: string,
-    language: Input<'phpantom.open'>['language']
-  ): SharedFile {
-    const key = uriKey(uri);
-    let file = entry.files.get(key);
-    if (file) {
-      // Another document already holds this file: PHPantom gets this one's text, not a second didOpen.
-      this.sendFull(server, file, text);
-    } else {
-      file = { diagnostics: null, holders: new Set(), text, uri, version: 1 };
-      entry.files.set(key, file);
-      server.notify('textDocument/didOpen', {
-        textDocument: { languageId: language, text, uri, version: 1 },
-      });
-    }
-    return file;
-  }
-
-  private remember(path: string): void {
-    this.remembered.delete(path);
-    this.remembered.add(path);
-    for (const oldest of this.remembered) {
-      if (this.remembered.size <= REMEMBERED_FILES) {
-        break;
-      }
-      this.remembered.delete(oldest);
-    }
-  }
-
-  /** The document when `session` is current and its server alive; finding it renews its lease. */
-  private attached(docId: string, session: string): Doc | null {
-    const doc = this.docs.get(docId);
-    if (session !== this.session || !doc || !doc.server.alive) {
-      return null;
-    }
-    doc.lastSeen = this.now();
-    return doc;
-  }
-
-  private seen(docId: string): void {
-    const doc = this.docs.get(docId);
-    if (doc) {
-      doc.lastSeen = this.now();
-    }
-  }
-
-  /** Releases documents whose editor went quiet, as `close` would. The timer calls it; resolves once they are released. */
   public async sweep(): Promise<void> {
-    if (this.disposed) {
-      return;
-    }
-    const now = this.now();
-    const gap = now - this.lastSweepAt;
-    this.lastSweepAt = now;
-    if (gap > 2 * this.sweepMs) {
-      // The computer slept or the worker was held up: editors could not ping meanwhile either, so silence says nothing yet.
-      // The next tick, on time, judges after they have had the chance.
-      this.host.log(
-        `Lease check ran ${Math.round((gap - this.sweepMs) / MS_PER_SECOND)} s late; releasing nothing this time`
-      );
-      return;
-    }
-    const expired = (doc: Doc | undefined): doc is Doc =>
-      doc !== undefined && this.now() - doc.lastSeen > this.leaseMs;
-    const releases: Promise<void>[] = [];
-    for (const doc of this.docs.values()) {
-      if (!expired(doc)) {
-        continue;
-      }
-      const { docId } = doc;
-      // Why in its lane and checked again there: an open in flight for this docId finishes first, and a document it attached anew has just been seen.
-      releases.push(
-        // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
-        this.inLane(docId, async () => {
-          const current = this.docs.get(docId);
-          if (this.disposed || current !== doc || !expired(current)) {
-            return;
-          }
-          this.host.log(
-            `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.docs.size - 1} document(s) still open)`
-          );
-          this.chunks.delete(docId);
-          this.detach(current);
-        }).catch((error: unknown) => {
-          this.host.log(`releasing ${docId} failed: ${messageOf(error)}`);
-        })
-      );
-    }
-    await Promise.all(releases);
-  }
-
-  private detach(doc: Doc): void {
-    const { entry, file } = doc;
-    file.holders.delete(doc.docId);
-    const remaining = [...file.holders]
-      .map((docId) => this.docs.get(docId))
-      .filter((other) => other !== undefined);
-    if (remaining.length > 0) {
-      // Why resend: PHPantom holds whatever the leaving document sent last.
-      // The one heard from most recently is the tab on screen; the others are frames Orca replaced that hold on until their lease ends.
-      // One waiting for its resync has a copy that is not its editor's text, and sends the whole text soon anyway.
-      const fresh = remaining.filter((other) => !other.needsResync);
-      fresh.sort((left, right) => right.lastSeen - left.lastSeen);
-      const [current] = fresh;
-      if (current !== undefined) {
-        this.sendFull(doc.server, file, current.mirror.text);
-      }
-    } else {
-      entry.files.delete(uriKey(file.uri));
-      doc.server.notify('textDocument/didClose', { textDocument: { uri: file.uri } });
-    }
-    this.forget(doc.docId);
-    entry.docs.delete(doc.docId);
-    if (entry.docs.size === 0 && this.pool.get(entry.root) === entry) {
-      this.scheduleIdle(entry);
-    }
-  }
-
-  /** Drops a document and anything still queued for it, so an old attachment never posts to it. */
-  private forget(docId: string): void {
-    this.docs.delete(docId);
-    this.outbox.drop(`diag:${docId}`);
-  }
-
-  /** Forwards an edit made against `file.text`; `after` is the text it gives. */
-  private sendChange(
-    server: PhpantomServer,
-    file: SharedFile,
-    contentChanges: unknown[],
-    after: string
-  ): void {
-    file.text = after;
-    file.version += 1;
-    server.notify('textDocument/didChange', {
-      contentChanges,
-      textDocument: { uri: file.uri, version: file.version },
-    });
-  }
-
-  /** Sets PHPantom's copy to `text`, unless it already is. */
-  private sendFull(server: PhpantomServer, file: SharedFile, text: string): void {
-    if (text === file.text) {
-      return;
-    }
-    this.sendChange(server, file, [{ text }], text);
-  }
-
-  // oxlint-disable-next-line typescript/promise-function-async -- returns the lane promise itself, as LspBridge.inLane does, so lane timing stays as it was
-  private inLane<Result>(docId: string, task: () => Promise<Result>): Promise<Result> {
-    const previous = this.lanes.get(docId) ?? Promise.resolve();
-    const run = previous.then(task);
-    const settled = run.then(
-      () => {},
-      () => {}
-    );
-    this.lanes.set(docId, settled);
-    void settled.then(() => {
-      if (this.lanes.get(docId) === settled) {
-        this.lanes.delete(docId);
-      }
-    });
-    return run;
-  }
-
-  private async serverFor(
-    root: string
-  ): Promise<{ entry: Entry; server: PhpantomServer } | { error: string }> {
-    let entry = this.pool.get(root);
-    if (entry?.server?.alive === true) {
-      return { entry, server: entry.server };
-    }
-    let starting: Promise<PhpantomServer>;
-    // Why everything up to `starting` is synchronous: two opens of one root must share one child.
-    if (entry !== undefined && entry.starting !== null) {
-      ({ starting } = entry);
-    } else {
-      if (entry?.crashed === true) {
-        const now = Date.now();
-        entry.restarts = entry.restarts.filter((at) => at > now - RESTART_WINDOW_MS);
-        if (entry.restarts.length >= MAX_RESTARTS) {
-          return {
-            error:
-              `PHPantom stopped ${MAX_RESTARTS + 1} times in 5 minutes for ${root}; run "PHPantom: Restart language servers" to try again. ${entry.state.message ?? ''}`.trim(),
-          };
-        }
-        entry.restarts.push(now);
-      }
-      if (!entry) {
-        entry = {
-          crashed: false,
-          docs: new Set(),
-          files: new Map(),
-          idle: null,
-          restarts: [],
-          root,
-          server: null,
-          starting: null,
-          state: { phase: 'starting' },
-        };
-        this.pool.set(root, entry);
-      }
-      const target = entry;
-      target.crashed = false;
-      starting = this.start(target).finally(() => {
-        target.starting = null;
-      });
-      target.starting = starting;
-    }
-    try {
-      return { entry, server: await starting };
-    } catch (error) {
-      return { error: messageOf(error) };
-    }
-  }
-
-  private async start(entry: Entry): Promise<PhpantomServer> {
-    entry.state = { phase: 'starting' };
-    this.statusReporter.update();
-    const resolution = await this.binaryProvider.get();
-    if (!resolution.ok) {
-      if (this.pool.get(entry.root) === entry) {
-        this.pool.delete(entry.root);
-      }
-      this.statusReporter.update();
-      throw new Error(resolution.message);
-    }
-    if (this.disposed || this.pool.get(entry.root) !== entry) {
-      throw new Error('PHPantom was stopped');
-    }
-    let current: PhpantomServer | null = null;
-    const server = this.createServer(
-      resolution.path,
-      entry.root,
-      this.eventsFor(entry, () => current)
-    );
-    current = server;
-    entry.server = server;
-    entry.files.clear();
-    this.host.log(`Starting PHPantom ${resolution.version} for ${entry.root}`);
-    try {
-      await server.start();
-    } catch (error) {
-      if (entry.server === server) {
-        entry.server = null;
-        entry.crashed = true;
-        entry.state = { message: `PHPantom could not start: ${messageOf(error)}`, phase: 'error' };
-      }
-      this.host.log(`PHPantom could not start for ${entry.root}: ${messageOf(error)}`);
-      this.statusReporter.update();
-      throw error;
-    }
-    if (this.disposed || this.pool.get(entry.root) !== entry || entry.server !== server) {
-      await server.stop().catch(() => {});
-      throw new Error('PHPantom was stopped');
-    }
-    this.host.log(`PHPantom ${resolution.version} started for ${entry.root}`);
-    this.statusReporter.update();
-    return server;
-  }
-
-  private eventsFor(entry: Entry, current: () => PhpantomServer | null): ServerEvents {
-    // Why a guard: these run inside the server's stdout handler, where a throw would end the worker.
-    const guard =
-      <Args extends unknown[]>(name: string, handler: (...args: Args) => void) =>
-      (...args: Args): void => {
-        try {
-          if (name === 'log' || (current() !== null && current() === entry.server)) {
-            handler(...args);
-          }
-        } catch (error) {
-          this.host.log(`PHPantom ${name} handler failed: ${messageOf(error)}`);
-        }
-      };
-    return {
-      diagnostics: guard('diagnostics', (uri: string, diagnostics: unknown[]) => {
-        const file = entry.files.get(uriKey(uri));
-        if (file) {
-          file.diagnostics = diagnostics;
-        }
-        for (const docId of entry.docs) {
-          const doc = this.docs.get(docId);
-          if (doc && doc.server === entry.server && sameUri(doc.uri, uri)) {
-            doc.diagnostics = diagnostics.length;
-            this.outbox.send(doc.panel, `diag:${docId}`, 'phpantom.diagnostics', {
-              diagnostics,
-              docId,
-              truncated: 0,
-            });
-          }
-        }
-      }),
-      exit: guard('exit', (reason: string) => {
-        const message = `PHPantom stopped: ${reason}`;
-        entry.server = null;
-        entry.crashed = true;
-        entry.state = { message, phase: 'error' };
-        this.cancelIdle(entry);
-        for (const docId of entry.docs) {
-          const doc = this.docs.get(docId);
-          if (doc) {
-            this.forget(docId);
-            this.outbox.send(doc.panel, `status:${docId}`, 'phpantom.status', {
-              docId,
-              message,
-              state: 'error',
-            });
-          }
-        }
-        entry.docs.clear();
-        entry.files.clear();
-        this.host.log(`${message} (${entry.root})`);
-        this.statusReporter.update();
-      }),
-      log: guard('log', (message: string) => {
-        this.host.log(`PHPantom (${entry.root}): ${message}`);
-      }),
-      progress: guard('progress', (state: ServerState) => {
-        entry.state = state;
-        this.statusReporter.update();
-      }),
-      refresh: guard('refresh', (kind: RefreshKind) => {
-        const panels = new Set<string>();
-        for (const docId of entry.docs) {
-          const doc = this.docs.get(docId);
-          if (doc) {
-            panels.add(doc.panel);
-          }
-        }
-        for (const panel of panels) {
-          const key = `refresh:${panel}`;
-          const queued = this.outbox.queued(key);
-          const kinds = new Set<RefreshKind>(
-            isRecord(queued) && Array.isArray(queued.kinds) ? queued.kinds : []
-          ).add(kind);
-          this.outbox.send(panel, key, 'phpantom.refresh', { kinds: [...kinds] });
-        }
-      }),
-    };
-  }
-
-  private scheduleIdle(entry: Entry): void {
-    if (entry.idle) {
-      return;
-    }
-    entry.idle = setTimeout(() => {
-      entry.idle = null;
-      if (entry.docs.size > 0 || this.pool.get(entry.root) !== entry || entry.starting !== null) {
-        return;
-      }
-      this.pool.delete(entry.root);
-      this.host.log(`Stopping the idle PHPantom for ${entry.root}`);
-      void this.stopEntry(entry).then(() => {
-        this.statusReporter.update();
-      });
-    }, this.idleMs);
-    entry.idle.unref?.();
-  }
-
-  private cancelIdle(entry: Entry): void {
-    if (entry.idle) {
-      clearTimeout(entry.idle);
-      entry.idle = null;
-    }
-  }
-
-  private async stopEntry(entry: Entry): Promise<void> {
-    this.cancelIdle(entry);
-    const { server } = entry;
-    entry.server = null;
-    try {
-      await server?.stop();
-    } catch (error) {
-      this.host.log(`PHPantom did not stop cleanly for ${entry.root}: ${messageOf(error)}`);
-    }
+    return this.leases.sweep();
   }
 }
 
