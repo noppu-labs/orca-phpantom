@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, assert } from 'orca/testing';
 
-import { Router, type RouterHost } from '../../src/controllers/router.ts';
+import { createWorker, type Worker as App } from '../../src/main.ts';
 import type { Language } from '../../src/protocol.ts';
 import type { Resolution, ResolveOptions } from '../../src/services/binary/resolve.ts';
+import type { WorkerHost } from '../../src/services/host.ts';
 import type { WorkspaceRow } from '../../src/services/locate/workspaces.ts';
 import {
   PhpantomServer,
@@ -65,7 +66,7 @@ async function setup(
     server?: (options: PhpantomServerOptions) => RecordingServer;
   } = {}
 ) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-router-')));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-worker-')));
   mkdirSync(join(dir, 'a'));
   mkdirSync(join(dir, 'b'));
   const docs: Record<string, string> = {};
@@ -83,7 +84,7 @@ async function setup(
   const statuses: StatusBarUpdate[] = [];
   const opened: { workspaceId: string; path: string }[] = [];
   const logs: string[] = [];
-  const host: RouterHost = {
+  const host: WorkerHost = {
     listWorkspaces: async (listOptions) => (options.list ? options.list(dir, listOptions) : rows),
     openEditor: async (workspaceId, path) => {
       opened.push({ workspaceId, path });
@@ -100,7 +101,7 @@ async function setup(
     settings: async () => ({ phpantomPath: '', allowDownload: false }),
   };
   const started: Started[] = [];
-  const router = new Router(host, {
+  const app: App = createWorker(host, {
     resolve:
       options.resolve ??
       (async () => ({ ok: true, path: 'phpantom_lsp', version: '1.1.0', source: 'path' })),
@@ -127,7 +128,7 @@ async function setup(
   cleanups.push(
     () => rmSync(dir, { recursive: true, force: true }),
     async () => {
-      await router.dispose();
+      await app.dispose();
       await Promise.all(
         started.map(async ({ server }) => {
           await server.stop().catch(() => undefined);
@@ -140,25 +141,25 @@ async function setup(
     request(name: string, input: any, panel = 'panel-1'): Promise<any> {
       switch (name) {
         case 'phpantom.open': {
-          return router.open(input, { panel });
+          return app.documents.open(input, { panel });
         }
         case 'phpantom.change': {
-          return router.change(input);
+          return app.documents.change(input);
         }
         case 'phpantom.request': {
-          return router.request(input, new AbortController().signal);
+          return app.requests.request(input, new AbortController().signal);
         }
         case 'phpantom.close': {
-          return router.close(input);
+          return app.documents.close(input);
         }
         case 'phpantom.navigate': {
-          return router.navigate(input);
+          return app.navigation.navigate(input);
         }
         case 'phpantom.peek': {
-          return router.peek(input);
+          return app.navigation.peek(input);
         }
         case 'phpantom.ping': {
-          return router.ping(input);
+          return app.documents.ping(input);
         }
         default: {
           throw new Error(`unknown request ${name}`);
@@ -166,7 +167,7 @@ async function setup(
       }
     },
   };
-  return { worker, router, docs, dir, rows, posts, statuses, opened, logs, started };
+  return { worker, app, docs, dir, rows, posts, statuses, opened, logs, started };
 }
 
 type Worker = Awaited<ReturnType<typeof setup>>['worker'];
@@ -231,7 +232,7 @@ const diagnosticsFor = (posts: Post[], docId: string) =>
   posts.filter((p) => p.event === 'phpantom.diagnostics' && p.payload.docId === docId);
 const at = (line: number, character: number) => ({ line, character });
 
-/** What PHPantom holds now, asked of the server itself: a request through the router would first send the asker's text. */
+/** What PHPantom holds now, asked of the server itself: a request through the worker would first send the asker's text. */
 async function serverText(started: Started[]): Promise<string> {
   return (await started[0].server.request('fake/text', {})) as string;
 }

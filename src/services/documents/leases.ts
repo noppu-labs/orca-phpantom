@@ -71,7 +71,7 @@ class Leases {
         this.lanes
           .run(
             docId,
-            // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
+            // oxlint-disable-next-line typescript/require-await -- the lane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
             async () => {
               const current = this.registry.get(docId);
               if (this.disposed || current !== doc || !expired(current)) {

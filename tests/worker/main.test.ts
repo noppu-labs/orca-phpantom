@@ -91,7 +91,7 @@ test('settings: a blank path is no path, and downloads are on unless turned off'
   });
 });
 
-test('the workspace list is cached, and asked again only when the router wants it fresh', async () => {
+test('the workspace list is cached, and asked again only when the worker wants it fresh', async () => {
   const host = mockHost({ results: { 'workspace.list': { workspaces: [], truncated: false } } });
   const worker = await mountWorker(main, { host });
   try {

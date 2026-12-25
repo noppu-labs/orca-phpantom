@@ -72,13 +72,14 @@ Dependabot opens weekly pull requests for npm packages and GitHub Actions (`.git
 src/                  # the worker Orca runs (manifest main: src/main.ts)
 ├── main.ts           # entry: registers the phpantom.* handlers, commands and settings listener
 ├── protocol.ts       # the editor <-> worker requests and events, types only
-├── controllers/      # router.ts: answers the editors' requests, one PHPantom per composer root
+├── controllers/      # per request group: documents, lsp-requests, navigation, git, commands
 ├── services/
-│   ├── binary/       # finding, downloading, verifying and extracting phpantom_lsp
-│   ├── locate/       # finding which file on disk an editor holds, and its workspace
-│   ├── lsp/          # the PHPantom child process, JSON-RPC framing, the document mirror
-│   └── git-baseline.ts, git-blame.ts, git-executable.ts, git-head.ts, git-run.ts, outbox.ts, outline-cut.ts, reveals.ts, status.ts
-├── utils/            # json.ts, language.ts, size.ts, uri.ts: pure helpers the editor also imports
+│   ├── binary/       # finding, downloading, verifying and extracting phpantom_lsp, and BinaryProvider
+│   ├── documents/    # attached documents, attachments, editor posts, lanes, leases, registry, server events
+│   ├── locate/       # finding which file on disk an editor holds, its workspace, and remembered paths
+│   ├── lsp/          # the PHPantom child process, its pool, open files, JSON-RPC framing, the document mirror
+│   └── fit-answer.ts, git-baseline.ts, git-blame.ts, git-executable.ts, git-head.ts, git-locator.ts, git-run.ts, host.ts, lifecycle.ts, outbox.ts, outline-cut.ts, peek-files.ts, reveals.ts, status-reporter.ts, status.ts
+├── utils/            # json.ts, language.ts, size.ts, uri.ts: pure helpers the editor also imports; errors.ts: the text of an error
 └── constants/        # blame.ts, characters.ts, languages.ts, orca-measure.ts, outline.ts, units.ts: fixed values, no imports
 editor/
 ├── pages/            # blade.html, php.html, twig.html: the manifest's editor entries
@@ -101,8 +102,8 @@ docs/smoke/, docs/spike/   # manual test runs and an early locator experiment
 
 Where things go:
 
-- `src/main.ts` only wires the router to Orca. Logic belongs in `controllers/` or `services/`.
-- `controllers/` handle the panel requests and commands and delegate to services. `services/` hold the logic and stay testable without Orca.
+- `src/main.ts` only wires the worker to Orca; `createWorker` is where the services meet. Logic belongs in `controllers/` or `services/`.
+- A request goes to the controller of its group. `controllers/` hold no state and delegate to services. `services/` hold the logic and stay testable without Orca.
 - `utils/` and `constants/` are pure and take no imports outside themselves, because the editor bundle reads them too.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.
 - Don't commit archives, files with the executable bit, native modules, bytecode, symlinks or TTF/OTF fonts. Orca's plugin indexer refuses a commit that holds one, and `tests/ship-set.test.ts` fails on any of them. The archive tests build their archives in memory (`tests/helpers/archives.ts`).

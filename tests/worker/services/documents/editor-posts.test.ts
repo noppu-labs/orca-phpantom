@@ -4,6 +4,7 @@ import { assert, test } from 'orca/testing';
 
 import { EditorPosts } from '../../../../src/services/documents/editor-posts.ts';
 import { Outbox } from '../../../../src/services/outbox.ts';
+import { openWhole, setup, sleep, until } from '../../../helpers/worker.ts';
 
 test('a second refresh joins the one still queued', () => {
   const posts: { event: string; payload: unknown; panel: string }[] = [];
@@ -40,4 +41,25 @@ test('dropped diagnostics are never posted', () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+test('refreshes of several kinds go out as one post', async () => {
+  const { worker, posts, started } = await setup({
+    files: { 'a/A.php': '<?php // ok\n' },
+  });
+  await openWhole(worker, {
+    docId: 'd1',
+    language: 'php',
+    workspaceId: 'ws-a',
+    text: '<?php // ok\n',
+  });
+  await until(() => posts.some((p) => p.event === 'phpantom.refresh'));
+  const before = posts.filter((p) => p.event === 'phpantom.refresh').length;
+  started[0].events.refresh('codeLens');
+  started[0].events.refresh('semanticTokens');
+  await until(() => posts.filter((p) => p.event === 'phpantom.refresh').length > before);
+  await sleep(250);
+  const refreshes = posts.filter((p) => p.event === 'phpantom.refresh').slice(before);
+  assert.equal(refreshes.length, 1);
+  assert.deepEqual(refreshes[0].payload, { kinds: ['codeLens', 'semanticTokens'] });
 });

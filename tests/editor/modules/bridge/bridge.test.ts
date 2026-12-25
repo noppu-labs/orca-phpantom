@@ -54,7 +54,7 @@ function readyOn(_when: 'last'): OpenHandler {
 
 type FakeHost = BridgeHost & {
   calls: (name: string) => Call[];
-  /** What the router would do with each request; replace to script answers. */
+  /** What the worker would do with each request; replace to script answers. */
   handlers: {
     open: OpenHandler;
     change: (input: any, host: FakeHost) => Answer;
@@ -66,7 +66,7 @@ type FakeHost = BridgeHost & {
   /** The worker's copy of the document: set by a ready answer, moved by accepted changes. */
   mirror: DocumentMirror | null;
   version: number;
-  /** Broken router rules: chunks out of order, a version gap, a wrong length. Tests expect none. */
+  /** Broken worker rules: chunks out of order, a version gap, a wrong length. Tests expect none. */
   violations: string[];
   maxInFlight: Record<string, number>;
   /** Orca's admission: an error returned here is thrown before the worker sees the call. */

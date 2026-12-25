@@ -62,7 +62,7 @@ class Attachments {
 
   public async close(docId: string): Promise<{ ok: true }> {
     this.chunks.delete(docId);
-    // oxlint-disable-next-line typescript/require-await -- inLane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
+    // oxlint-disable-next-line typescript/require-await -- the lane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
     return this.lanes.run(docId, async () => {
       const doc = this.registry.get(docId);
       if (doc) {
