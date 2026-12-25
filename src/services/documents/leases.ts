@@ -58,8 +58,7 @@ class Leases {
       );
       return;
     }
-    const expired = (doc: AttachedDocument | undefined): doc is AttachedDocument =>
-      doc !== undefined && this.now() - doc.lastSeen > this.leaseMs;
+    const expired = (doc: AttachedDocument): boolean => this.now() - doc.lastSeen > this.leaseMs;
     const releases: Promise<void>[] = [];
     for (const doc of this.registry.all()) {
       if (!expired(doc)) {
@@ -73,14 +72,13 @@ class Leases {
             docId,
             // oxlint-disable-next-line typescript/require-await -- the lane chains the task with then(); a promise-returning task keeps the lane settling as late as it does now
             async () => {
-              const current = this.registry.get(docId);
-              if (this.disposed || current !== doc || !expired(current)) {
+              if (this.disposed || this.registry.get(docId) !== doc || !expired(doc)) {
                 return;
               }
               this.log(
-                `Released ${current.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.registry.all().length - 1} document(s) still open)`
+                `Released ${doc.path}: its editor was not heard from for ${Math.round(this.leaseMs / MS_PER_SECOND)} s (${this.registry.all().length - 1} document(s) still open)`
               );
-              this.attachments.expire(current);
+              this.attachments.expire(doc);
             }
           )
           .catch((error: unknown) => {

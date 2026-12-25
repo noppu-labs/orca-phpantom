@@ -44,8 +44,17 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   const pending = cleanups.splice(0);
   pending.reverse();
+  // Why go on after a failure: a server the next cleanup would stop keeps the whole run from ending.
+  const failures: unknown[] = [];
   for (const cleanup of pending) {
-    await cleanup();
+    try {
+      await cleanup();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) {
+    throw failures[0];
   }
 });
 
@@ -64,6 +73,8 @@ async function setup(
     resolve?: (options: ResolveOptions) => Promise<Resolution>;
     findGit?: () => Promise<string | null>;
     server?: (options: PhpantomServerOptions) => RecordingServer;
+    /** Runs while `editor.open` is still waiting for its answer. */
+    whileOpening?: () => Promise<void>;
   } = {}
 ) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-worker-')));
@@ -88,6 +99,7 @@ async function setup(
     listWorkspaces: async (listOptions) => (options.list ? options.list(dir, listOptions) : rows),
     openEditor: async (workspaceId, path) => {
       opened.push({ workspaceId, path });
+      await options.whileOpening?.();
     },
     post: (event, payload, postOptions) => {
       posts.push({ event, payload, panel: postOptions.panel });
@@ -101,6 +113,8 @@ async function setup(
     settings: async () => ({ phpantomPath: '', allowDownload: false }),
   };
   const started: Started[] = [];
+  /** Servers a test only said had crashed: the worker forgets them, and their process runs on. */
+  const crashed = new Set<RecordingServer>();
   const app: App = createWorker(host, {
     resolve:
       options.resolve ??
@@ -116,7 +130,17 @@ async function setup(
       const server = options.server
         ? options.server(serverOptions)
         : new RecordingServer(serverOptions);
-      started.push({ root, server, events });
+      started.push({
+        root,
+        server,
+        events: {
+          ...events,
+          exit: (reason) => {
+            crashed.add(server);
+            events.exit(reason);
+          },
+        },
+      });
       return server;
     },
     ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
@@ -129,10 +153,13 @@ async function setup(
     () => rmSync(dir, { recursive: true, force: true }),
     async () => {
       await app.dispose();
-      await Promise.all(
-        started.map(async ({ server }) => {
-          await server.stop().catch(() => undefined);
-        })
+      const left = started.filter(({ server }) => server.alive);
+      // Why stop them here: a server left running would keep the whole run from ending.
+      await Promise.all(left.map(async ({ server }) => server.stop().catch(() => undefined)));
+      assert.deepEqual(
+        left.filter(({ server }) => !crashed.has(server)).map(({ root }) => root),
+        [],
+        'dispose left these servers running'
       );
     }
   );
@@ -217,6 +244,30 @@ async function openWhole(
   return answer;
 }
 
+/** Opens a PHP file whole, in the workspace `ws-a` unless told otherwise. */
+const openPhp = async (
+  worker: Worker,
+  docId: string,
+  text: string,
+  options: { workspaceId?: string | null; panel?: string; resync?: true } = {}
+): Promise<any> =>
+  openWhole(worker, { docId, language: 'php', text, workspaceId: 'ws-a', ...options });
+
+/** Sends one chunk of an open. */
+const sendChunk = async (
+  worker: Worker,
+  docId: string,
+  part: { index: number; chunk: string; last: boolean }
+): Promise<any> =>
+  worker.request('phpantom.open', {
+    branch: null,
+    displayName: null,
+    docId,
+    language: 'php',
+    workspaceId: 'ws-a',
+    ...part,
+  });
+
 async function until(condition: () => boolean, ms = 4000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!condition()) {
@@ -280,8 +331,10 @@ export {
   at,
   diagnosticsFor,
   insert,
+  openPhp,
   openWhole,
   remove,
+  sendChunk,
   serverText,
   setup,
   sleep,

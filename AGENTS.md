@@ -25,7 +25,7 @@ Node 24.3 or newer runs `scripts/build-editor.ts` directly. `@types/node` stays 
 ```
 orca-plugin.json               # manifest: main src/main.ts, the php, blade and twig editors, the Blade syntax and its helpers, settings, commands, status bar item, listing images
 src/
-├── main.ts                    # worker entry: createWorker builds the services and controllers, registers the phpantom.* handlers, commands and the settings listener
+├── main.ts                    # worker entry: createWorker builds the services and controllers; activate registers the phpantom.* handlers, commands and the settings listener
 ├── protocol.ts                # the editor <-> worker requests and events (declare module 'orca'), types only
 ├── controllers/
 │   ├── commands.ts            # CommandsController: status, restart
@@ -43,7 +43,7 @@ src/
 │   │   ├── colour.ts          # writes the global .phpantom.toml for full colouring after a download
 │   │   └── provider.ts        # BinaryProvider: the binary lookup, its failure cache and download state
 │   ├── documents/
-│   │   ├── attached-document.ts # AttachedDocument: a document's mirror, version, resync rules and text sends
+│   │   ├── attached-document.ts # AttachedDocument: a document's mirror, version, resync rules, text sends and requests to PHPantom
 │   │   ├── attachments.ts     # Attachments: opening in chunks and lanes, close, detach and expire
 │   │   ├── editor-posts.ts    # EditorPosts: every post to an editor, sole owner of the outbox
 │   │   ├── lanes.ts           # DocumentLanes: one promise chain per document
@@ -65,7 +65,8 @@ src/
 │   │   ├── tree-watch.ts      # watchTree: one native recursive watch on macOS and Windows, a watch per followed folder elsewhere
 │   │   ├── known-files.ts     # listFiles and takeUnder: the files under a folder, so a moved folder is reported file by file
 │   │   └── rpc-error.ts       # RpcError
-│   ├── fit-answer.ts          # fitAnswer, fitsAnswer, cutLensPlaces: answers cut to Orca's limits
+│   ├── document-git.ts        # DocumentGit: the baseline and the blame of an attached document
+│   ├── fit-answer.ts          # fitAnswer, fitsAnswer: answers cut to Orca's limits
 │   ├── git-baseline.ts        # gitBaseline: the HEAD blob for a document, Git hardened against repository config
 │   ├── git-blame.ts           # gitBlame: the live text blamed against HEAD, filter drivers and textconv kept from running
 │   ├── git-executable.ts      # findGit, gitCandidates: finds Git in absolute folders
@@ -74,11 +75,13 @@ src/
 │   ├── git-run.ts             # runGit and gitEnv: Git with the hardening flags, no shell, a timeout and an output cap
 │   ├── host.ts                # WorkerHost: the Orca methods the worker and services take
 │   ├── lifecycle.ts           # Lifecycle: restart and dispose in order
+│   ├── navigator.ts           # Navigator: opens a file in an Orca tab and shows the range asked for
 │   ├── outbox.ts              # keyed, rate-limited posts to editor frames within Orca's limits
 │   ├── outline-cut.ts         # cutOutline: an outline too big or too deep for Orca cut to its leading symbols in the order PHPantom lists them, parents kept; countSymbols, outlineDepth
 │   ├── peek-files.ts          # readPeekFiles: reads regular files up to 600 KiB
 │   ├── reveals.ts             # PendingReveals: target ranges waiting for the tab that opens them
 │   ├── status-reporter.ts     # StatusReporter: throttled status bar updates
+│   ├── status-summary.ts      # StatusSummary: what the status command says
 │   └── status.ts              # aggregate and renderStatus for the status bar item
 ├── utils/                     # pure, also imported by the editor bundle
 │   ├── errors.ts              # messageOf: an error's message, else its text
@@ -182,7 +185,7 @@ tests/
 ├── worker/                    # mirrors src/ (tests/worker/services/lsp/server.test.ts tests src/services/lsp/server.ts)
 ├── editor/                    # mirrors editor/src/
 ├── property/                  # *.property.ts fast-check properties; setup.ts applies FC_NUM_RUNS
-├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-monaco.ts (a stand-in editor and bridge for the language providers), fake-source.ts, monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle)
+├── helpers/                   # archives.ts (builds tar.gz and zip in memory), fake-monaco.ts (a stand-in editor and bridge for the language providers), fake-source.ts, gate.ts (holds a step up until the test lets it go on), monarch-walk.ts, notes.ts (a stand-in page for notes.ts), turn.ts (lets promises settle), worker.ts (a worker behind a fake host and language server)
 ├── fixtures/fake-server.mjs   # a tiny language server for the server and worker tests
 ├── scripts/                   # tests for the pure parts of scripts/
 ├── import-rules.test.ts       # lint refuses a planted import against the layers, in each layer, and allows the right ones
@@ -196,14 +199,15 @@ Other top-level files: `docs/` (`CONTRIBUTING.md`, `UPGRADE.md`, `ARCHITECTURE.m
 
 Where new code goes:
 
-- `src/main.ts` only wires the worker to Orca; `createWorker` is where the services meet. Logic belongs in `controllers/` or `services/`.
-- A request goes to the controller of its group in `controllers/`. `controllers/` hold no state and delegate to services. `services/` hold the logic and stay testable without Orca.
+- `src/main.ts` only wires the worker to Orca; `createWorker` is where the services meet. Logic belongs in `services/`.
+- A request goes to the controller of its group in `controllers/`. A controller only delegates: it finds the document or calls a service, and gives back the answer. It holds no state and no rules. `services/` hold the logic and stay testable without Orca.
 - `utils/` and `constants/` are pure and shared with the editor; keep them free of Node-only imports.
 - A type shared by the editor and the worker goes in `src/protocol.ts`. Fixed values go in `constants/` or a named constant, not inline.
 - Editor code that can run without Monaco stays free of it (`bridge.ts`, `split.ts`, every `convert.ts` and others), so Node tests it. Only `editor/src/platform/monaco/monaco.ts` and `editor/src/platform/monaco/editor.worker.ts` import `monaco-editor`, besides the types in `monaco-modules.d.ts`.
 - `editor/src/platform/` wraps what the editor runs on: `monaco/` for Monaco's setup, theme and languages, `orca/` for the bridge's host over Orca's frame API and the reading of settings, `page/` for the notes. `editor.ts`, `attach.ts` and `modules/document/sync.ts` still call Orca directly.
 - `editor/src/modules/` holds one folder per domain.
 - Imports point down: `editor.ts` and `attach.ts` compose the modules, and the modules use `platform/`. A module never imports a composition file. `platform/` never imports a module, except for the types of the port that `frame-host.ts` implements (`BridgeHost`). Another domain takes only `language/lsp/` from the language domain. State that two modules share is built in `attach.ts` and passed in.
+- In the worker, `main.ts` builds everything and nothing imports it, no service imports a controller, and `utils/` and `constants/` import from neither.
 - Lint checks these import directions, and where `monaco-editor` is imported (`eslint/no-restricted-imports` in `.oxlintrc.json`). It matches the path as the import writes it. When two blocks there match a file, the later one replaces the earlier one's patterns, so add a pattern to the existing block, or repeat its patterns in the new one. `tests/import-rules.test.ts` plants a bad import in each layer and expects lint to refuse it.
 - A language feature gets its own folder under `editor/src/modules/language/`: `provider.ts` registers it with Monaco, `convert.ts` holds its pure conversions and the `parse` that checks PHPantom's answer first (`formatting/` and `navigation/` need only what `lsp/` has). A malformed item of an answer that is a list is left out; an edit, a hover, or an answer whose parts depend on each other, is dropped whole. `null` in an optional field means absent, except in `data`, whose contents only the server reads, and what goes back to PHPantom stays the object it sent. What several features share goes in `lsp/`. A feature never imports another: state that two of them need is built in `register.ts` and passed in. A new feature is added to `register.ts` and to the rule in `.oxlintrc.json` that names every feature.
 - A new source file with logic gets a test at the matching path under `tests/worker/` or `tests/editor/`; the binary services share `tests/worker/services/binary/binary.test.ts`. A rule that holds for every input gets a property in `tests/property/`.

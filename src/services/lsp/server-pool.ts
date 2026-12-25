@@ -190,7 +190,7 @@ class ServerPool {
   }
 
   private eventsFor(entry: PoolEntry, current: () => PhpantomServer | null): ServerEvents {
-    // Why a guard: these run inside the server's stdout handler, where a throw would end the worker.
+    // Why a guard: these run from the server's output, its exit and timers, where a throw would end the worker.
     const guard =
       <Args extends unknown[]>(name: string, handler: (...args: Args) => void) =>
       (...args: Args): void => {

@@ -1,4 +1,4 @@
-import { SOURCE_WORDS } from './binary/resolve.ts';
+import { SOURCE_WORDS, type ResolvedSource } from './binary/resolve.ts';
 
 interface ServerState {
   phase: 'downloading' | 'starting' | 'indexing' | 'ready' | 'error';
@@ -11,7 +11,7 @@ interface StatusState {
   percent?: number;
   message?: string;
   version?: string;
-  source?: 'setting' | 'path' | 'cache' | 'download';
+  source?: ResolvedSource;
 }
 
 // A literal union rather than `string`, so the update can go straight to `statusBar.update`.

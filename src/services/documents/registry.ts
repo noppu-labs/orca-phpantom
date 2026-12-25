@@ -49,7 +49,7 @@ class DocumentRegistry {
     this.docs.set(doc.docId, doc);
   }
 
-  /** Drops a document and anything still queued for it, so an old attachment never posts to it. */
+  /** Drops a document and the diagnostics still queued for it, so an old attachment never posts them. */
   public forget(docId: string): void {
     this.docs.delete(docId);
     this.posts.dropDiagnostics(docId);

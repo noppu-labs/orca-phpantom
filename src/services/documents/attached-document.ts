@@ -1,5 +1,7 @@
 import type { PluginRequests } from 'orca';
 
+import { messageOf } from '../../utils/errors.ts';
+import { fitAnswer } from '../fit-answer.ts';
 import type { WorkspaceRow } from '../locate/workspaces.ts';
 import { DocumentMirror } from '../lsp/mirror.ts';
 import { sendChange, sendFull, type SharedFile } from '../lsp/open-files.ts';
@@ -11,18 +13,18 @@ type ChangeInput = Pick<
   'changes' | 'length' | 'version'
 >;
 
+type RequestParams = PluginRequests['phpantom.request']['input']['params'];
+
 interface AttachedDocumentInit {
   docId: string;
   panel: string;
   uri: string;
   path: string;
-  root: string;
   workspace: WorkspaceRow;
   entry: PoolEntry;
   server: PhpantomServer;
   file: SharedFile;
   text: string;
-  lastSeen?: number;
 }
 
 class AttachedDocument {
@@ -30,7 +32,6 @@ class AttachedDocument {
   public panel: string;
   public readonly uri: string;
   public readonly path: string;
-  public readonly root: string;
   public readonly workspace: WorkspaceRow;
   public readonly entry: PoolEntry;
   /** The server it attached to, which may no longer be `entry.server`. */
@@ -41,7 +42,7 @@ class AttachedDocument {
   public mirror: DocumentMirror;
   public needsResync: boolean;
   public diagnostics: number;
-  /** When its editor was last heard from; see `leaseMs`. */
+  /** When its editor was last heard from; the registry sets it. See `leaseMs`. */
   public lastSeen: number;
 
   public constructor(init: AttachedDocumentInit) {
@@ -49,7 +50,6 @@ class AttachedDocument {
     this.panel = init.panel;
     this.uri = init.uri;
     this.path = init.path;
-    this.root = init.root;
     this.workspace = init.workspace;
     this.entry = init.entry;
     this.server = init.server;
@@ -58,7 +58,7 @@ class AttachedDocument {
     this.mirror = new DocumentMirror(init.text);
     this.needsResync = false;
     this.diagnostics = init.file.diagnostics?.length ?? 0;
-    this.lastSeen = init.lastSeen ?? 0;
+    this.lastSeen = 0;
   }
 
   public change(input: ChangeInput): { ok: true } | { resync: true } {
@@ -93,9 +93,35 @@ class AttachedDocument {
     this.panel = panel;
   }
 
-  /** Sets PHPantom's copy of this document's file to this document's mirror text. */
+  /** Gives PHPantom this document's text, unless it has it already. */
   public sendText(): void {
     sendFull(this.server, this.file, this.mirror.text);
+  }
+
+  /** Asks PHPantom about this document's text; the answer comes back cut to what Orca takes. */
+  public async request(
+    method: string,
+    input: RequestParams,
+    signal: AbortSignal
+  ): Promise<PluginRequests['phpantom.request']['output']> {
+    if (this.needsResync) {
+      // Its copy failed the length check: an answer now would be about text the editor does not have.
+      return { error: 'the document is being sent again' };
+    }
+    // Why: several documents can hold one file, and PHPantom holds whichever sent last.
+    // Positions in the question, and edits in the answer, are this document's.
+    this.sendText();
+    const params = method.startsWith('textDocument/')
+      ? { ...input, textDocument: { uri: this.uri } }
+      : input;
+    let result: unknown;
+    try {
+      result = (await this.server.request(method, params, signal)) ?? null;
+    } catch (error) {
+      // Why: a request that failed because its server died is a detach, not an answer from PHPantom.
+      return this.server.alive ? { error: messageOf(error) } : { detached: true };
+    }
+    return fitAnswer(method, result);
   }
 }
 

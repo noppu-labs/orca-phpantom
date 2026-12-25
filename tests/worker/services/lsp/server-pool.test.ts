@@ -4,17 +4,20 @@ import { assert, test } from 'orca/testing';
 
 import { ServerPool, type ServerEventSink } from '../../../../src/services/lsp/server-pool.ts';
 import type { PhpantomServer } from '../../../../src/services/lsp/server.ts';
+import { gate } from '../../../helpers/gate.ts';
 import {
-  RecordingServer,
   at,
   diagnosticsFor,
-  openWhole,
+  openPhp,
+  RecordingServer,
   setup,
   sleep,
   until,
 } from '../../../helpers/worker.ts';
 
-function setupPool(options: { stopError?: (root: string) => boolean } = {}) {
+function setupPool(
+  options: { stopError?: (root: string) => boolean; beforeStop?: () => Promise<void> } = {}
+) {
   const started: { root: string; server: PhpantomServer; attempted: boolean }[] = [];
   const logs: string[] = [];
   const sink: ServerEventSink = {
@@ -46,6 +49,7 @@ function setupPool(options: { stopError?: (root: string) => boolean } = {}) {
         },
         async stop() {
           record.attempted = true;
+          await options.beforeStop?.();
           if (options.stopError?.(root) ?? false) {
             throw new Error('stuck');
           }
@@ -120,7 +124,13 @@ test('a root held again is not stopped', async () => {
     }
     pool.hold(result.entry, 'd1');
     pool.release(result.entry, 'd1');
+    mock.timers.tick(20);
     pool.hold(result.entry, 'd2');
+    pool.release(result.entry, 'd2');
+    // The 30 ms of the first release are over; those of the second are not.
+    mock.timers.tick(20);
+    assert.equal(result.server.alive, true);
+    pool.hold(result.entry, 'd3');
     mock.timers.tick(1000);
     assert.ok(pool.entries().includes(result.entry));
     assert.equal(result.server.alive, true);
@@ -132,12 +142,7 @@ test('a root held again is not stopped', async () => {
 
 test('answers detached after a server crash', async () => {
   const { worker, posts } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php // ok\n');
   const change = { range: { start: at(0, 0), end: at(0, 0) }, text: 'CRASH' };
   assert.deepEqual(
     await worker.request('phpantom.change', {
@@ -183,12 +188,7 @@ test('a crashed root restarts on the next open, at most 3 times in 5 minutes', a
   const { worker, posts, started } = await setup({ files: { 'a/A.php': text } });
   const crash = { range: { start: at(0, 0), end: at(0, 0) }, text: 'CRASH' };
   for (let round = 0; round < 4; round++) {
-    const status = await openWhole(worker, {
-      docId: 'd1',
-      language: 'php',
-      workspaceId: 'ws-a',
-      text,
-    });
+    const status = await openPhp(worker, 'd1', text);
     assert.equal(status.state, 'ready', `round ${round}`);
     await worker.request('phpantom.change', {
       docId: 'd1',
@@ -200,24 +200,14 @@ test('a crashed root restarts on the next open, at most 3 times in 5 minutes', a
     await until(() => posts.filter((p) => p.event === 'phpantom.status').length === round + 1);
   }
   assert.equal(started.length, 4);
-  const after = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text,
-  });
+  const after = await openPhp(worker, 'd1', text);
   assert.equal(after.state, 'error');
   assert.equal(started.length, 4);
 });
 
 test('stops an idle server after the idle time', async () => {
   const { worker, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' }, idleMs: 50 });
-  await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  await openPhp(worker, 'd1', '<?php // ok\n');
   assert.equal(started[0].server.alive, true);
   assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
   assert.ok(started[0].server.notified.some((n) => n.method === 'textDocument/didClose'));
@@ -227,14 +217,9 @@ test('stops an idle server after the idle time', async () => {
 test('after a crash, the file is opened anew in the next server', async () => {
   const text = '<?php // ok\n';
   const { worker, started } = await setup({ files: { 'a/A.php': text } });
-  await openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text });
+  await openPhp(worker, 'd1', text);
   started[0].events.exit('boom');
-  const again = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text,
-  });
+  const again = await openPhp(worker, 'd1', text);
   assert.equal(again.state, 'ready');
   assert.equal(started.length, 2);
   const first = started[1].server.notified.find((n) => n.method.startsWith('textDocument/'));
@@ -245,26 +230,10 @@ test('after a crash, a root counts only the documents that came back', async () 
   const { worker, app, started } = await setup({
     files: { 'a/A.php': '<?php // a\n', 'a/B.php': '<?php // b\n' },
   });
-  await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // a\n',
-  });
-  await openWhole(worker, {
-    docId: 'd2',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // b\n',
-    panel: 'panel-2',
-  });
+  await openPhp(worker, 'd1', '<?php // a\n');
+  await openPhp(worker, 'd2', '<?php // b\n', { panel: 'panel-2' });
   started[0].events.exit('boom');
-  await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // a\n',
-  });
+  await openPhp(worker, 'd1', '<?php // a\n');
   assert.match(app.commands.status(), /1 open document\(s\)/u);
 });
 
@@ -273,12 +242,7 @@ test('a root that crashed while idle keeps its error', async () => {
     files: { 'a/A.php': '<?php // ok\n' },
     idleMs: 50,
   });
-  await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  await openPhp(worker, 'd1', '<?php // ok\n');
   assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
   started[0].events.exit('boom');
   await sleep(150);
@@ -291,7 +255,7 @@ test('the idle time counts from the last close', async () => {
     idleMs: 600,
   });
   const text = '<?php // ok\n';
-  const open = () => openWhole(worker, { docId: 'd1', language: 'php', workspaceId: 'ws-a', text });
+  const open = () => openPhp(worker, 'd1', text);
   await open();
   assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
   await open();
@@ -305,19 +269,9 @@ test('the idle time counts from the last close', async () => {
 test('a server that was replaced is not heard', async () => {
   const text = '<?php // ok\n';
   const { worker, started, posts } = await setup({ files: { 'a/A.php': text } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text,
-  });
+  const status = await openPhp(worker, 'd1', text);
   started[0].events.exit('boom');
-  const again = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text,
-  });
+  const again = await openPhp(worker, 'd1', text);
   assert.equal(again.state, 'ready');
   assert.equal(started.length, 2);
   await sleep(300);
@@ -340,12 +294,7 @@ test('a server event that fails is logged, not thrown', async () => {
   const { worker, started, logs } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
   });
-  await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  await openPhp(worker, 'd1', '<?php // ok\n');
   started[0].events.diagnostics(null as never, []);
   assert.ok(logs.some((line) => line.includes('handler failed')));
 });
@@ -361,14 +310,51 @@ test('a server that cannot start counts as a crash', async () => {
   });
   let answer: any;
   for (let round = 0; round < 5; round++) {
-    answer = await openWhole(worker, {
-      docId: 'd1',
-      language: 'php',
-      workspaceId: 'ws-a',
-      text: '<?php // ok\n',
-    });
+    answer = await openPhp(worker, 'd1', '<?php // ok\n');
   }
   assert.equal(started.length, 4);
   assert.equal(answer.state, 'error');
   assert.match(answer.message, /stopped 4 times/u);
+});
+
+test('a root opened again during its idle stop gets a new server, which stays in the pool', async () => {
+  const hold = gate();
+  const { pool, started } = setupPool({ beforeStop: async () => hold.opened() });
+  const first = await pool.serverFor('/a');
+  if ('error' in first) {
+    throw new Error('expected a server');
+  }
+  pool.hold(first.entry, 'd1');
+  pool.release(first.entry, 'd1');
+  await until(() => started[0].attempted);
+  const second = await pool.serverFor('/a');
+  if ('error' in second) {
+    throw new Error('expected a server');
+  }
+  hold.open();
+  await until(() => !started[0].server.alive);
+  await sleep(10);
+  assert.deepEqual(pool.entries(), [second.entry]);
+  await pool.dispose();
+  assert.equal(started.length, 2);
+  assert.ok(started.every(({ server }) => !server.alive));
+});
+
+test('no server starts once the pool is being disposed', async () => {
+  const hold = gate();
+  const { pool, started } = setupPool({ beforeStop: async () => hold.opened() });
+  await pool.serverFor('/a');
+  const disposing = pool.dispose();
+  assert.deepEqual(await pool.serverFor('/b'), { error: 'PHPantom was stopped' });
+  hold.open();
+  await disposing;
+  assert.equal(started.length, 1);
+});
+
+test('without a setting, a server outlives its last document for a while', async () => {
+  const { worker, started } = await setup({ files: { 'a/A.php': '<?php // ok\n' } });
+  await openPhp(worker, 'd1', '<?php // ok\n');
+  assert.deepEqual(await worker.request('phpantom.close', { docId: 'd1' }), { ok: true });
+  await sleep(200);
+  assert.equal(started[0].server.alive, true);
 });

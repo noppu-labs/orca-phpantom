@@ -13,7 +13,7 @@ import {
 
 type OpenInput = PluginRequests['phpantom.open']['input'];
 
-// Files attached before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
+// Files found before, tried again when a tab of theirs is shown: a new frame must locate its file anew, and the walk never reaches Composer's vendor folder, where go to definition often leads.
 const REMEMBERED_FILES = 50;
 
 /** The branch and name an editor sent, which find its workspace when the id is not in the list; both or nothing. */
@@ -43,7 +43,7 @@ class DocumentLocator {
   private readonly listWorkspaces: WorkerHost['listWorkspaces'];
   private readonly pendingPaths: () => string[];
   private readonly openPaths: () => string[];
-  /** Paths attached since the worker started, oldest first; see REMEMBERED_FILES. */
+  /** Paths found since the worker started, oldest first; see REMEMBERED_FILES. */
   private readonly remembered = new Set<string>();
 
   public constructor({ listWorkspaces, pendingPaths, openPaths }: DocumentLocatorOptions) {
@@ -79,7 +79,7 @@ class DocumentLocator {
       return { found: false, status: { reason: 'ambiguous', state: 'single-file' } };
     }
     const { path } = located;
-    // Why a lookup: a file found through a pending reveal comes back without its workspace.
+    // Why a lookup: a file found through a pending reveal may come back without its workspace.
     const workspace =
       rows.find((row) => row.path === located.root && isLocal(row)) ?? workspaceFor(path, rows);
     if (!workspace) {
@@ -102,5 +102,5 @@ class DocumentLocator {
   }
 }
 
-export { DocumentLocator, focusContext, searchTiers };
+export { DocumentLocator };
 export type { DocumentLocatorOptions, LocateResult, OpenInput };

@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 /** A worker behind frames' hosts. `restart` puts a new worker, with a new session, in its place. */
-function harness(options: { leaseMs?: number; sweepMs?: number } = {}) {
+function harness(options: { leaseMs?: number; sweepMs?: number; now?: () => number } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'phpantom-bridge-worker-')));
   mkdirSync(join(dir, 'a'));
   writeFileSync(join(dir, 'a/composer.json'), '{}');
@@ -255,13 +255,15 @@ test('integration: after the worker restarts, the next request re-attaches under
 
 test('integration: three frames of one tab, two of them dead, keep PHPantom on the live one', async () => {
   // Orca mounts a new frame on every tab show; the old ones go quiet without a close and hold the file until their lease ends.
-  const world = harness({ leaseMs: 400, sweepMs: 20 });
+  // Why a clock of its own: with a short real lease, a busy machine released frames that were still in use.
+  let ahead = 0;
+  const world = harness({ leaseMs: 60_000, now: () => Date.now() + ahead, sweepMs: 20 });
   const one = world.frame('panel-1');
   const b1 = new LspBridge(one.host, source(SAVED), { ...FAST, pingMs: 50 });
   cleanups.push(() => b1.dispose());
   assert.equal((await b1.attach()).state, 'ready');
   one.die();
-  await wait(200);
+  ahead += 30_000;
 
   const two = world.frame('panel-1');
   const d2 = source(SAVED);
@@ -282,6 +284,7 @@ test('integration: three frames of one tab, two of them dead, keep PHPantom on t
   assert.match(world.app.commands.status(), /3 open document\(s\)/u);
 
   // The first dead frame's lease ends while the second still holds the file.
+  ahead += 31_000;
   await until(
     () => world.app.commands.status().includes('2 open document(s)'),
     'the first frame to be released'
@@ -289,6 +292,7 @@ test('integration: three frames of one tab, two of them dead, keep PHPantom on t
   assert.equal(await world.holds(), d3.text);
   // Whatever PHPantom holds, the live frame's question is asked of its own text.
   assert.equal(await b3.ask('fake/text', {}), d3.text);
+  ahead += 31_000;
   await until(
     () => world.app.commands.status().includes('1 open document(s)'),
     'the second frame to be released'

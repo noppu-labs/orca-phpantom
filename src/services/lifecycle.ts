@@ -71,6 +71,7 @@ class Lifecycle {
     return entries.filter((entry) => entry.state.phase !== 'error').length;
   }
 
+  /** Why every step before the first await: an open still in flight must find the worker gone, and post nothing. */
   public async dispose(): Promise<void> {
     this.leases.dispose();
     this.statusReporter.dispose();

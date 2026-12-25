@@ -12,7 +12,7 @@ import { OpenFiles } from '../../../../src/services/lsp/open-files.ts';
 import type { PoolEntry } from '../../../../src/services/lsp/server-pool.ts';
 import type { PhpantomServer } from '../../../../src/services/lsp/server.ts';
 import { Outbox } from '../../../../src/services/outbox.ts';
-import { at, diagnosticsFor, openWhole, setup, sleep, until } from '../../../helpers/worker.ts';
+import { at, diagnosticsFor, openPhp, setup, sleep, until } from '../../../helpers/worker.ts';
 
 function setupEvents() {
   const postsList: { event: string; payload: any; panel: string }[] = [];
@@ -41,15 +41,13 @@ function setupEvents() {
     state: { phase: 'ready' },
   };
   const addDoc = (docId: string, panel: string, uri: string) => {
-    const file = files.hold(server, uri, 'text', 'php');
-    file.holders.add(docId);
+    const file = files.join(server, docId, { language: 'php', text: 'text', uri });
     const doc = new AttachedDocument({
       docId,
       entry,
       file,
       panel,
       path: '/a/A.php',
-      root: '/a',
       server,
       text: 'text',
       uri,
@@ -104,7 +102,15 @@ test('a refresh is posted once per panel', () => {
     world.addDoc('d1', 'panel-1', 'file:///a/A.php');
     world.addDoc('d2', 'panel-1', 'file:///a/A.php');
     world.addDoc('d3', 'panel-2', 'file:///a/A.php');
+    let asked = 0;
+    const refresh = world.posts.refresh.bind(world.posts);
+    // Why count here: posts merges two refreshes of one panel, which would hide a second.
+    world.posts.refresh = (panel, kind) => {
+      asked += 1;
+      refresh(panel, kind);
+    };
     world.sink.refresh(world.entry, 'codeLens');
+    assert.equal(asked, 2);
     mock.timers.tick(10);
     const posts = world.postsList.filter((post) => post.event === 'phpantom.refresh');
     assert.equal(posts.length, 2);
@@ -158,7 +164,11 @@ test('an exit forgets each document, then tells its editor', () => {
     ['d1', 'panel-1'],
     ['d2', 'panel-2'],
   ]) {
-    const file = files.hold(server, `file:///a/${docId}.php`, 'text', 'php');
+    const file = files.join(server, docId, {
+      language: 'php',
+      text: 'text',
+      uri: `file:///a/${docId}.php`,
+    });
     registry.add(
       new AttachedDocument({
         docId,
@@ -166,7 +176,6 @@ test('an exit forgets each document, then tells its editor', () => {
         file,
         panel,
         path: `/a/${docId}.php`,
-        root: '/a',
         server,
         text: 'text',
         uri: `file:///a/${docId}.php`,
@@ -188,12 +197,7 @@ test('an exit forgets each document, then tells its editor', () => {
 
 test('posts diagnostics only for attached documents', async () => {
   const { worker, posts, started } = await setup({ files: { 'a/A.php': '<?php BAD\n' } });
-  const status = await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php BAD\n',
-  });
+  const status = await openPhp(worker, 'd1', '<?php BAD\n');
   await until(() => diagnosticsFor(posts, 'd1').length === 1);
   const post = diagnosticsFor(posts, 'd1')[0];
   assert.equal(post.panel, 'panel-1');

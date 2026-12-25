@@ -49,4 +49,4 @@ async function readPeekFiles(uris: string[]): Promise<PluginRequests['phpantom.p
   return { files, omitted: uris.length - files.length };
 }
 
-export { PEEK_MAX_BYTES, bytes, readPeekFiles };
+export { readPeekFiles };

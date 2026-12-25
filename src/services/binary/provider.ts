@@ -76,7 +76,7 @@ class BinaryProvider {
     return resolution;
   }
 
-  /** Settings changed: find the binary again before the next server starts. */
+  /** After a settings change or a restart: find the binary again before the next server starts. */
   public forget(): void {
     this.resolution = null;
     this.failedAt = null;

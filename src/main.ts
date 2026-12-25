@@ -10,6 +10,7 @@ import { LspRequestsController } from './controllers/lsp-requests.ts';
 import { NavigationController } from './controllers/navigation.ts';
 import { BinaryProvider } from './services/binary/provider.ts';
 import { resolveBinary } from './services/binary/resolve.ts';
+import { DocumentGit } from './services/document-git.ts';
 import { Attachments } from './services/documents/attachments.ts';
 import { EditorPosts } from './services/documents/editor-posts.ts';
 import { DocumentLanes } from './services/documents/lanes.ts';
@@ -21,11 +22,13 @@ import type { WorkerHost } from './services/host.ts';
 import { Lifecycle } from './services/lifecycle.ts';
 import { DocumentLocator } from './services/locate/document-locator.ts';
 import type { WorkspaceRow } from './services/locate/workspaces.ts';
-import { ServerPool } from './services/lsp/server-pool.ts';
-import { PhpantomServer, type ServerEvents } from './services/lsp/server.ts';
+import { ServerPool, type ServerPoolOptions } from './services/lsp/server-pool.ts';
+import { PhpantomServer } from './services/lsp/server.ts';
+import { Navigator } from './services/navigator.ts';
 import { Outbox } from './services/outbox.ts';
 import { PendingReveals } from './services/reveals.ts';
 import { StatusReporter, type StatusSnapshot } from './services/status-reporter.ts';
+import { StatusSummary } from './services/status-summary.ts';
 import { aggregate, renderStatus, type StatusBarUpdate } from './services/status.ts';
 
 // Why a short cache: every open lists the workspaces, and a few seconds old is fresh enough.
@@ -40,11 +43,11 @@ const SWEEP_MS = 15_000;
 
 interface WorkerOptions {
   resolve?: typeof resolveBinary;
-  createServer?: (executable: string, root: string, events: ServerEvents) => PhpantomServer;
+  createServer?: ServerPoolOptions['createServer'];
   /** Where Git is; tests replace it. Defaults to a lookup in the absolute PATH folders and the usual ones. */
   findGit?: () => Promise<string | null>;
   idleMs?: number;
-  /** A document not heard from (open, change, request, navigate, peek, ping) for this long is released. */
+  /** A document not heard from (open, change, request, navigate, peek, gitBaseline, gitBlame, ping) for this long is released. */
   leaseMs?: number;
   /** How often to look for such documents. */
   sweepMs?: number;
@@ -115,10 +118,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     return {
       downloading: binary.downloading,
       error: binary.error,
-      resolved:
-        binary.resolved === null
-          ? null
-          : { source: binary.resolved.source, version: binary.resolved.version },
+      resolved: binary.resolved,
       servers: serverPool.entries().map((entry) => entry.state),
     };
   }
@@ -146,8 +146,8 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
   });
   const documents = new DocumentsController({ attachments, registry });
   const requests = new LspRequestsController({ registry });
-  const git = new GitController({ gitLocator, registry });
-  const navigation = new NavigationController({
+  const git = new GitController({ documentGit: new DocumentGit({ gitLocator, registry }) });
+  const navigator = new Navigator({
     listWorkspaces: async (listOptions) => host.listWorkspaces(listOptions),
     log,
     openEditor: async (workspaceId, path) => host.openEditor(workspaceId, path),
@@ -155,6 +155,7 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     registry,
     reveals,
   });
+  const navigation = new NavigationController({ navigator, registry });
   const lifecycle = new Lifecycle({
     attachments,
     binaryProvider,
@@ -166,7 +167,8 @@ function createWorker(host: WorkerHost, options: WorkerOptions = {}): Worker {
     serverPool,
     statusReporter,
   });
-  const commands = new CommandsController({ binaryProvider, lifecycle, registry, serverPool });
+  const statusSummary = new StatusSummary({ binaryProvider, registry, serverPool });
+  const commands = new CommandsController({ lifecycle, statusSummary });
   return {
     binary: binaryProvider,
     commands,

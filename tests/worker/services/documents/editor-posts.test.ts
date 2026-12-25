@@ -4,7 +4,7 @@ import { assert, test } from 'orca/testing';
 
 import { EditorPosts } from '../../../../src/services/documents/editor-posts.ts';
 import { Outbox } from '../../../../src/services/outbox.ts';
-import { openWhole, setup, sleep, until } from '../../../helpers/worker.ts';
+import { openPhp, setup, sleep, until } from '../../../helpers/worker.ts';
 
 test('a second refresh joins the one still queued', () => {
   const posts: { event: string; payload: unknown; panel: string }[] = [];
@@ -47,12 +47,7 @@ test('refreshes of several kinds go out as one post', async () => {
   const { worker, posts, started } = await setup({
     files: { 'a/A.php': '<?php // ok\n' },
   });
-  await openWhole(worker, {
-    docId: 'd1',
-    language: 'php',
-    workspaceId: 'ws-a',
-    text: '<?php // ok\n',
-  });
+  await openPhp(worker, 'd1', '<?php // ok\n');
   await until(() => posts.some((p) => p.event === 'phpantom.refresh'));
   const before = posts.filter((p) => p.event === 'phpantom.refresh').length;
   started[0].events.refresh('codeLens');
@@ -62,4 +57,19 @@ test('refreshes of several kinds go out as one post', async () => {
   const refreshes = posts.filter((p) => p.event === 'phpantom.refresh').slice(before);
   assert.equal(refreshes.length, 1);
   assert.deepEqual(refreshes[0].payload, { kinds: ['codeLens', 'semanticTokens'] });
+});
+
+test('two documents of one panel each get their status and their reveal', () => {
+  const outbox = new Outbox(() => undefined, { delayMs: 10_000 });
+  const editor = new EditorPosts(outbox);
+  const range = { end: { character: 0, line: 0 }, start: { character: 0, line: 0 } };
+  for (const docId of ['d1', 'd2']) {
+    editor.status({ docId, panel: 'panel-1' }, { state: 'restarting' });
+    editor.reveal({ docId, panel: 'panel-1' }, range);
+  }
+  for (const docId of ['d1', 'd2']) {
+    assert.deepEqual(outbox.queued(`status:${docId}`), { docId, state: 'restarting' });
+    assert.deepEqual(outbox.queued(`reveal:${docId}`), { docId, range });
+  }
+  editor.dispose();
 });

@@ -19,7 +19,6 @@ class GitLocator {
     this.log = log;
   }
 
-  // Memoised, so the lookup and its one log line are shared by every Git request.
   public async path(): Promise<string | null> {
     this.git ??= Promise.resolve()
       .then(async () => this.find())

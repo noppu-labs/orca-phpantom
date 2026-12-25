@@ -1,11 +1,6 @@
-import type { PluginRequests } from 'orca';
-
-import type { AttachStatus } from '../protocol.ts';
+import type { AttachStatus, RequestInput, RequestOutput } from '../protocol.ts';
 import type { Attachments } from '../services/documents/attachments.ts';
 import type { DocumentRegistry } from '../services/documents/registry.ts';
-
-type Input<Name extends keyof PluginRequests> = PluginRequests[Name]['input'];
-type Output<Name extends keyof PluginRequests> = PluginRequests[Name]['output'];
 
 interface DocumentsControllerOptions {
   attachments: Attachments;
@@ -22,14 +17,16 @@ class DocumentsController {
   }
 
   public async open(
-    input: Input<'phpantom.open'>,
+    input: RequestInput<'phpantom.open'>,
     caller: { panel: string }
   ): Promise<AttachStatus> {
     return this.attachments.open(input, caller.panel);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise and a throw from the mirror a rejection, which main.ts and the tests await
-  public async change(input: Input<'phpantom.change'>): Promise<Output<'phpantom.change'>> {
+  public async change(
+    input: RequestInput<'phpantom.change'>
+  ): Promise<RequestOutput<'phpantom.change'>> {
     const doc = this.registry.attached(input.docId, input.session);
     if (!doc) {
       return { detached: true };
@@ -37,13 +34,14 @@ class DocumentsController {
     return doc.change(input);
   }
 
-  // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
-  public async close(input: Input<'phpantom.close'>): Promise<Output<'phpantom.close'>> {
+  public async close(
+    input: RequestInput<'phpantom.close'>
+  ): Promise<RequestOutput<'phpantom.close'>> {
     return this.attachments.close(input.docId);
   }
 
   // oxlint-disable-next-line typescript/require-await -- a phpantom.* handler like the rest: async keeps its answer a promise, which main.ts and the tests await
-  public async ping(input: Input<'phpantom.ping'>): Promise<Output<'phpantom.ping'>> {
+  public async ping(input: RequestInput<'phpantom.ping'>): Promise<RequestOutput<'phpantom.ping'>> {
     return this.registry.attached(input.docId, input.session) ? { ok: true } : { detached: true };
   }
 }
