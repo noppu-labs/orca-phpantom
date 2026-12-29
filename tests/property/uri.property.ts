@@ -14,16 +14,16 @@ const uri = fc
   )
   .map((parts) => parts.join(''));
 
-test('uriKey never throws', () => {
-  fc.assert(
+test('uriKey never throws', async () => {
+  await fc.assert(
     fc.property(uri, (input) => {
       assert.equal(typeof uriKey(input), 'string');
     })
   );
 });
 
-test('sameUri is reflexive and symmetric', () => {
-  fc.assert(
+test('sameUri is reflexive and symmetric', async () => {
+  await fc.assert(
     fc.property(uri, uri, (left, right) => {
       assert.ok(sameUri(left, left));
       assert.equal(sameUri(left, right), sameUri(right, left));
@@ -31,9 +31,9 @@ test('sameUri is reflexive and symmetric', () => {
   );
 });
 
-test('a drive letter is the same file in either case and with its colon escaped', () => {
+test('a drive letter is the same file in either case and with its colon escaped', async () => {
   const segment = fc.stringMatching(/^[\w.-]{1,12}$/u);
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('A', 'C', 'E', 'Z'),
       fc.array(segment, { minLength: 1, maxLength: 4 }),

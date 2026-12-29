@@ -37,8 +37,8 @@ const text = fc.oneof(anyText(), dense, long);
 const isHigh = (unit: number): boolean => unit >= 0xd8_00 && unit <= 0xdb_ff;
 const isLow = (unit: number): boolean => unit >= 0xdc_00 && unit <= 0xdf_ff;
 
-test('chunkText chunks join back to the text', () => {
-  fc.assert(
+test('chunkText chunks join back to the text', async () => {
+  await fc.assert(
     fc.property(text, budget, (input, limit) => {
       assert.equal(chunkText(input, limit).join(''), input);
       assert.equal(chunkText(input).join(''), input);
@@ -46,8 +46,8 @@ test('chunkText chunks join back to the text', () => {
   );
 });
 
-test('every chunk fits the request budget', () => {
-  fc.assert(
+test('every chunk fits the request budget', async () => {
+  await fc.assert(
     fc.property(text, budget, (input, limit) => {
       for (const chunk of chunkText(input)) assert.ok(encodedSize(chunk) <= REQUEST_BUDGET_BYTES);
       for (const chunk of chunkText(input, limit)) assert.ok(encodedSize(chunk) <= limit);
@@ -55,8 +55,8 @@ test('every chunk fits the request budget', () => {
   );
 });
 
-test('no cut separates a CR from its LF or the halves of a surrogate pair', () => {
-  fc.assert(
+test('no cut separates a CR from its LF or the halves of a surrogate pair', async () => {
+  await fc.assert(
     fc.property(text, budget, (input, limit) => {
       const chunks = chunkText(input, limit);
       for (let index = 1; index < chunks.length; index++) {

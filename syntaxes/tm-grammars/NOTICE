@@ -1,4 +1,4 @@
-TextMate grammars copied from tm-grammars 1.32.22
+TextMate grammars copied from tm-grammars 1.34.3
 (https://github.com/shikijs/textmate-grammars-themes) by scripts/build-syntaxes.ts.
 blade.json is changed: its injected rules are moved into its top-level patterns.
 

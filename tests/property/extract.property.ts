@@ -82,8 +82,8 @@ const archiveLike = fc.oneof(
   )
 );
 
-test('extractSingleFile throws an Error or returns a Buffer for arbitrary bytes', () => {
-  fc.assert(
+test('extractSingleFile throws an Error or returns a Buffer for arbitrary bytes', async () => {
+  await fc.assert(
     fc.property(archiveLike, member, ([archive, which], name) => {
       const result = attempt(archive, which, name);
       assert.ok(result instanceof Error || Buffer.isBuffer(result));
@@ -146,9 +146,9 @@ const archive = fc.oneof(
     .map(([data, method]) => zipHolding(data, zip({ 'phpantom_lsp.exe': data }, { method })))
 );
 
-test('a truncated copy of a valid archive never returns different bytes', () => {
+test('a truncated copy of a valid archive never returns different bytes', async () => {
   const cut = fc.constantFrom<Cut>('prefix', 'inside', 'in-member-data');
-  fc.assert(
+  await fc.assert(
     fc.property(archive, fc.nat(), cut, (valid, at, where) => {
       assert.deepEqual(extractSingleFile(valid.archive, valid.kind, valid.member), valid.content);
       const truncated =

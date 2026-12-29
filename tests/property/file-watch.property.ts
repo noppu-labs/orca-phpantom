@@ -14,8 +14,8 @@ import { fc } from './setup.ts';
 
 const kinds = fc.record({ change: fc.boolean(), create: fc.boolean(), delete: fc.boolean() });
 
-test('classify reports only a change the watchers asked for, and gives up only when none fits', () => {
-  fc.assert(
+test('classify reports only a change the watchers asked for, and gives up only when none fits', async () => {
+  await fc.assert(
     fc.property(fc.boolean(), fc.boolean(), kinds, (renamed, exists, accepted) => {
       const type = classify(renamed, exists, accepted);
       if (type === null) {
@@ -33,8 +33,8 @@ test('classify reports only a change the watchers asked for, and gives up only w
   );
 });
 
-test('kindsOf reads every WatchKind number as its three bits', () => {
-  fc.assert(
+test('kindsOf reads every WatchKind number as its three bits', async () => {
+  await fc.assert(
     fc.property(fc.nat({ max: 7 }), (kind) => {
       const { create, change, delete: deleted } = kindsOf(kind);
       assert.equal(Number(create) + 2 * Number(change) + 4 * Number(deleted), kind);
@@ -47,8 +47,8 @@ const segment = fc.oneof(
   fc.constantFrom('vendor', 'composer', 'node_modules', '.git', 'storage', 'src', '.hidden')
 );
 
-test('placeOf never lets an event through from inside a hidden folder or node_modules', () => {
-  fc.assert(
+test('placeOf never lets an event through from inside a hidden folder or node_modules', async () => {
+  await fc.assert(
     fc.property(
       fc.array(segment, { minLength: 1, maxLength: 6 }),
       fc.boolean(),
@@ -71,8 +71,8 @@ const path = fc.array(fc.constantFrom('src', 'Y', 'Y2', 'A.php', 'B'), {
   maxLength: 4,
 });
 
-test('takeUnder takes exactly the known paths with one of the folders above them', () => {
-  fc.assert(
+test('takeUnder takes exactly the known paths with one of the folders above them', async () => {
+  await fc.assert(
     fc.property(fc.array(path), fc.array(path), (knownPaths, folderPaths) => {
       const known = new Set(knownPaths.map((segments) => segments.join('/')));
       const folders = new Set(folderPaths.map((segments) => segments.join('/')));

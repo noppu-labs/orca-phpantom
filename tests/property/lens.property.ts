@@ -39,8 +39,8 @@ const command = fc.record({
   title: fc.string(),
 });
 
-test('a lens command of any shape either leads somewhere or is text; it never throws', () => {
-  fc.assert(
+test('a lens command of any shape either leads somewhere or is text; it never throws', async () => {
+  await fc.assert(
     fc.property(command, (input) => {
       const targets = lensTargets(input, DOCUMENT);
       if (targets === null) return;
@@ -53,8 +53,8 @@ test('a lens command of any shape either leads somewhere or is text; it never th
   );
 });
 
-test('places listed for this document are all kept, in order, from the position the command names', () => {
-  fc.assert(
+test('places listed for this document are all kept, in order, from the position the command names', async () => {
+  await fc.assert(
     fc.property(position, fc.array(place, { minLength: 1 }), (start, places) => {
       const targets = lensTargets(
         {

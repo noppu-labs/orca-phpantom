@@ -45,8 +45,8 @@ const pruned = (list: Node[], depth: number): Node[] =>
     ? []
     : list.map((item) => ({ ...item, children: pruned(item.children ?? [], depth - 1) }));
 
-test('cutOutline keeps a document-order prefix that fits, with every parent of a kept child', () => {
-  fc.assert(
+test('cutOutline keeps a document-order prefix that fits, with every parent of a kept child', async () => {
+  await fc.assert(
     fc.property(
       trees,
       fc.nat({ max: 4096 }),
@@ -76,8 +76,8 @@ test('cutOutline keeps a document-order prefix that fits, with every parent of a
   );
 });
 
-test('cutOutline keeps everything when the limit leaves room for everything', () => {
-  fc.assert(
+test('cutOutline keeps everything when the limit leaves room for everything', async () => {
+  await fc.assert(
     fc.property(trees, (tree) => {
       const total = countSymbols(tree);
       const envelope = orcaSize({ result: [], truncated: total });
@@ -89,8 +89,8 @@ test('cutOutline keeps everything when the limit leaves room for everything', ()
   );
 });
 
-test('cutOutline keeps more when the limit grows', () => {
-  fc.assert(
+test('cutOutline keeps more when the limit grows', async () => {
+  await fc.assert(
     fc.property(trees, fc.nat({ max: 2048 }), fc.nat({ max: 2048 }), (tree, one, two) => {
       const total = countSymbols(tree);
       const envelope = orcaSize({ result: [], truncated: total });
@@ -104,8 +104,8 @@ test('cutOutline keeps more when the limit grows', () => {
   );
 });
 
-test('cutOutline keeps every level up to maxDepth and none deeper', () => {
-  fc.assert(
+test('cutOutline keeps every level up to maxDepth and none deeper', async () => {
+  await fc.assert(
     fc.property(trees, fc.integer({ min: 1, max: 4 }), (tree, maxDepth) => {
       const total = countSymbols(tree);
       const envelope = orcaSize({ result: [], truncated: total });
