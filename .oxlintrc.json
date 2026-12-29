@@ -161,6 +161,7 @@
         "typescript/no-floating-promises": [
           "error",
           {
+            "ignoreVoid": false,
             "allowForKnownSafeCalls": [
               { "from": "package", "name": "test", "package": "node:test" }
             ]
