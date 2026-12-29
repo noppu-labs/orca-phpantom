@@ -22,8 +22,8 @@ const lined = fc
   )
   .map((parts) => parts.join(''));
 
-test('countLines matches the split count up to the limit, and passes the limit when the split count does', () => {
-  fc.assert(
+test('countLines matches the split count up to the limit, and passes the limit when the split count does', async () => {
+  await fc.assert(
     fc.property(fc.oneof(anyText(), lined), fc.nat({ max: 40 }), (text, max) => {
       const expected = splitCount(text);
       const counted = countLines(text, max);

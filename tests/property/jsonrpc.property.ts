@@ -36,8 +36,8 @@ const chunk = fc.oneof(
   anyText().map((text) => framed(text))
 );
 
-test('feed never throws on arbitrary bytes', () => {
-  fc.assert(
+test('feed never throws on arbitrary bytes', async () => {
+  await fc.assert(
     fc.property(fc.array(chunk), (chunks) => {
       const { connection } = connect();
       for (const piece of chunks) connection.feed(Buffer.from(piece));
@@ -45,9 +45,9 @@ test('feed never throws on arbitrary bytes', () => {
   );
 });
 
-test('messages arrive the same however the stream is chunked', () => {
+test('messages arrive the same however the stream is chunked', async () => {
   const message = fc.oneof(notification, fc.jsonValue({ stringUnit: 'binary' }));
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(message), fc.array(fc.nat()), (messages, offsets) => {
       const stream = Buffer.concat(messages.map((sent) => framed(JSON.stringify(sent))));
       const cuts = [...new Set(offsets.map((offset) => offset % (stream.length + 1)))];

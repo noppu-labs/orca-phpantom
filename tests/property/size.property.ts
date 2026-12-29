@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { fitsIn, leadingThatFit, orcaSize } from '../../src/utils/size.ts';
 import { fc } from './setup.ts';
 
-test('orcaSize is finite and non-negative for JSON values', () => {
-  fc.assert(
+test('orcaSize is finite and non-negative for JSON values', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue({ stringUnit: 'binary' }), (value) => {
       const { bytes, objects } = orcaSize(value);
       assert.ok(Number.isSafeInteger(bytes) && bytes >= 0, `bytes ${bytes}`);
@@ -14,8 +14,8 @@ test('orcaSize is finite and non-negative for JSON values', () => {
   );
 });
 
-test('leadingThatFit returns a prefix that fits', () => {
-  fc.assert(
+test('leadingThatFit returns a prefix that fits', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.jsonValue({ stringUnit: 'binary' })),
       fc.nat({ max: 4096 }),

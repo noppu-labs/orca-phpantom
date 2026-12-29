@@ -27,8 +27,8 @@ const sides = fc.array(fc.constantFrom('mine', 'outside', 'neither'), {
 });
 const kind = fc.constantFrom<Kind>('replace', 'insert');
 
-test('mergeText keeps each edit once, and nothing else, among repeated lines', () => {
-  fc.assert(
+test('mergeText keeps each edit once, and nothing else, among repeated lines', async () => {
+  await fc.assert(
     fc.property(repeated, sides, kind, kind, (base, owners, mineKind, outsideKind) => {
       const mine = new Map<number, string>();
       const outside = new Map<number, string>();
@@ -60,8 +60,8 @@ const body = fc.array(fc.constantFrom('  return;\n', '  }\n', '  save();\n'), {
 const method = (name: string, lines: string[]): string[] => [`f ${name}\n`, '{\n', ...lines, '}\n'];
 const change = fc.constantFrom('add above', 'add below', 'delete', 'edit', 'insert', 'remove');
 
-test('mergeText never moves a change into another method', () => {
-  fc.assert(
+test('mergeText never moves a change into another method', async () => {
+  await fc.assert(
     fc.property(
       fc.array(body, { maxLength: 5, minLength: 2 }),
       fc.nat(),
@@ -102,9 +102,9 @@ test('mergeText never moves a change into another method', () => {
   );
 });
 
-test('mergeText gives both sides the same say among repeated lines', () => {
+test('mergeText gives both sides the same say among repeated lines', async () => {
   const text = repeated.map((lines) => lines.join(''));
-  fc.assert(
+  await fc.assert(
     fc.property(text, text, text, (base, one, other) => {
       const forward = mergeText(base, one, other);
       const backward = mergeText(base, other, one);

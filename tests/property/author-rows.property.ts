@@ -65,8 +65,8 @@ const committedIn = (
   return counts;
 };
 
-test('rows count only committed lines of their range and never share a line', () => {
-  fc.assert(
+test('rows count only committed lines of their range and never share a line', async () => {
+  await fc.assert(
     fc.property(
       fc.array(symbols, { maxLength: 4 }),
       blame,
@@ -100,8 +100,8 @@ test('rows count only committed lines of their range and never share a line', ()
   );
 });
 
-test('a row sums exactly the committed lines of its symbol', () => {
-  fc.assert(
+test('a row sums exactly the committed lines of its symbol', async () => {
+  await fc.assert(
     fc.property(span, blame, fc.constantFrom('lines', 'recent'), ({ start, end }, data, mode) => {
       const symbol: LspSymbol = {
         name: 's',

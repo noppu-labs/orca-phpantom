@@ -238,18 +238,18 @@ function replaced(value: unknown, [key, ...rest]: string[], by: unknown): unknow
 }
 
 for (const [name, { read, sample }] of Object.entries(ANSWERS)) {
-  test(`reading ${name} never throws, whatever JSON the server sends`, () => {
+  test(`reading ${name} never throws, whatever JSON the server sends`, async () => {
     // Without this, an entry its own check refuses would leave the conversions untried.
     const converted = read(sample);
     if (Array.isArray(sample)) assert.equal((converted as unknown[]).length, sample.length);
     else assert.ok(Array.isArray(converted) ? converted.length > 0 : isContainer(converted));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.jsonValue(), (value) => {
         read(value);
         read([value]);
       })
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...waysInto(sample)), fc.jsonValue(), (way, value) => {
         read(replaced(sample, way, value));
       })
